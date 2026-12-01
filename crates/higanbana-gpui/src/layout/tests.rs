@@ -80,3 +80,46 @@ fn relayout_reuses_measurements() {
     assert_eq!(t.engine.cache.misses(), misses);
     assert_eq!(t.rect(0).size, size(100.0, 80.0));
 }
+
+/// Grade com texto: `label` muda o conteúdo, `w` o estilo de um card, `extra` a forma.
+fn grid(label: &str, w: f32, extra: bool) -> Element<V> {
+    let card = |i: usize, w: f32| div().w(w).p(4.0).flex_col().child(text(format!("{label} {i} palavra palavra")));
+    let mut g = div().flex_row().flex_wrap().gap(6.0);
+    for i in 0..6 {
+        g = g.child(card(i, if i == 2 { w } else { 60.0 }));
+    }
+    if extra {
+        g = g.child(sq());
+    }
+    div().flex_col().child(g)
+}
+
+fn rects(t: &Tree<V>) -> Vec<Rect> {
+    (0..t.len()).map(|i| t.rect(i)).collect()
+}
+
+/// Reconstruir com a mesma forma reaproveita a árvore taffy e dá o mesmo layout que do zero.
+#[test]
+fn incremental_layout_matches_fresh() {
+    let base = TextStyle::default();
+    let mut t = build::<V>(grid("a", 60.0, false), 220.0, 300.0);
+    let cases = [("a", 60.0, false), ("texto bem mais comprido", 60.0, false), ("a", 110.0, false), ("a", 110.0, true), ("b", 60.0, false)];
+    for (label, w, extra) in cases {
+        t.rebuild(grid(label, w, extra), &base, size(220.0, 300.0), &mut FakeMeasurer);
+        let fresh = build::<V>(grid(label, w, extra), 220.0, 300.0);
+        assert_eq!(rects(&t), rects(&fresh), "caso {label:?} {w} {extra}");
+    }
+    // Viewport diferente com a mesma árvore.
+    t.rebuild(grid("b", 60.0, false), &base, size(150.0, 300.0), &mut FakeMeasurer);
+    assert_eq!(rects(&t), rects(&build::<V>(grid("b", 60.0, false), 150.0, 300.0)));
+}
+
+/// Árvore igual: nenhuma medida nova.
+#[test]
+fn identical_rebuild_skips_measuring() {
+    let base = TextStyle::default();
+    let mut t = build::<V>(grid("a", 60.0, false), 220.0, 300.0);
+    let misses = t.engine.cache.misses();
+    t.rebuild(grid("a", 60.0, false), &base, size(220.0, 300.0), &mut FakeMeasurer);
+    assert_eq!(t.engine.cache.misses(), misses);
+}

@@ -100,7 +100,7 @@ impl<V> Tree<V> {
 
     /// Esquece medidas de texto (mudou DPI ou fonte).
     pub fn clear_measure_cache(&mut self) {
-        self.engine.cache.clear();
+        self.engine.invalidate();
     }
 
     pub fn len(&self) -> usize {
