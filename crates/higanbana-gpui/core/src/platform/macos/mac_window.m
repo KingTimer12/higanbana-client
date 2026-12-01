@@ -243,7 +243,14 @@ static uint32_t other_button(NSEvent* e) { return e.buttonNumber >= 2 && e.butto
 
 /* ---- Teclado ------------------------------------------------------------ */
 
+/* `charactersIgnoringModifiers` e `isARepeat` só existem em KeyDown/KeyUp: num FlagsChanged
+ * (modificador sozinho) o AppKit lança exceção, que atravessaria o Rust e abortaria o app. */
+static BOOL is_key_event(NSEvent* e) {
+    return e.type == NSEventTypeKeyDown || e.type == NSEventTypeKeyUp;
+}
+
 static uint32_t ascii_of(NSEvent* e) {
+    if (!is_key_event(e)) return 0;
     NSString* s = e.charactersIgnoringModifiers;
     if (s.length != 1) return 0;
     unichar c = [s characterAtIndex:0];
@@ -253,7 +260,7 @@ static uint32_t ascii_of(NSEvent* e) {
 - (void)key:(NSEvent*)e kind:(hg_event_kind)kind {
     hg_event ev = { .kind = kind, .mods = mods_from(e.modifierFlags) };
     ev.u.key.key = hg__mac_vk(e.keyCode, ascii_of(e));
-    ev.u.key.repeat = kind == HG_EVENT_KEY_DOWN && e.isARepeat;
+    ev.u.key.repeat = kind == HG_EVENT_KEY_DOWN && is_key_event(e) && e.isARepeat;
     push(self.hg, &ev);
 }
 
@@ -551,7 +558,12 @@ static void pump(hg_window* win, NSDate* until) {
                                                inMode:NSDefaultRunLoopMode
                                               dequeue:YES];
             if (!e) return;
-            [NSApp sendEvent:e];
+            /* Exceção ObjC não pode subir até o Rust (aborta o processo): perde o evento e segue. */
+            @try {
+                [NSApp sendEvent:e];
+            } @catch (NSException* x) {
+                NSLog(@"higanbana-gpui: exceção ao tratar %@: %@", e, x);
+            }
         }
         drain_wake(win);
     }
