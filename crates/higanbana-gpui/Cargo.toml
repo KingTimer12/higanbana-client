@@ -23,8 +23,8 @@ unicode-segmentation = "1.13.3"
 resvg = { version = "0.45", default-features = false }
 libloading = { workspace = true, optional = true }
 serde_json.workspace = true
-# Mesma versão do build do -sys (=30.0.1): WGSL -> HLSL/GLSL/SPIR-V dos shaders do usuário.
-naga = { version = "=30.0.1", optional = true, default-features = false, features = ["wgsl-in", "hlsl-out", "glsl-out", "spv-out"] }
+# Mesma versão do build do -sys (=30.0.1): WGSL -> HLSL/GLSL/SPIR-V/MSL dos shaders do usuário.
+naga = { version = "=30.0.1", optional = true, default-features = false, features = ["wgsl-in", "hlsl-out", "glsl-out", "spv-out", "msl-out"] }
 
 [[test]]
 name = "shader_backends"
@@ -33,6 +33,16 @@ required-features = ["shaders"]
 # WGPU em processo próprio: junto do Vulkan, vkCreateSwapchainKHR falha de forma intermitente.
 [[test]]
 name = "shader_wgpu"
+required-features = ["shaders", "wgpu"]
+
+# macOS: janelas só na thread principal, então sem o harness do libtest.
+[[test]]
+name = "gpu_macos"
+harness = false
+
+[[test]]
+name = "shader_macos"
+harness = false
 required-features = ["shaders", "wgpu"]
 
 [[test]]

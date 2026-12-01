@@ -9,6 +9,8 @@
 //!   ajuste de espaço de coordenadas: `gl_Position` sai igual ao WGSL, como os shaders GL atuais.
 //! - SPIR-V: `vs_main` e `ps_main` no mesmo módulo, descriptor set 0 bindings 0/1/2; Y ajustado
 //!   para o clip space do Vulkan (mesmas opções do build.rs do -sys).
+//! - MSL (Metal, só gerado no macOS; vazio nos outros): `vs_main` e `ps_main` num só fonte; `buffer(0)` uniforms, `texture(0)` backdrop e
+//!   `sampler(0)` sampler nos dois estágios (ver `msl.rs`).
 //! - WGSL: o módulo composto inteiro (o backend WGPU compila direto).
 
 /// Fontes prontos para `hg_shader_code`.
@@ -19,6 +21,7 @@ pub struct Translations {
     pub glsl_fs: String,
     pub spirv: Vec<u32>,
     pub wgsl: String,
+    pub msl: String,
 }
 
 /// Nome do bloco de uniforms no GLSL do vértice.
@@ -36,6 +39,8 @@ mod imp {
     use super::super::error::ShaderError;
     use super::super::locate::UserRegion;
     use super::super::{contract, hlsl};
+    #[cfg(target_os = "macos")]
+    use super::super::msl;
     use super::Translations;
     use naga::back::{glsl, spv};
     use naga::valid::{Capabilities, ModuleInfo, ValidationFlags, Validator};
@@ -58,8 +63,21 @@ mod imp {
             glsl_fs: write_glsl(&module, &info, ShaderStage::Fragment, "ps_main")?,
             spirv: spv::write_vec(&module, &info, &spv::Options::default(), None)
                 .map_err(|e| ShaderError::Native(format!("naga (SPIR-V): {e}")))?,
+            msl: write_msl(&module, &info)?,
             wgsl,
         })
+    }
+
+    /// MSL só no macOS: no Windows nenhum backend usa, e um erro do escritor MSL não pode
+    /// derrubar um shader que os outros alvos traduzem.
+    #[cfg(target_os = "macos")]
+    fn write_msl(module: &Module, info: &ModuleInfo) -> Result<String, ShaderError> {
+        msl::write(module, info)
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn write_msl(_module: &Module, _info: &ModuleInfo) -> Result<String, ShaderError> {
+        Ok(String::new())
     }
 
     /// Mensagem com a cadeia de causas (a validação do naga aninha o motivo real).

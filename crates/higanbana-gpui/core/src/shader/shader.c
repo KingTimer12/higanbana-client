@@ -19,6 +19,7 @@ static void free_code(hg_shader* sh) {
     free(sh->glsl_fs);
     free(sh->wgsl);
     free(sh->spirv);
+    free(sh->msl);
     free(sh->error);
 }
 
@@ -32,8 +33,9 @@ hg_result hg_shader_create(hg_context* ctx, const hg_shader_code* code, hg_shade
     sh->glsl_vs = dup_str(code->glsl_vs);
     sh->glsl_fs = dup_str(code->glsl_fs);
     sh->wgsl = dup_str(code->wgsl);
+    sh->msl = dup_str(code->msl);
     int ok = (!code->hlsl || sh->hlsl) && (!code->glsl_vs || sh->glsl_vs) &&
-             (!code->glsl_fs || sh->glsl_fs) && (!code->wgsl || sh->wgsl);
+             (!code->glsl_fs || sh->glsl_fs) && (!code->wgsl || sh->wgsl) && (!code->msl || sh->msl);
     if (code->spirv && code->spirv_words) {
         sh->spirv = malloc(code->spirv_words * sizeof *sh->spirv);
         if (sh->spirv) {

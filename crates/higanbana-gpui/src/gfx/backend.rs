@@ -2,7 +2,8 @@
 use higanbana_gpui_sys as sys;
 use std::ffi::CStr;
 
-/// Backend de GPU. `Auto` deixa o core escolher (D3D11 -> OpenGL -> WGPU).
+/// Backend de GPU. `Auto` deixa o core escolher (Windows: D3D11 -> OpenGL -> WGPU;
+/// macOS: Metal -> WGPU). D3D11/D3D12/Vulkan/OpenGL só existem no Windows, Metal só no macOS.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum BackendKind {
     #[default]
@@ -12,6 +13,7 @@ pub enum BackendKind {
     Vulkan,
     OpenGL,
     Wgpu,
+    Metal,
 }
 
 /// Backend disponível nesta máquina, com o nome do adaptador (GPU).
@@ -31,6 +33,7 @@ impl BackendKind {
             Self::Vulkan => sys::hg_backend_kind_HG_BACKEND_VULKAN,
             Self::OpenGL => sys::hg_backend_kind_HG_BACKEND_OPENGL,
             Self::Wgpu => sys::hg_backend_kind_HG_BACKEND_WGPU,
+            Self::Metal => sys::hg_backend_kind_HG_BACKEND_METAL,
         }
     }
 
@@ -41,6 +44,7 @@ impl BackendKind {
             sys::hg_backend_kind_HG_BACKEND_VULKAN => Self::Vulkan,
             sys::hg_backend_kind_HG_BACKEND_OPENGL => Self::OpenGL,
             sys::hg_backend_kind_HG_BACKEND_WGPU => Self::Wgpu,
+            sys::hg_backend_kind_HG_BACKEND_METAL => Self::Metal,
             _ => Self::Auto,
         }
     }
@@ -54,6 +58,7 @@ impl BackendKind {
             Self::Vulkan => "Vulkan",
             Self::OpenGL => "OpenGL",
             Self::Wgpu => "WGPU",
+            Self::Metal => "Metal",
         }
     }
 }
@@ -88,7 +93,7 @@ mod tests {
 
     #[test]
     fn raw_roundtrip() {
-        for k in [BackendKind::D3D11, BackendKind::D3D12, BackendKind::Vulkan, BackendKind::OpenGL, BackendKind::Wgpu] {
+        for k in [BackendKind::D3D11, BackendKind::D3D12, BackendKind::Vulkan, BackendKind::OpenGL, BackendKind::Wgpu, BackendKind::Metal] {
             assert_eq!(BackendKind::from_raw(k.to_raw()), k);
         }
     }

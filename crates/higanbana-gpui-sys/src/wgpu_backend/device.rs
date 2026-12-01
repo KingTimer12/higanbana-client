@@ -35,9 +35,16 @@ pub struct Gpu {
 /// - DX12 antes de Vulkan: uma `VkInstance` do wgpu criada depois que o backend
 ///   Vulkan do core já criou/destruiu um device perde a configuração da superfície
 ///   (driver AMD compartilha estado entre instâncias) e o primeiro frame falha.
+#[cfg(windows)]
 fn backends() -> wgpu::Backends {
     let d3d12: Vec<u16> = "d3d12.dll".encode_utf16().chain([0]).collect();
     if unsafe { hg__detect_dll(d3d12.as_ptr()) } != 0 { wgpu::Backends::DX12 } else { wgpu::Backends::VULKAN }
+}
+
+/// macOS: só Metal.
+#[cfg(not(windows))]
+fn backends() -> wgpu::Backends {
+    wgpu::Backends::METAL
 }
 
 /// Instância única por processo, nunca destruída: o driver Vulkan da AMD

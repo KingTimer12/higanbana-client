@@ -1,13 +1,12 @@
-//! Superfície WGPU por janela (HWND): configuração, aquisição da textura do frame,
-//! limpeza e present. Lost/Outdated reconfiguram (Lost recria a superfície).
+//! Superfície WGPU por janela (HWND no Windows, NSView no macOS): configuração, aquisição da
+//! textura do frame, limpeza e present. Lost/Outdated reconfiguram (Lost recria a superfície).
 
 use super::backdrop::Backdrop;
 use super::device::{Gpu, SURFACE_FORMAT};
 use super::{fail, Res};
 use crate::*;
-use raw_window_handle::{RawDisplayHandle, RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle};
+use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 use std::ffi::c_void;
-use std::num::NonZeroIsize;
 
 pub struct Window {
     hwnd: *mut c_void,
@@ -26,21 +25,36 @@ pub struct Window {
     pub occluded: bool,
 }
 
+#[cfg(windows)]
 #[link(name = "user32")]
 unsafe extern "system" {
     fn GetWindowLongPtrW(hwnd: *mut c_void, index: i32) -> isize;
 }
+#[cfg(windows)]
 const GWLP_HINSTANCE: i32 = -6;
 
-fn create_surface(gpu: &Gpu, hwnd: *mut c_void) -> Res<wgpu::Surface<'static>> {
+#[cfg(windows)]
+fn raw_handles(hwnd: *mut c_void) -> Res<(RawDisplayHandle, RawWindowHandle)> {
+    use raw_window_handle::{Win32WindowHandle, WindowsDisplayHandle};
+    use std::num::NonZeroIsize;
     let Some(handle) = NonZeroIsize::new(hwnd as isize) else { return fail(HG_ERR_INVALID, c"wgpu: HWND nulo") };
     let mut win32 = Win32WindowHandle::new(handle);
     // Vulkan exige o HINSTANCE da janela (sem ele a superfície fica sem formatos).
     win32.hinstance = NonZeroIsize::new(unsafe { GetWindowLongPtrW(hwnd, GWLP_HINSTANCE) });
-    let target = wgpu::SurfaceTargetUnsafe::RawHandle {
-        raw_display_handle: Some(RawDisplayHandle::Windows(WindowsDisplayHandle::new())),
-        raw_window_handle: RawWindowHandle::Win32(win32),
-    };
+    Ok((RawDisplayHandle::Windows(WindowsDisplayHandle::new()), RawWindowHandle::Win32(win32)))
+}
+
+/// No macOS o "handle" do core é a NSView da área cliente (camada de apoio CAMetalLayer).
+#[cfg(target_os = "macos")]
+fn raw_handles(view: *mut c_void) -> Res<(RawDisplayHandle, RawWindowHandle)> {
+    use raw_window_handle::{AppKitDisplayHandle, AppKitWindowHandle};
+    let Some(view) = std::ptr::NonNull::new(view) else { return fail(HG_ERR_INVALID, c"wgpu: NSView nula") };
+    Ok((RawDisplayHandle::AppKit(AppKitDisplayHandle::new()), RawWindowHandle::AppKit(AppKitWindowHandle::new(view))))
+}
+
+fn create_surface(gpu: &Gpu, hwnd: *mut c_void) -> Res<wgpu::Surface<'static>> {
+    let (display, window) = raw_handles(hwnd)?;
+    let target = wgpu::SurfaceTargetUnsafe::RawHandle { raw_display_handle: Some(display), raw_window_handle: window };
     // SAFETY: o HWND vive até o detach, que destrói a superfície antes da janela.
     match unsafe { gpu.instance.create_surface_unsafe(target) } {
         Ok(s) => Ok(s),

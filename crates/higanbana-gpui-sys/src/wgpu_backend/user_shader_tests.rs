@@ -20,6 +20,7 @@ fn panico_no_prepare_grava_erro_e_nao_repete() {
     let src = CString::new("fn shade() {}").unwrap();
     let code = hg_shader_code {
         hlsl: ptr::null(), glsl_vs: ptr::null(), glsl_fs: ptr::null(), wgsl: src.as_ptr(), spirv: ptr::null(), spirv_words: 0,
+        msl: ptr::null(),
     };
     let mut sh = ptr::null_mut();
     assert_eq!(unsafe { hg_shader_create(ctx, &code, &mut sh) }, HG_OK as hg_result);

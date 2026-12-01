@@ -3,6 +3,13 @@
 #define HG_WINDOW_H
 #include "event_queue.h"
 #include "context.h"
+
+/* Aplica novo tamanho: atualiza estado, avisa backend e enfileira evento. */
+void hg__window_apply_size(hg_window* win, uint32_t width, uint32_t height);
+/* 1 se a janela está minimizada (frame vira no-op). */
+int  hg__window_minimized(const hg_window* win);
+
+#ifdef _WIN32
 #include <windows.h>
 
 struct hg_window {
@@ -30,8 +37,6 @@ struct hg_window {
     float          min_w, min_h;  /* tamanho mínimo lógico da área cliente (0 = sem) */
 };
 
-/* Aplica novo tamanho: atualiza estado, avisa backend e enfileira evento. */
-void hg__window_apply_size(hg_window* win, uint32_t width, uint32_t height);
 /* Converte uma mensagem Win32 em evento; 1 se tratou. */
 int  hg__window_translate(hg_window* win, UINT msg, WPARAM wp, LPARAM lp);
 /* WM_SETCURSOR: aplica o cursor da janela na área cliente; 1 se tratou. */
@@ -50,4 +55,31 @@ void hg__window_push_mouse(hg_window* win, hg_event_kind kind, int x, int y, uin
 /* Ativa DPI Per-Monitor V2 uma única vez por processo. */
 void hg__dpi_enable_awareness(void);
 float hg__dpi_scale_for(HWND hwnd);
+
+#else /* macOS (platform/macos) */
+#include <stdatomic.h>
+
+struct hg_window {
+    hg_context*    ctx;
+    void*          hwnd;          /* NSView* da área cliente (com CAMetalLayer): o "handle" dos backends */
+    void*          nswindow;      /* NSWindow* (retido via CFBridgingRetain) */
+    hg_event_queue events;
+    uint32_t       width, height; /* pixels físicos da área cliente */
+    float          dpi_scale;     /* backingScaleFactor */
+    int            skip_frame;
+    int            occluded;
+    hg_cursor      cursor;
+    void*          surface;       /* dono: backend->attach/detach */
+    hg_window*     next;
+    int            custom;        /* sem barra nativa (barra transparente, conteúdo até o topo) */
+    hg_hit_region* regions;
+    uint32_t       region_count, region_cap;
+    uint32_t       state;
+    int            fullscreen;
+    int            active;
+    float          min_w, min_h;
+    int            cursor_hidden; /* [NSCursor hide] pendente (HG_CURSOR_NONE) */
+    atomic_int     wake_pending;  /* hg_window_wake de outra thread */
+};
+#endif
 #endif

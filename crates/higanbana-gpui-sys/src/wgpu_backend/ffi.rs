@@ -33,10 +33,17 @@ pub unsafe extern "C" fn probe(info: *mut hg_backend_info) -> c_int {
 
 /// Checagem barata para a enumeração: não cria `wgpu::Instance` (que sobe os
 /// drivers DX12/Vulkan/GL e fica viva). Basta um runtime DX12 ou Vulkan e GPU de hardware.
+#[cfg(windows)]
 pub unsafe extern "C" fn detect(info: *mut hg_backend_info) -> c_int {
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let runtime = unsafe { hg__detect_dll(wide("d3d12.dll").as_ptr()) != 0 || hg__detect_dll(wide("vulkan-1.dll").as_ptr()) != 0 };
     (runtime && unsafe { hg__detect_adapter(info) } != 0) as c_int
+}
+
+/// macOS: o Metal é do sistema e a instância só com ele é leve; o probe já é a checagem.
+#[cfg(not(windows))]
+pub unsafe extern "C" fn detect(info: *mut hg_backend_info) -> c_int {
+    unsafe { probe(info) }
 }
 
 pub unsafe extern "C" fn create(ctx: *mut hg_context) -> hg_result {

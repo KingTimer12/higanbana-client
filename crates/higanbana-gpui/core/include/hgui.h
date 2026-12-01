@@ -54,7 +54,8 @@ typedef enum hg_backend_kind {
     HG_BACKEND_D3D12,
     HG_BACKEND_VULKAN,
     HG_BACKEND_OPENGL,
-    HG_BACKEND_WGPU
+    HG_BACKEND_WGPU,
+    HG_BACKEND_METAL  /* só macOS */
 } hg_backend_kind;
 
 typedef struct hg_backend_info {
@@ -67,7 +68,7 @@ typedef struct hg_context hg_context;
 
 /* Preenche até `max` backends disponíveis nesta máquina; devolve quantos. */
 int             hg_enumerate_backends(hg_backend_info* out, int max);
-/* Usa `preferred` se disponível; senão D3D11 -> OpenGL -> WGPU. */
+/* Usa `preferred` se disponível; senão D3D11 -> OpenGL -> WGPU (Windows) ou Metal -> WGPU (macOS). */
 hg_result       hg_context_create(hg_backend_kind preferred, hg_context** out);
 void            hg_context_destroy(hg_context* ctx);
 hg_backend_kind hg_context_backend(const hg_context* ctx);
@@ -197,7 +198,8 @@ hg_result hg_frame_end(hg_window* win, int vsync);
 /* 1 = o present do último quadro não chegou à tela (tela bloqueada, monitor desligado, janela
  * toda coberta: DXGI_STATUS_OCCLUDED no D3D11/D3D12, Occluded no WGPU). Nesse caso o present
  * volta na hora mesmo com vsync: quem anima deve esperar por conta própria. Zerado em
- * hg_frame_begin. OpenGL e Vulkan não informam oclusão (sempre 0). */
+ * hg_frame_begin. No Metal, janela oculta desenha offscreen e não apresenta (também 1).
+ * OpenGL e Vulkan não informam oclusão (sempre 0). */
 int       hg_window_occluded(const hg_window* win);
 
 /* ---- Imagens ---------------------------------------------------------- */
@@ -229,7 +231,9 @@ hg_result hg_draw_image(hg_draw_list* dl, hg_image* img, const hg_image_draw* dr
 typedef struct hg_shader hg_shader;
 
 /* Código já traduzido por alvo (UTF-8 terminado em 0; qualquer um pode ser NULL).
- * glsl_vs/glsl_fs: um fonte por estágio; wgsl: módulo completo. O core copia tudo. */
+ * glsl_vs/glsl_fs: um fonte por estágio; wgsl e msl: módulo completo. O core copia tudo.
+ * msl (Metal): entradas `vs_main`/`ps_main`; uniform em buffer(0), backdrop em texture(0),
+ * sampler em sampler(0), nos dois estágios. */
 typedef struct hg_shader_code {
     const char*     hlsl;
     const char*     glsl_vs;
@@ -237,6 +241,7 @@ typedef struct hg_shader_code {
     const char*     wgsl;
     const uint32_t* spirv;
     size_t          spirv_words;
+    const char*     msl;
 } hg_shader_code;
 
 hg_result   hg_shader_create(hg_context* ctx, const hg_shader_code* code, hg_shader** out);

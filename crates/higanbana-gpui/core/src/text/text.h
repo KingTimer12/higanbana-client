@@ -2,7 +2,14 @@
 #ifndef HG_TEXT_H
 #define HG_TEXT_H
 #include "hgui_internal.h"
+#ifdef _WIN32
 #include "dwrite_c.h"
+#else
+#include <stdint.h>
+/* Fora do Windows o texto gravado também é UTF-16 (CoreText usa UniChar). */
+typedef uint16_t WCHAR;
+typedef uint32_t UINT32;
+#endif
 
 #define HG_GLYPH_ATLAS_SIZE 2048u
 #define HG_FORMAT_CACHE 8
@@ -31,6 +38,7 @@ typedef struct hg_glyph_sink {
     hg_result (*emit)(void* user, const hg_glyph_instance* glyph);
 } hg_glyph_sink;
 
+#ifdef _WIN32
 typedef struct hg_font {
     WCHAR*             family;
     UINT32             weight;
@@ -55,9 +63,26 @@ typedef struct hg_text_system {
     IUnknown*       file_collection; /* IDWriteFontCollection1 montada do builder; NULL = só sistema */
 } hg_text_system;
 
-/* text_system.c */
+#else
+/* macOS: CoreText (platform/macos/text_coretext.c). Só `atlas` é lido fora do módulo. */
+typedef struct hg_text_system {
+    hg_atlas* atlas;
+    void*     impl; /* estado CoreText (fontes, faces, raster) */
+    uint64_t  skipped_glyphs;
+} hg_text_system;
+#endif
+
+/* text_system.c / text_coretext.c */
 hg_result hg__text_system_get(hg_context* ctx, hg_text_system** out); /* cria sob demanda */
 void      hg__text_system_destroy(hg_text_system* ts);
+
+/* text_utf.c — NULL + HG_ERR_INVALID quando o UTF-8 é inválido. */
+hg_result hg__utf8_to_utf16(const char* utf8, size_t len, WCHAR* out, int out_cap, int* out_len);
+
+/* text_renderer.c — rasteriza um texto gravado, via sink. */
+hg_result hg__text_render_run(hg_text_system* ts, const hg_text_run* run, uint64_t frame, hg_glyph_sink* sink);
+
+#ifdef _WIN32
 hg_result hg__text_format(hg_text_system* ts, hg_font_id font, float size, IDWriteTextFormat** out);
 uint8_t*  hg__text_scratch(hg_text_system* ts, size_t bytes);
 /* Índice estável da face (segura uma referência). UINT32_MAX = sem memória. */
@@ -68,13 +93,9 @@ uint32_t  hg__text_face_id(hg_text_system* ts, IDWriteFontFace* face);
 IUnknown* hg__font_collection_for(hg_text_system* ts, const WCHAR* family);
 void      hg__font_files_destroy(hg_text_system* ts);
 
-/* text_utf.c — NULL + HG_ERR_INVALID quando o UTF-8 é inválido. */
-hg_result hg__utf8_to_utf16(const char* utf8, size_t len, WCHAR* out, int out_cap, int* out_len);
-
 /* text_layout.c */
 hg_result hg__text_layout(hg_text_system* ts, hg_font_id font, float size, const WCHAR* text, UINT32 len,
                           float max_width, IDWriteTextLayout** out);
 
-/* text_renderer.c — rasteriza um texto gravado, via sink. */
-hg_result hg__text_render_run(hg_text_system* ts, const hg_text_run* run, uint64_t frame, hg_glyph_sink* sink);
+#endif
 #endif

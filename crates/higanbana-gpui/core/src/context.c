@@ -6,7 +6,11 @@
 #include "shader.h"
 #include <stdlib.h>
 
+#ifdef _WIN32
 static const hg_backend_kind g_fallback[] = { HG_BACKEND_D3D11, HG_BACKEND_OPENGL, HG_BACKEND_WGPU };
+#else
+static const hg_backend_kind g_fallback[] = { HG_BACKEND_METAL, HG_BACKEND_WGPU };
+#endif
 
 static hg_result try_backend(hg_context* ctx, hg_backend_kind kind) {
     const hg_backend_vtbl* vt = hg__backend_find(kind, &ctx->info);

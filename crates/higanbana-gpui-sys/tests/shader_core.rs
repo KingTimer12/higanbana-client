@@ -5,7 +5,7 @@ use std::ffi::CString;
 use std::ptr;
 
 fn code(s: &CString) -> hg_shader_code {
-    hg_shader_code { hlsl: s.as_ptr(), glsl_vs: s.as_ptr(), glsl_fs: s.as_ptr(), wgsl: s.as_ptr(), spirv: ptr::null(), spirv_words: 0 }
+    hg_shader_code { hlsl: s.as_ptr(), glsl_vs: s.as_ptr(), glsl_fs: s.as_ptr(), wgsl: s.as_ptr(), spirv: ptr::null(), spirv_words: 0, msl: s.as_ptr() }
 }
 
 fn draw() -> hg_shader_draw {

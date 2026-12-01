@@ -1,0 +1,229 @@
+//! macOS: os casos de `gpu.rs` e `dynamic_image.rs` (árvore -> layout -> draw list -> pixels,
+//! imagem dinâmica, Waker entre threads) no backend Metal. Sem o harness do libtest
+//! (`harness = false`): o AppKit só cria janelas na thread principal.
+//! Rodar: `cargo test -p higanbana-gpui --test gpu_macos` (filtro opcional por nome).
+
+#[cfg(target_os = "macos")]
+mod cases {
+    use higanbana_gpui::app::GpuMeasurer;
+    use higanbana_gpui::paint::{GpuCanvas, ImageCache};
+    use higanbana_gpui::prelude::*;
+    use higanbana_gpui::{size, Context, DrawList, Event, FontSpec, TextStyle, Tree, Window};
+    use std::time::{Duration, Instant};
+
+    struct V;
+
+    const RED: u32 = 0xff0000;
+    const GREEN: u32 = 0x00ff00;
+    const BLUE: u32 = 0x0000ff;
+
+    fn setup() -> Context {
+        let ctx = Context::new(BackendKind::Metal).expect("contexto");
+        assert_eq!(ctx.backend(), BackendKind::Metal);
+        ctx
+    }
+
+    fn window(ctx: &Context) -> Window<'_> {
+        let opts = WindowOptions { title: "teste".into(), size: size(320.0, 240.0), resizable: false, ..Default::default() };
+        Window::new(ctx, &opts).expect("janela")
+    }
+
+    /// Rebuild + paint + present; devolve os pixels nos pontos LÓGICOS pedidos.
+    fn render(ctx: &Context, win: &Window<'_>, root: Element<V>, points: &[(f32, f32)]) -> Vec<u32> {
+        let scale = win.scale();
+        let mut tree = Tree::new();
+        let base = TextStyle { font: FontSpec::default(), size: 14.0, color: Color::WHITE, wrap: true, max_lines: None };
+        tree.rebuild(root, &base, win.logical_size(), &mut GpuMeasurer { ctx, scale });
+        let mut images = ImageCache::new(ctx);
+        images.prepare(&tree);
+        let mut list = DrawList::new();
+        let mut canvas = GpuCanvas::new(&mut list, ctx, &images, scale);
+        tree.paint(&mut canvas);
+        assert!(canvas.error.is_none(), "{:?}", canvas.error);
+        let phys: Vec<_> = points.iter().map(|&(x, y)| ((x * scale) as u32, (y * scale) as u32)).collect();
+        win.present_and_read(Color::BLACK, &list, &phys).expect("present")
+    }
+
+    fn boxes() -> Element<V> {
+        div()
+            .bg(rgb(0x0000ff))
+            .p(10.0)
+            .gap(10.0)
+            .child(div().w(40.0).h(40.0).bg(rgb(0xff0000)))
+            .child(div().w(40.0).h(40.0).bg(rgb(0x00ff00)).rounded(4.0))
+    }
+
+    pub fn layout_is_drawn_at_logical_positions() {
+        let ctx = setup();
+        let win = window(&ctx);
+        let px = render(&ctx, &win, boxes(), &[(30.0, 30.0), (80.0, 30.0), (5.0, 5.0), (200.0, 200.0)]);
+        assert_eq!(px, vec![RED, GREEN, BLUE, BLUE]);
+    }
+
+    pub fn image_element_and_overflow_clip() {
+        let ctx = setup();
+        let win = window(&ctx);
+        let green = ImageData::from_rgba8(4, 4, [0u8, 255, 0, 255].repeat(16));
+        let root = div()
+            .child(img(green).w(40.0).h(40.0))
+            .child(div().w(30.0).h(30.0).overflow_hidden().child(div().w(80.0).h(80.0).flex_shrink_0().bg(rgb(0xff0000))));
+        let px = render(&ctx, &win, root, &[(20.0, 20.0), (50.0, 10.0), (90.0, 10.0)]);
+        assert_eq!(px, vec![GREEN, RED, 0x000000]);
+    }
+
+    pub fn quad_covers_parent_text_via_layer() {
+        let ctx = setup();
+        let win = window(&ctx);
+        let root = div()
+            .child(text("█").text_size(96.0))
+            .child(div().absolute().top(0.0).left(0.0).w(120.0).h(120.0).bg(rgb(0x0000ff)));
+        let px = render(&ctx, &win, root, &[(30.0, 60.0)]);
+        assert_eq!(px, vec![BLUE]);
+    }
+
+    pub fn text_is_drawn() {
+        let ctx = setup();
+        let win = window(&ctx);
+        let root = div().child(text("█").text_size(96.0).text_color(rgb(0xffffff)));
+        let px = render(&ctx, &win, root, &[(30.0, 60.0), (300.0, 230.0)]);
+        assert_eq!(px, vec![0xffffff, 0x000000], "bloco cheio desenhado pelo atlas de glyphs");
+    }
+
+    /// Metal -> WGPU -> Metal: o WGPU só desenha com a janela visível (o wgpu-hal pula quadros de
+    /// janela oculta), então o trecho WGPU confere só que a troca e a volta funcionam.
+    pub fn switch_backend_at_runtime_keeps_drawing() {
+        let ctx = setup();
+        let win = window(&ctx);
+        assert_eq!(render(&ctx, &win, boxes(), &[(30.0, 30.0), (80.0, 30.0)]), vec![RED, GREEN]);
+        if ctx.switch_backend(BackendKind::Wgpu).is_ok() {
+            assert_eq!(ctx.backend(), BackendKind::Wgpu);
+            if !win.occluded() {
+                let _ = render(&ctx, &win, boxes(), &[(30.0, 30.0)]);
+            }
+            ctx.switch_backend(BackendKind::Metal).expect("volta ao Metal");
+        }
+        assert_eq!(ctx.backend(), BackendKind::Metal);
+        assert_eq!(render(&ctx, &win, boxes(), &[(30.0, 30.0), (80.0, 30.0)]), vec![RED, GREEN], "depois da troca");
+    }
+
+    pub fn janela_tem_handle_nativo_e_aceita_minimo() {
+        let ctx = Context::new(BackendKind::Auto).expect("contexto");
+        assert_eq!(ctx.backend(), BackendKind::Metal, "Auto no macOS começa pelo Metal");
+        let opts = WindowOptions { title: "mínimo".into(), size: size(1000.0, 700.0), min_size: Some(size(960.0, 600.0)), ..Default::default() };
+        let win = Window::new(&ctx, &opts).expect("janela");
+        assert_ne!(win.native_handle(), 0, "NSView no macOS");
+    }
+
+    fn solid(rgba: [u8; 4], w: u32, h: u32) -> Vec<u8> {
+        (0..w * h).flat_map(|_| rgba).collect()
+    }
+
+    fn frame(ctx: &Context, win: &Window<'_>, cache: &mut ImageCache<'_>, src: &ImageSource) -> u32 {
+        let scale = win.scale();
+        let mut tree = Tree::<V>::new();
+        let base = TextStyle { font: FontSpec::default(), size: 14.0, color: Color::WHITE, wrap: true, max_lines: None };
+        tree.rebuild(img(src.clone()).w(40.0).h(40.0), &base, win.logical_size(), &mut GpuMeasurer { ctx, scale });
+        cache.prepare(&tree);
+        let mut list = DrawList::new();
+        let mut canvas = GpuCanvas::new(&mut list, ctx, cache, scale);
+        tree.paint(&mut canvas);
+        let p = ((20.0 * scale) as u32, (20.0 * scale) as u32);
+        win.present_and_read(Color::BLACK, &list, &[p]).expect("present")[0] & 0xffffff
+    }
+
+    pub fn dynamic_image_update_in_place() {
+        let ctx = setup();
+        let win = window(&ctx);
+        let mut cache = ImageCache::new(&ctx);
+        let src = ImageData::dynamic(4, 4);
+        src.set_frame(4, 4, solid([255, 0, 0, 255], 4, 4));
+        assert_eq!(frame(&ctx, &win, &mut cache, &src), 0xff0000);
+        let before = cache.get(&src).unwrap().raw_ptr();
+        src.set_frame(4, 4, solid([0, 0, 255, 255], 4, 4));
+        assert_eq!(frame(&ctx, &win, &mut cache, &src), 0x0000ff);
+        assert_eq!(cache.get(&src).unwrap().raw_ptr(), before, "mesma imagem do core, atualizada");
+    }
+
+    pub fn dynamic_image_resize_recreates() {
+        let ctx = setup();
+        let win = window(&ctx);
+        let mut cache = ImageCache::new(&ctx);
+        let src = ImageData::dynamic(4, 4);
+        src.set_frame(4, 4, solid([255, 0, 0, 255], 4, 4));
+        frame(&ctx, &win, &mut cache, &src);
+        src.set_frame(8, 2, solid([0, 255, 0, 255], 8, 2));
+        assert_eq!(frame(&ctx, &win, &mut cache, &src), 0x00ff00);
+        assert_eq!(cache.get(&src).unwrap().size(), (8, 2));
+    }
+
+    pub fn waker_wakes_window_from_thread() {
+        let ctx = setup();
+        let win = window(&ctx);
+        while win.poll_event().is_some() {}
+        let w = win.waker();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(30));
+            w.wake();
+        });
+        let end = Instant::now() + Duration::from_secs(3);
+        let mut got = false;
+        while Instant::now() < end && !got {
+            got = matches!(win.wait_event_timeout(Duration::from_millis(200)).unwrap(), Some(Event::Wake));
+        }
+        assert!(got);
+    }
+
+    pub fn waker_noop_after_window_drop() {
+        let ctx = setup();
+        let w = {
+            let win = window(&ctx);
+            win.waker()
+        };
+        w.wake();
+        std::thread::spawn(move || w.wake()).join().unwrap();
+    }
+
+    pub fn wait_timeout_returns_none_when_idle() {
+        let ctx = setup();
+        let win = window(&ctx);
+        while win.poll_event().is_some() {}
+        let t = Instant::now();
+        let ev = win.wait_event_timeout(Duration::from_millis(100)).unwrap();
+        assert!(ev.is_none() || t.elapsed() < Duration::from_millis(100), "{ev:?}");
+        assert!(t.elapsed() < Duration::from_secs(1), "prazo respeitado: {:?}", t.elapsed());
+    }
+
+    pub const ALL: &[(&str, fn())] = &[
+        ("layout_is_drawn_at_logical_positions", layout_is_drawn_at_logical_positions),
+        ("image_element_and_overflow_clip", image_element_and_overflow_clip),
+        ("quad_covers_parent_text_via_layer", quad_covers_parent_text_via_layer),
+        ("text_is_drawn", text_is_drawn),
+        ("switch_backend_at_runtime_keeps_drawing", switch_backend_at_runtime_keeps_drawing),
+        ("janela_tem_handle_nativo_e_aceita_minimo", janela_tem_handle_nativo_e_aceita_minimo),
+        ("dynamic_image_update_in_place", dynamic_image_update_in_place),
+        ("dynamic_image_resize_recreates", dynamic_image_resize_recreates),
+        ("waker_wakes_window_from_thread", waker_wakes_window_from_thread),
+        ("waker_noop_after_window_drop", waker_noop_after_window_drop),
+        ("wait_timeout_returns_none_when_idle", wait_timeout_returns_none_when_idle),
+    ];
+}
+
+#[cfg(target_os = "macos")]
+fn main() {
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    let filter: Vec<String> = std::env::args().skip(1).filter(|a| !a.starts_with('-')).collect();
+    let (mut passed, mut failed) = (0, Vec::new());
+    for &(name, run) in cases::ALL.iter().filter(|(n, _)| filter.is_empty() || filter.iter().any(|f| n.contains(f.as_str()))) {
+        match catch_unwind(AssertUnwindSafe(run)) {
+            Ok(()) => { passed += 1; println!("test {name} ... ok") }
+            Err(_) => { failed.push(name); println!("test {name} ... FALHOU") }
+        }
+    }
+    println!("\n{passed} ok; {} falharam", failed.len());
+    if !failed.is_empty() {
+        std::process::exit(1);
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn main() {}
