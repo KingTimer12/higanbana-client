@@ -29,6 +29,10 @@ Windows: D3D11 | D3D12 | OpenGL | Vulkan | WGPU      macOS: Metal | WGPU
   without closing it. Images and shaders are re-created on demand.
 - **Idle cost:** the loop blocks on the next event, timer, animation frame or caret blink. A frame
   is rebuilt, re-laid out or only repainted, depending on what changed.
+- **Rebuild cost:** a rebuild keeps the taffy tree when the element tree has the same shape and
+  only marks nodes whose style or measured content changed, so taffy's cache skips the rest.
+  On macOS, text already shaped by CoreText is cached between frames (same font, size, width
+  and text). `examples/frame_bench.rs` measures each phase of a frame.
 
 Contents:
 [Quick start](#quick-start) ·
@@ -742,6 +746,9 @@ cargo run -p higanbana-gpui --example elements
 
 # Component gallery (shadcn docs style), including the LiquidGlass section.
 cargo run -p higanbana-gpui --example gallery
+
+# CPU cost of a frame by phase (elements, tree + layout, paint, submit): [cards] [frames] [1 = one card changes per frame].
+cargo run -r -p higanbana-gpui --example frame_bench -- 400 300 1
 
 # Video player (needs libmpv: libmpv-2.dll next to the exe, or `brew install mpv` on macOS).
 cargo run -p higanbana-gpui --features video --example video_player -- <file or URL>
