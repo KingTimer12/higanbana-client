@@ -31,7 +31,10 @@ typedef struct ct_font {
     uint32_t            next;    /* rodízio do cache */
 } ct_font;
 
+struct ct_shapes;
+
 typedef struct ct_state {
+    struct ct_shapes* shapes; /* textos já moldados (ver "Cache de texto moldado") */
     ct_font*     fonts;
     uint32_t     font_count, font_capacity;
     CFStringRef* faces; /* nomes PostScript vistos: id estável p/ chave do atlas */
@@ -82,6 +85,8 @@ hg_result hg__utf8_to_utf16(const char* utf8, size_t len, WCHAR* out, int out_ca
 
 /* ---- Sistema e fontes --------------------------------------------------------- */
 
+static void shapes_destroy(ct_state* st);
+
 static void font_clear_cache(ct_font* f) {
     for (int k = 0; k < HG_FORMAT_CACHE; k++) {
         if (f->fonts[k]) CFRelease(f->fonts[k]);
@@ -123,6 +128,7 @@ void hg__text_system_destroy(hg_text_system* ts) {
         for (uint32_t i = 0; i < st->face_count; i++) CFRelease(st->faces[i]);
         free(st->faces);
         free(st->scratch);
+        shapes_destroy(st);
         free(st);
     }
     hg__atlas_destroy(ts->atlas);
@@ -323,6 +329,7 @@ hg_result hg_font_add_file(hg_context* ctx, const char* path_utf8) {
     /* Faces já resolvidas podem ter caído na reserva antes de a família existir. */
     ct_state* st = state_of(ts);
     for (uint32_t i = 0; i < st->font_count; i++) font_clear_cache(&st->fonts[i]);
+    shapes_destroy(st); /* o fallback de textos já moldados pode mudar */
     return HG_OK;
 }
 
@@ -591,56 +598,206 @@ static hg_result draw_glyph(draw_ctx* c, CTFontRef font, uint32_t face, float si
 
 #define HG_RUN_STACK 256
 
-static hg_result draw_run(draw_ctx* c, CTRunRef run, double origin_x, double baseline) {
-    CFIndex n = CTRunGetGlyphCount(run);
-    if (n <= 0) return HG_OK;
-    CTFontRef font = CFDictionaryGetValue(CTRunGetAttributes(run), kCTFontAttributeName);
-    if (!font) return HG_OK;
-    uint32_t face = face_id(c->st, font);
-    if (face == UINT32_MAX) return hg__fail(HG_ERR_OOM, "texto: sem memória para faces");
-    float size = (float)CTFontGetSize(font);
+/* ---- Cache de texto moldado ------------------------------------------------------
+ * A UI redesenha os mesmos textos a cada frame. Moldar com o CoreText (typesetter, quebra
+ * de linha, CTLine) custa bem mais que desenhar os glyphs, então o resultado fica guardado:
+ * fonte de cada trecho e glyphs com posição relativa à origem do texto. Chave: fonte,
+ * tamanho, largura e o texto UTF-16 inteiro (comparado, não só o hash). Tabela de
+ * endereçamento aberto; ao passar de 3/4 cheia, sai o que não foi usado neste frame. */
 
-    CGGlyph gstack[HG_RUN_STACK];
-    CGPoint pstack[HG_RUN_STACK];
-    const CGGlyph* glyphs = CTRunGetGlyphsPtr(run);
-    const CGPoint* pos = CTRunGetPositionsPtr(run);
-    CGGlyph* gheap = NULL;
-    CGPoint* pheap = NULL;
-    if (!glyphs) {
-        gheap = n > HG_RUN_STACK ? malloc(sizeof *gheap * (size_t)n) : NULL;
-        CGGlyph* dst = n > HG_RUN_STACK ? gheap : gstack;
-        if (!dst) return hg__fail(HG_ERR_OOM, "texto: sem memória");
-        CTRunGetGlyphs(run, CFRangeMake(0, 0), dst);
-        glyphs = dst;
+#define HG_SHAPE_SLOTS 2048 /* potência de 2 */
+
+typedef struct ct_seg {
+    CTFontRef font; /* retida */
+    uint32_t  face;
+    float     size;
+} ct_seg;
+
+typedef struct ct_glyph {
+    double   x, base, y; /* desenho em (run.x + x, (run.y + base) - y), como sem cache */
+    uint32_t seg;
+    CGGlyph  glyph;
+} ct_glyph;
+
+typedef struct ct_shaped {
+    uint64_t  hash; /* 0 = vazio */
+    uint64_t  used; /* último frame */
+    hg_font_id font;
+    float     size, max_width;
+    UINT32    len;
+    WCHAR*    text;
+    ct_seg*   segs;
+    uint32_t  seg_count;
+    ct_glyph* glyphs;
+    uint32_t  glyph_count;
+} ct_shaped;
+
+typedef struct ct_shapes {
+    ct_shaped slots[HG_SHAPE_SLOTS];
+    uint32_t  count;
+} ct_shapes;
+
+static void shaped_free(ct_shaped* e) {
+    for (uint32_t i = 0; i < e->seg_count; i++) CFRelease(e->segs[i].font);
+    free(e->segs);
+    free(e->glyphs);
+    free(e->text);
+    memset(e, 0, sizeof *e);
+}
+
+static void shapes_destroy(ct_state* st) {
+    if (!st->shapes) return;
+    for (uint32_t i = 0; i < HG_SHAPE_SLOTS; i++)
+        if (st->shapes->slots[i].hash) shaped_free(&st->shapes->slots[i]);
+    free(st->shapes);
+    st->shapes = NULL;
+}
+
+static uint64_t shape_hash(const hg_text_run* run) {
+    uint64_t h = 0xcbf29ce484222325ull;
+#define HG_MIX(v) do { h ^= (uint64_t)(v); h *= 0x100000001b3ull; } while (0)
+    uint32_t bits;
+    HG_MIX(run->font);
+    memcpy(&bits, &run->size, 4); HG_MIX(bits);
+    memcpy(&bits, &run->max_width, 4); HG_MIX(bits);
+    for (UINT32 i = 0; i < run->len; i++) HG_MIX(run->text[i]);
+#undef HG_MIX
+    return h ? h : 1;
+}
+
+static int shape_matches(const ct_shaped* e, uint64_t hash, const hg_text_run* run) {
+    return e->hash == hash && e->font == run->font && e->size == run->size && e->max_width == run->max_width &&
+           e->len == run->len && memcmp(e->text, run->text, sizeof(WCHAR) * run->len) == 0;
+}
+
+static ct_shaped* shape_find(ct_shapes* t, uint64_t hash, const hg_text_run* run) {
+    for (uint32_t i = (uint32_t)hash & (HG_SHAPE_SLOTS - 1);; i = (i + 1) & (HG_SHAPE_SLOTS - 1)) {
+        ct_shaped* e = &t->slots[i];
+        if (!e->hash) return NULL;
+        if (shape_matches(e, hash, run)) return e;
     }
-    if (!pos) {
-        pheap = n > HG_RUN_STACK ? malloc(sizeof *pheap * (size_t)n) : NULL;
-        CGPoint* dst = n > HG_RUN_STACK ? pheap : pstack;
-        if (!dst) { free(gheap); return hg__fail(HG_ERR_OOM, "texto: sem memória"); }
-        CTRunGetPositions(run, CFRangeMake(0, 0), dst);
-        pos = dst;
+}
+
+/* Vaga para `hash`, liberando entradas velhas se a tabela encheu. NULL = cheia de entradas
+ * usadas neste frame (o texto é desenhado sem cache). */
+static ct_shaped* shape_slot(ct_shapes* t, uint64_t hash, uint64_t frame) {
+    if (t->count >= HG_SHAPE_SLOTS * 3 / 4) {
+        /* Reinsere as do frame atual numa tabela limpa (endereçamento aberto não remove no lugar). */
+        ct_shaped* keep = malloc(sizeof *keep * t->count);
+        if (!keep) return NULL;
+        uint32_t n = 0;
+        for (uint32_t i = 0; i < HG_SHAPE_SLOTS; i++) {
+            ct_shaped* e = &t->slots[i];
+            if (!e->hash) continue;
+            if (e->used == frame) keep[n++] = *e;
+            else shaped_free(e);
+        }
+        memset(t->slots, 0, sizeof t->slots);
+        t->count = 0;
+        for (uint32_t k = 0; k < n; k++) {
+            uint32_t i = (uint32_t)keep[k].hash & (HG_SHAPE_SLOTS - 1);
+            while (t->slots[i].hash) i = (i + 1) & (HG_SHAPE_SLOTS - 1);
+            t->slots[i] = keep[k];
+            t->count++;
+        }
+        free(keep);
+        if (t->count >= HG_SHAPE_SLOTS * 3 / 4) return NULL;
     }
+    uint32_t i = (uint32_t)hash & (HG_SHAPE_SLOTS - 1);
+    while (t->slots[i].hash) i = (i + 1) & (HG_SHAPE_SLOTS - 1);
+    return &t->slots[i];
+}
+
+/* Molda `run` com o CoreText e grava fontes e glyphs em `e` (hash ainda 0 em caso de erro). */
+static hg_result shape(ct_state* st, const hg_text_run* run, ct_shaped* e) {
+    ct_layout l;
+    hg_result r = layout_make(st, run->font, run->size, run->text, run->len, run->max_width, &l);
+    if (r != HG_OK) return r;
+    uint32_t seg_cap = 0, glyph_cap = 0;
+    for (CFIndex i = 0; i < l.count; i++) {
+        CFArrayRef runs = CTLineGetGlyphRuns(l.lines[i]);
+        CFIndex nr = CFArrayGetCount(runs);
+        seg_cap += (uint32_t)nr;
+        for (CFIndex k = 0; k < nr; k++) glyph_cap += (uint32_t)CTRunGetGlyphCount(CFArrayGetValueAtIndex(runs, k));
+    }
+    e->segs = seg_cap ? malloc(sizeof *e->segs * seg_cap) : NULL;
+    e->glyphs = glyph_cap ? malloc(sizeof *e->glyphs * glyph_cap) : NULL;
+    e->text = run->len ? malloc(sizeof(WCHAR) * run->len) : NULL;
+    if ((seg_cap && !e->segs) || (glyph_cap && !e->glyphs) || (run->len && !e->text)) {
+        r = hg__fail(HG_ERR_OOM, "texto: sem memória");
+        goto done;
+    }
+    for (CFIndex i = 0; i < l.count && r == HG_OK; i++) {
+        double base = l.ascent + l.line_h * (double)i;
+        CFArrayRef runs = CTLineGetGlyphRuns(l.lines[i]);
+        for (CFIndex k = 0; k < CFArrayGetCount(runs); k++) {
+            CTRunRef cr = CFArrayGetValueAtIndex(runs, k);
+            CFIndex n = CTRunGetGlyphCount(cr);
+            CTFontRef font = CFDictionaryGetValue(CTRunGetAttributes(cr), kCTFontAttributeName);
+            if (n <= 0 || !font) continue;
+            uint32_t face = face_id(st, font);
+            if (face == UINT32_MAX) { r = hg__fail(HG_ERR_OOM, "texto: sem memória para faces"); break; }
+            uint32_t seg = e->seg_count++;
+            e->segs[seg] = (ct_seg){ (CTFontRef)CFRetain(font), face, (float)CTFontGetSize(font) };
+            ct_glyph* g = e->glyphs + e->glyph_count;
+            CGGlyph gs[HG_RUN_STACK];
+            CGPoint ps[HG_RUN_STACK];
+            for (CFIndex at = 0; at < n; at += HG_RUN_STACK) {
+                CFIndex m = n - at < HG_RUN_STACK ? n - at : HG_RUN_STACK;
+                CTRunGetGlyphs(cr, CFRangeMake(at, m), gs);
+                CTRunGetPositions(cr, CFRangeMake(at, m), ps);
+                for (CFIndex j = 0; j < m; j++)
+                    g[at + j] = (ct_glyph){ ps[j].x, base, ps[j].y, seg, gs[j] };
+            }
+            e->glyph_count += (uint32_t)n;
+        }
+    }
+    if (r == HG_OK) {
+        if (run->len) memcpy(e->text, run->text, sizeof(WCHAR) * run->len);
+        e->font = run->font;
+        e->size = run->size;
+        e->max_width = run->max_width;
+        e->len = run->len;
+    }
+done:
+    layout_free(&l);
+    if (r != HG_OK) shaped_free(e);
+    return r;
+}
+
+static hg_result draw_shaped(draw_ctx* c, const ct_shaped* e) {
     hg_result r = HG_OK;
-    for (CFIndex i = 0; i < n && r == HG_OK; i++)
-        r = draw_glyph(c, font, face, size, glyphs[i], origin_x + pos[i].x, baseline - pos[i].y);
-    free(gheap);
-    free(pheap);
+    for (uint32_t i = 0; i < e->glyph_count && r == HG_OK; i++) {
+        const ct_glyph* g = &e->glyphs[i];
+        const ct_seg* s = &e->segs[g->seg];
+        r = draw_glyph(c, s->font, s->face, s->size, g->glyph, c->run->x + g->x, (c->run->y + g->base) - g->y);
+    }
     return r;
 }
 
 hg_result hg__text_render_run(hg_text_system* ts, const hg_text_run* run, uint64_t frame, hg_glyph_sink* sink) {
-    ct_layout l;
-    hg_result r = layout_make(state_of(ts), run->font, run->size, run->text, run->len, run->max_width, &l);
-    if (r != HG_OK) return r;
-    draw_ctx c = { ts, state_of(ts), run, frame, sink };
-    for (CFIndex i = 0; i < l.count && r == HG_OK; i++) {
-        double baseline = run->y + l.ascent + l.line_h * (double)i;
-        CFArrayRef runs = CTLineGetGlyphRuns(l.lines[i]);
-        for (CFIndex k = 0; k < CFArrayGetCount(runs) && r == HG_OK; k++)
-            r = draw_run(&c, CFArrayGetValueAtIndex(runs, k), run->x, baseline);
+    ct_state* st = state_of(ts);
+    draw_ctx c = { ts, st, run, frame, sink };
+    if (!st->shapes) st->shapes = calloc(1, sizeof *st->shapes);
+    uint64_t hash = shape_hash(run);
+    ct_shaped* e = st->shapes ? shape_find(st->shapes, hash, run) : NULL;
+    if (!e) {
+        ct_shaped* slot = st->shapes ? shape_slot(st->shapes, hash, frame) : NULL;
+        ct_shaped tmp = { 0 };
+        ct_shaped* dst = slot ? slot : &tmp;
+        hg_result r = shape(st, run, dst);
+        if (r != HG_OK) return r;
+        dst->hash = hash;
+        if (!slot) { /* sem vaga: desenha e descarta */
+            r = draw_shaped(&c, dst);
+            shaped_free(dst);
+            return r;
+        }
+        st->shapes->count++;
+        e = slot;
     }
-    layout_free(&l);
-    return r;
+    e->used = frame;
+    return draw_shaped(&c, e);
 }
 
 /* ---- Cursor e hit test (uma linha) ------------------------------------------------ */

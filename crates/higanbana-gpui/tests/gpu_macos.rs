@@ -114,6 +114,23 @@ mod cases {
         assert_ne!(win.native_handle(), 0, "NSView no macOS");
     }
 
+    /// Texto moldado em cache (2º frame) e deslocado: os mesmos pixels do primeiro frame.
+    pub fn cached_text_draws_same_pixels() {
+        let ctx = setup();
+        let win = window(&ctx);
+        let scene = |dx: f32| -> Element<V> {
+            div().p(8.0).child(
+                div().ml(dx).w(200.0).text_size(18.0).text_color(rgb(0xffffff)).child(text("Ag café 葬送 quebra de linha com várias palavras")),
+            )
+        };
+        let points: Vec<(f32, f32)> = (0..12).flat_map(|y| (0..40).map(move |x| (10.0 + x as f32 * 5.0, 10.0 + y as f32 * 6.0))).collect();
+        let shifted: Vec<(f32, f32)> = points.iter().map(|&(x, y)| (x + 40.0, y)).collect();
+        let first = render(&ctx, &win, scene(0.0), &points);
+        assert!(first.iter().any(|p| p & 0xffffff != 0), "o texto apareceu");
+        assert_eq!(render(&ctx, &win, scene(0.0), &points), first, "frame com cache");
+        assert_eq!(render(&ctx, &win, scene(40.0), &shifted), first, "deslocado 40 px");
+    }
+
     fn solid(rgba: [u8; 4], w: u32, h: u32) -> Vec<u8> {
         (0..w * h).flat_map(|_| rgba).collect()
     }
@@ -198,6 +215,7 @@ mod cases {
         ("image_element_and_overflow_clip", image_element_and_overflow_clip),
         ("quad_covers_parent_text_via_layer", quad_covers_parent_text_via_layer),
         ("text_is_drawn", text_is_drawn),
+        ("cached_text_draws_same_pixels", cached_text_draws_same_pixels),
         ("switch_backend_at_runtime_keeps_drawing", switch_backend_at_runtime_keeps_drawing),
         ("janela_tem_handle_nativo_e_aceita_minimo", janela_tem_handle_nativo_e_aceita_minimo),
         ("dynamic_image_update_in_place", dynamic_image_update_in_place),
