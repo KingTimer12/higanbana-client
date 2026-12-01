@@ -5,8 +5,12 @@ use std::path::{Path, PathBuf};
 
 /// bindgen precisa de `libclang.dll`. Se `LIBCLANG_PATH` não está definido, procura
 /// no PATH e em instalações comuns do LLVM, para `cargo build` funcionar sem setup.
+/// Fora do Windows o clang-sys já acha a libclang do sistema (Xcode/CLT no macOS).
 fn locate_libclang() {
     println!("cargo:rerun-if-env-changed=LIBCLANG_PATH");
+    if !cfg!(windows) {
+        return;
+    }
     let has_dll = |dir: &Path| dir.join("libclang.dll").is_file() || dir.join("clang.dll").is_file();
     // Valor existente só vale se aponta para uma pasta com a DLL (vazio/errado é ignorado).
     let current = std::env::var_os("LIBCLANG_PATH").map(PathBuf::from);

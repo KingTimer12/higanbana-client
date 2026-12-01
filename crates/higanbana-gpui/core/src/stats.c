@@ -2,15 +2,35 @@
 #include "context.h"
 #include "text.h"
 #include <string.h>
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <time.h>
+#endif
+
+/* Relógio monotônico: (ticks, ticks por segundo). */
+static void now_ticks(long long* ticks, double* freq) {
+#ifdef _WIN32
+    LARGE_INTEGER now, f;
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&f);
+    *ticks = now.QuadPart;
+    *freq = (double)f.QuadPart;
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    *ticks = (long long)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+    *freq = 1e9;
+#endif
+}
 
 void hg__stats_frame_end(hg_context* ctx) {
-    LARGE_INTEGER now, freq;
-    QueryPerformanceCounter(&now);
-    QueryPerformanceFrequency(&freq);
+    long long now;
+    double freq;
+    now_ticks(&now, &freq);
     if (ctx->last_frame_ticks)
-        ctx->stats.frame_ms = (float)((double)(now.QuadPart - ctx->last_frame_ticks) * 1000.0 / (double)freq.QuadPart);
-    ctx->last_frame_ticks = now.QuadPart;
+        ctx->stats.frame_ms = (float)((double)(now - ctx->last_frame_ticks) * 1000.0 / freq);
+    ctx->last_frame_ticks = now;
 }
 
 void hg_context_stats(const hg_context* ctx, hg_stats* out) {

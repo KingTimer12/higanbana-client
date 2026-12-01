@@ -50,6 +50,7 @@ impl Context {
     #[doc(hidden)]
     pub fn shader_from_translations(&self, t: &Translations, backdrop: bool) -> Result<GpuShader<'_>> {
         let (hlsl, glsl_vs, glsl_fs, wgsl) = (cstring(&t.hlsl)?, cstring(&t.glsl_vs)?, cstring(&t.glsl_fs)?, cstring(&t.wgsl)?);
+        let msl = cstring(&t.msl)?;
         let code = sys::hg_shader_code {
             hlsl: hlsl.as_ptr(),
             glsl_vs: glsl_vs.as_ptr(),
@@ -57,6 +58,7 @@ impl Context {
             wgsl: wgsl.as_ptr(),
             spirv: t.spirv.as_ptr(),
             spirv_words: t.spirv.len(),
+            msl: msl.as_ptr(),
         };
         let mut raw = std::ptr::null_mut();
         check(unsafe { sys::hg_shader_create(self.raw(), &code, &mut raw) })?;

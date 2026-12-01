@@ -1,4 +1,5 @@
 //! Integração com GPU: árvore -> layout -> draw list -> pixels lidos da janela.
+#![cfg(windows)] // macOS: tests/gpu_macos.rs (janelas só na thread principal)
 use higanbana_gpui::app::GpuMeasurer;
 use higanbana_gpui::paint::{GpuCanvas, ImageCache};
 use higanbana_gpui::prelude::*;

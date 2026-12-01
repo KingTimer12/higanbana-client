@@ -26,6 +26,23 @@ fn texts(t: &Tree<V>) -> Vec<String> {
     }).collect()
 }
 
+/// Textos e nomes de ícone: os botões de legenda são glifo no Windows e ícone no macOS.
+fn marks(t: &Tree<V>) -> Vec<String> {
+    t.nodes.iter().filter_map(|n| match &n.kind {
+        crate::tree::node::NodeKind::Text(s) => Some(s.to_string()),
+        crate::tree::node::NodeKind::Icon(name, _) => Some(name.to_string()),
+        _ => None,
+    }).collect()
+}
+
+/// Marca do botão de legenda: o glifo MDL2 no Windows, o ícone Lucide equivalente no macOS.
+fn mark(glyph: &str) -> String {
+    #[cfg(target_os = "macos")]
+    return super::title_bar::caption_icon(glyph).to_string();
+    #[cfg(not(target_os = "macos"))]
+    glyph.to_string()
+}
+
 #[test]
 fn title_bar_regions() {
     let t = bar(WindowState::default());
@@ -51,9 +68,10 @@ fn close_button_sends_command() {
 
 #[test]
 fn restore_glyph_when_maximized() {
-    assert!(texts(&bar(WindowState::default())).iter().any(|s| s == GLYPH_MAXIMIZE));
-    let max = texts(&bar(WindowState { maximized: true, ..Default::default() }));
-    assert!(max.iter().any(|s| s == GLYPH_RESTORE) && !max.iter().any(|s| s == GLYPH_MAXIMIZE));
+    let (maximize, restore) = (mark(GLYPH_MAXIMIZE), mark(GLYPH_RESTORE));
+    assert!(marks(&bar(WindowState::default())).contains(&maximize));
+    let max = marks(&bar(WindowState { maximized: true, ..Default::default() }));
+    assert!(max.contains(&restore) && !max.contains(&maximize));
 }
 
 #[test]

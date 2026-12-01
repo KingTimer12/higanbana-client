@@ -219,6 +219,8 @@ void hg_window_wake(hg_window* win) {
 
 float hg_window_dpi_scale(const hg_window* win) { return win ? win->dpi_scale : 1.0f; }
 
+int hg__window_minimized(const hg_window* win) { return IsIconic(win->hwnd) != 0; }
+
 void hg__window_inject_resize(hg_window* win, uint32_t width, uint32_t height) {
     hg__window_apply_size(win, width, height);
 }

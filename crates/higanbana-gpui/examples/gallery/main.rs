@@ -117,6 +117,7 @@ fn backend_from_env() -> BackendKind {
         "vulkan" => BackendKind::Vulkan,
         "opengl" => BackendKind::OpenGL,
         "wgpu" => BackendKind::Wgpu,
+        "metal" => BackendKind::Metal,
         _ => BackendKind::Auto,
     }
 }

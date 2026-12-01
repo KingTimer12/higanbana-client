@@ -17,8 +17,11 @@ fn main() {
     println!("cargo:rerun-if-changed={}", core_dir.display());
     println!("cargo:rerun-if-changed=wrapper.h");
 
-    shaders::compile_all(&core_dir.join("src/shaders"), &out);
-    spirv::compile_all(&core_dir.join("src/shaders/vulkan"), &out);
+    // HLSL (fxc) e SPIR-V só servem aos backends D3D/Vulkan, que só existem no Windows.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        shaders::compile_all(&core_dir.join("src/shaders"), &out);
+        spirv::compile_all(&core_dir.join("src/shaders/vulkan"), &out);
+    }
     core::compile(&core_dir, &out);
     bindings::generate(&core_dir, &out);
 }

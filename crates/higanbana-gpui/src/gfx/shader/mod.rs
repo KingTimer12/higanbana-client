@@ -1,5 +1,5 @@
 //! Shaders WGSL do usuário: `fn shade(p: ShadeInput) -> vec4<f32>` montado com o prelúdio
-//! da lib e traduzido pelo naga (feature `shaders`) para HLSL, GLSL e SPIR-V.
+//! da lib e traduzido pelo naga (feature `shaders`) para HLSL, GLSL, SPIR-V e MSL.
 #[cfg(feature = "shaders")]
 mod compose;
 #[cfg(feature = "shaders")]
@@ -12,6 +12,8 @@ mod handle;
 mod hlsl;
 #[cfg(feature = "shaders")]
 mod locate;
+#[cfg(all(feature = "shaders", target_os = "macos"))]
+mod msl;
 mod translate;
 
 pub use error::ShaderError;

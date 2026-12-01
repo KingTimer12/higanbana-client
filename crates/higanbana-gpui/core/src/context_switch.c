@@ -1,5 +1,6 @@
 /* context_switch.c — troca de backend em runtime sem fechar as janelas. */
 #include "context.h"
+#include "compat.h"
 #include "error.h"
 #include "text.h"
 #include "image.h"

@@ -1,4 +1,5 @@
 //! Imagem dinâmica (quadros de vídeo) no cache e o Waker entre threads.
+#![cfg(windows)] // macOS: tests/gpu_macos.rs (janelas só na thread principal)
 use higanbana_gpui::app::GpuMeasurer;
 use higanbana_gpui::paint::{GpuCanvas, ImageCache};
 use higanbana_gpui::prelude::*;

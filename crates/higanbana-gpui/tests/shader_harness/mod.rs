@@ -5,6 +5,8 @@
 //!
 //! Para ligar um backend novo basta acrescentar uma linha em `backend_tests!` num dos binários:
 //! cada caso vira o teste `<backend>::<caso>` (ex.: `cargo test --test shader_backends d3d11`).
+//! No macOS o AppKit só cria janelas na thread principal: `shader_macos` roda os mesmos casos
+//! (lista em `ALL_CASES`) sem o harness do libtest.
 //! Coordenadas são pixels FÍSICOS (como `ShaderDraw::rect` e os quads da `DrawList`).
 use higanbana_gpui::gfx::shader::Translations;
 use higanbana_gpui::prelude::*;
@@ -64,7 +66,7 @@ impl Case {
 
 fn broken() -> Translations {
     let junk = "isto não é um shader {".to_owned();
-    Translations { hlsl: junk.clone(), glsl_vs: junk.clone(), glsl_fs: junk.clone(), spirv: vec![0xdead_beef, 1, 2, 3], wgsl: junk }
+    Translations { hlsl: junk.clone(), glsl_vs: junk.clone(), glsl_fs: junk.clone(), spirv: vec![0xdead_beef, 1, 2, 3], msl: junk.clone(), wgsl: junk }
 }
 
 /// Um caso por vez no processo. Contextos de backends diferentes (D3D11 e D3D12) em threads paralelas
@@ -106,9 +108,14 @@ fn run_case(kind: Backend, case: Case) -> Option<Vec<u32>> {
     Some(px)
 }
 
+/// macOS (Metal/WGPU): o drawable segue o tamanho que o core conhece, então o `inject_resize` basta.
+#[cfg(not(windows))]
+fn resize_native(_win: &Window<'_>, _w: u32, _h: u32) {}
+
 /// Redimensiona a HWND de verdade para a área cliente `w`x`h` (físico). O OpenGL desenha no
 /// framebuffer padrão, que segue a janela real: só o `inject_resize` (tamanho lógico) deixaria o
 /// back buffer em 320x240. Nos D3D o WM_SIZE resultante leva ao mesmo resize do swapchain.
+#[cfg(windows)]
 fn resize_native(win: &Window<'_>, w: u32, h: u32) {
     #[repr(C)]
     #[derive(Default)]
@@ -327,6 +334,26 @@ pub fn case_backend_switch(start: Backend, route: &[Backend]) {
         from = kind;
     }
 }
+
+/// Caso do harness: roda num backend.
+pub type CaseFn = fn(Backend);
+
+/// Todos os casos por backend, com o nome do teste (mesma lista do `backend_tests!`).
+#[allow(dead_code)] // só o binário do macOS usa
+pub const ALL_CASES: &[(&str, CaseFn)] = &[
+    ("solido", case_solid),
+    ("cantos", case_corners),
+    ("ordem", case_order),
+    ("backdrop", case_backdrop),
+    ("backdrop_assimetrico", case_backdrop_asymmetric),
+    ("backdrop_desligado", case_backdrop_off),
+    ("opacidade", case_opacity),
+    ("params", case_params),
+    ("erro_nativo", case_native_error),
+    ("borda_e_resize", case_edge_and_resize),
+    ("sobreposicao", case_overlap),
+    ("backdrop_conta_gpu_bytes", case_backdrop_gpu_bytes),
+];
 
 #[macro_export]
 macro_rules! backend_tests {

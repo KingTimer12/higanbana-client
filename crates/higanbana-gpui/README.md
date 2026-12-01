@@ -1,8 +1,8 @@
 # higanbana-gpui
 
-A retained-lite, GPU-rendered UI library for Windows desktop apps, written in Rust on top of a
-small C11 core. You describe the UI as a tree of elements every time state changes; the library
-lays it out with flexbox, paints it with one of five GPU backends, and sleeps when nothing changes.
+A retained-lite, GPU-rendered UI library for Windows and macOS desktop apps, written in Rust on top
+of a small C11 core. You describe the UI as a tree of elements every time state changes; the library
+lays it out with flexbox, paints it with one of six GPU backends, and sleeps when nothing changes.
 
 ```text
 your app (View::render -> Element tree)
@@ -11,16 +11,20 @@ higanbana-gpui        Rust API: elements, styles, layout (taffy), input, animati
         |             theme, components, user shaders (WGSL -> naga)
 higanbana-gpui-sys    FFI bindings (bindgen) + the WGPU backend written in Rust
         |
-core/ (C11)           window (Win32), events, text (DirectWrite), atlas, draw list,
-        |             images, shaders, backend switching
+core/ (C11 + ObjC)     window (Win32 / Cocoa), events, text (DirectWrite / CoreText), atlas,
+        |             draw list, images, shaders, backend switching
         v
-D3D11 | D3D12 | OpenGL | Vulkan | WGPU
+Windows: D3D11 | D3D12 | OpenGL | Vulkan | WGPU      macOS: Metal | WGPU
 ```
 
-- **Platform:** Windows only (Win32 windows, DirectWrite text, HWND handles).
-- **Backend selection:** `BackendKind::Auto` (default) tries D3D11, then OpenGL, then WGPU.
-  Asking for a specific backend (`D3D11`, `D3D12`, `Vulkan`, `OpenGL`, `Wgpu`) tries it first and
-  then falls back to the same list. `RenderCx::backends()` lists what this machine supports.
+- **Platforms:** Windows (Win32 windows, DirectWrite text, HWND handles) and macOS (Cocoa windows,
+  CoreText text, the native handle is the content `NSView`, backed by a `CAMetalLayer`). The macOS
+  code lives in `core/src/platform/macos` and `core/src/backends/metal`; the build script picks
+  the sources for the target.
+- **Backend selection:** `BackendKind::Auto` (default) tries D3D11, then OpenGL, then WGPU on
+  Windows, and Metal, then WGPU on macOS. Asking for a specific backend (`D3D11`, `D3D12`,
+  `Vulkan`, `OpenGL`, `Wgpu`, `Metal`) tries it first and then falls back to the same list.
+  `RenderCx::backends()` lists what this machine supports.
 - **Switching at runtime:** `EventCx::switch_backend(kind)` moves every window to another backend
   without closing it. Images and shaders are re-created on demand.
 - **Idle cost:** the loop blocks on the next event, timer, animation frame or caret blink. A frame
@@ -123,7 +127,7 @@ The rules behind that snippet:
 | `.fonts_dir(path)` | Folder of `.ttf`/`.otf` files loaded without installing them. Can be called more than once. |
 | `.icons(IconSet)` | Adds the app's SVG icons to the built-in Lucide set. |
 | `.mailbox::<V>()` | Returns a `Mailbox<V>` other threads use to send work to the view. Call before `run`. |
-| `.on_window(f)` | Called once with the native window handle (HWND as `usize`). |
+| `.on_window(f)` | Called once with the native window handle as `usize` (HWND on Windows, `NSView*` on macOS). |
 | `.show_stats(bool)` | Draws backend, frame time and memory in a corner. |
 | `.vsync(bool)` | Presents with or without vsync. |
 | `.run(WindowOptions, view)` | Opens the window and runs the loop. |
@@ -131,7 +135,9 @@ The rules behind that snippet:
 `WindowOptions { title, size, resizable, decorations, min_size }` defaults to a 960x640 resizable
 window with `Decorations::Native`. `Decorations::Custom` removes the system title bar. You then mark
 drag areas with `.window_drag()` and buttons with `.window_control(HitKind::Maximize)` (Windows 11
-snap layouts keep working), or use the [`TitleBar`](#window) component.
+snap layouts keep working), or use the [`TitleBar`](#window) component. On macOS the content goes up
+to the top edge, the native title bar turns transparent and its buttons are hidden; resizing, the
+shadow, rounded corners and native full screen stay with the system.
 
 Each frame does only as much work as needed: **rebuild** (call `View::render`), **relayout** or
 **repaint**. A shader marked `animated(true)` asks only for a repaint, never a rebuild.
@@ -330,7 +336,7 @@ Colors: `rgb(0xRRGGBB)`, `rgba(0xRRGGBBAA)`, `Color::from_hex("#rgb" | "#rrggbb"
 Layout is flexbox, done by [taffy](https://crates.io/crates/taffy) (flexbox only). The defaults match
 CSS: `div()` is a row with `flex-shrink: 1`. `absolute()` children are placed against the nearest
 positioned ancestor using `top`, `right`, `bottom`, `left` and `inset`. Text is measured through
-DirectWrite and cached. `.hover(..)` styles and `translate` don't change layout, so they only
+DirectWrite (CoreText on macOS) and cached. `.hover(..)` styles and `translate` don't change layout, so they only
 repaint.
 
 ## Events, focus and keyboard
@@ -343,7 +349,9 @@ repaint.
   to the root until something calls `cx.stop_propagation()`. `KeyEvent { key, mods, repeat }`.
   `Key` is one of `Tab`, `Enter`, `Escape`, `Backspace`, `Delete`, `Space`, `Left`, `Right`, `Up`,
   `Down`, `Home`, `End`, `PageUp`, `PageDown`, `F(n)`, `Char(c)` or `Other(vk)`. `ev.ctrl('c')`
-  tests for a Ctrl shortcut. Typed text arrives through `on_char`.
+  tests for a Ctrl shortcut. Typed text arrives through `on_char`. On macOS key codes are mapped to
+  the same Windows virtual keys, Command counts as Ctrl (so `ev.ctrl('c')` is Cmd+C) and dead keys
+  (´ + a = á) arrive as one character.
 - **Focus:** `.focusable()` (needs an `id`) or `.track_focus(id)`. Tab and Shift+Tab move focus.
   Enter or Space on a focused element with `on_click` fires the click. `.focus(|s| ...)` styles the
   focused state.
@@ -360,6 +368,10 @@ repaint.
 - `App::new().fonts_dir("assets/fonts")` registers every `.ttf`/`.otf` in the folder with the
   context before the window opens. A missing folder is ignored. If the theme family still doesn't
   exist afterwards, the library falls back to Segoe UI.
+- On macOS, Windows family names map to the closest system font: `"Segoe UI"` (and
+  `"system-ui"`) is the system UI font (SF Pro), `"Consolas"`/`"Cascadia Code"` is Menlo and
+  `"Segoe UI Symbol"` is Apple Symbols. Other families are looked up by name and fall back to the
+  system font. Missing glyphs (CJK, symbols) come from the system fallback on both platforms.
 - Use `font_family("Name")`, `font_weight(100..=900)`, `italic()`, `whitespace_nowrap()` and
   `line_clamp(n)` (ends with "…") on any ancestor. Text wraps at the available width by default.
 - Lower level: `font_files_in(dir)`, `Context::add_font_file`, `Context::has_font_family`,
@@ -543,7 +555,7 @@ Many components have a `.kit()` method that switches to the gpui-kit look.
 ## Video (feature `video`)
 
 `higanbana_gpui::video` plays media with **libmpv**, loaded at runtime (`libmpv-2.dll`; it is not
-linked). On D3D11, mpv draws with OpenGL straight into a D3D11 texture that the UI shows
+linked; Windows only for now). On D3D11, mpv draws with OpenGL straight into a D3D11 texture that the UI shows
 (`RenderPath::Gpu`). On other backends, or when interop fails, it renders on the CPU and the frame
 becomes a dynamic image (`RenderPath::Cpu`).
 
@@ -569,7 +581,8 @@ self.video = Some(VideoState::new(player));
 
 Any element can be filled by a WGSL fragment function. The library translates it at runtime with
 [naga](https://crates.io/crates/naga) for every backend: HLSL compiled with `D3DCompile` for
-D3D11 and D3D12, GLSL for OpenGL, SPIR-V for Vulkan, and WGSL as-is for WGPU.
+D3D11 and D3D12, GLSL for OpenGL, SPIR-V for Vulkan, MSL compiled by the driver for Metal, and
+WGSL as-is for WGPU.
 
 ### The WGSL contract
 
@@ -733,7 +746,7 @@ cargo run -p higanbana-gpui --features video --example video_player -- <file or 
 
 The gallery reads environment variables for screenshots: `HGUI_GALLERY_SECTION=<index>`,
 `HGUI_GALLERY_STATE=dialog|select|toast|backend|popover`, `HGUI_GALLERY_THEME=light` and
-`HGUI_GALLERY_BACKEND=vulkan|opengl|d3d11|d3d12|wgpu`. In the `elements` example,
+`HGUI_GALLERY_BACKEND=vulkan|opengl|d3d11|d3d12|wgpu|metal`. In the `elements` example,
 `HGUI_DEMO_OPEN=1` opens the tooltip and the dialog.
 
 ## Cargo features and tests
@@ -749,9 +762,17 @@ cargo test -p higanbana-gpui                       # unit tests + GPU integratio
 cargo test -p higanbana-gpui --test shader_backends # user shaders on each available backend
 cargo test -p higanbana-gpui --test shader_wgpu     # WGPU shaders, in their own process
 cargo test -p higanbana-gpui --features video       # video tests (need libmpv for the GPU/player ones)
+
+# macOS
+cargo test -p higanbana-gpui --test gpu_macos       # tree -> pixels, dynamic images, Waker (Metal)
+cargo test -p higanbana-gpui --test shader_macos    # user shaders on Metal and WGPU
 ```
 
 Integration tests in `tests/` open real windows (`gpu.rs`, `fonts.rs`, `dynamic_image.rs`,
 `shader_backends.rs`, `shader_wgpu.rs`, `video*.rs`). The WGPU shader test runs in its own process
-because creating a WGPU swapchain next to Vulkan fails intermittently. Unit tests sit next to the
+because creating a WGPU swapchain next to Vulkan fails intermittently. AppKit only creates windows
+on the main thread, so on macOS the window tests run in `gpu_macos.rs` and `shader_macos.rs`
+(`harness = false`, same cases) and the Windows ones are compiled out. When the test window stays
+hidden (a terminal on top, another Space), Metal still draws offscreen and reads pixels back, but
+the WGPU cases are skipped: wgpu does not draw into hidden windows. Unit tests sit next to the
 code (`tests*.rs` in each module) and use recording canvases and measurers, so they need no GPU.

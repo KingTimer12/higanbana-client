@@ -19,6 +19,7 @@ pub const GLYPH_MINIMIZE: &str = "\u{E921}";
 pub const GLYPH_MAXIMIZE: &str = "\u{E922}";
 pub const GLYPH_RESTORE: &str = "\u{E923}";
 pub const GLYPH_CLOSE: &str = "\u{E8BB}";
+#[cfg(not(target_os = "macos"))]
 const ICON_FONT: &str = "Segoe MDL2 Assets";
 /// Vermelho do botão fechar do Windows.
 const CLOSE_HOVER: crate::color::Color = rgb(0xC42B1C);
@@ -72,7 +73,29 @@ fn caption_button<V: 'static>(glyph: &'static str, hover_bg: crate::color::Color
         .items_center()
         .justify_center()
         .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-        .child(text(glyph).font_family(ICON_FONT).text_size(10.0))
+        .child(caption_glyph(glyph))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn caption_glyph<V: 'static>(glyph: &'static str) -> Element<V> {
+    text(glyph).font_family(ICON_FONT).text_size(10.0)
+}
+
+/// macOS não tem a Segoe MDL2 Assets: os mesmos botões com os ícones Lucide do kit.
+#[cfg(target_os = "macos")]
+fn caption_glyph<V: 'static>(glyph: &'static str) -> Element<V> {
+    icon(caption_icon(glyph)).size(12.0)
+}
+
+/// Ícone Lucide no lugar do glifo MDL2 (macOS).
+#[cfg(target_os = "macos")]
+pub(crate) fn caption_icon(glyph: &str) -> &'static str {
+    match glyph {
+        GLYPH_MINIMIZE => "window-minimize",
+        GLYPH_MAXIMIZE => "window-maximize",
+        GLYPH_RESTORE => "window-restore",
+        _ => "window-close",
+    }
 }
 
 fn command<V: 'static>(e: Element<V>, c: WindowCommand) -> Element<V> {

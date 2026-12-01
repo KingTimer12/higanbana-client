@@ -11,6 +11,7 @@ struct hg_shader {
     char*            wgsl;
     uint32_t*        spirv;
     size_t           spirv_words;
+    char*            msl;
     void*            gpu;      /* dono: backend->shader_prepare/shader_release */
     char*            error;    /* erro do compilador nativo; NULL = ok */
     struct hg_shader* prev;    /* lista do contexto */
