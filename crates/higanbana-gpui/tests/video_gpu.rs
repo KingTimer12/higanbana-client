@@ -1,4 +1,5 @@
 //! Player na GPU (D3D11): o mpv desenha com OpenGL direto na textura que a UI mostra.
+#![cfg(windows)] // caminho D3D11; no macOS o vídeo é sempre sw (tests/video.rs)
 use higanbana_gpui::app::GpuMeasurer;
 use higanbana_gpui::paint::{GpuCanvas, ImageCache};
 use higanbana_gpui::prelude::*;

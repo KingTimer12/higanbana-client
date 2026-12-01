@@ -20,11 +20,13 @@ fn status_text(d: &Download) -> String {
     }
 }
 
-/// Mostra o arquivo no Explorer.
+/// Mostra o arquivo selecionado no Explorer (Windows) ou no Finder (macOS).
 fn reveal(path: &std::path::Path) {
     #[cfg(windows)]
     let _ = std::process::Command::new("explorer").arg(format!("/select,{}", path.display())).spawn();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg("-R").arg(path).spawn();
+    #[cfg(not(any(windows, target_os = "macos")))]
     let _ = path;
 }
 

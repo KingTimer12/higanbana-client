@@ -83,8 +83,7 @@ fn run_case(kind: Backend, case: Case) -> Option<Vec<u32>> {
     if ctx.backend() != kind {
         return None; // o core caiu para outro backend
     }
-    let opts = WindowOptions { title: "shader".into(), size: size(320.0, 240.0), resizable: false, ..Default::default() };
-    let win = Window::new(&ctx, &opts).expect("janela");
+    let win = test_window(&ctx);
     let gpu = match &case.code {
         Code::Wgsl(src) => ctx.shader(&Shader::wgsl(src).expect("wgsl").backdrop(case.backdrop)),
         Code::Broken => ctx.shader_from_translations(&broken(), case.backdrop),
@@ -285,8 +284,27 @@ fn open_ctx(kind: Backend) -> Option<Context> {
 
 fn test_window(ctx: &Context) -> Window<'_> {
     let opts = WindowOptions { title: "shader".into(), size: size(320.0, 240.0), resizable: false, ..Default::default() };
-    Window::new(ctx, &opts).expect("janela")
+    let win = Window::new(ctx, &opts).expect("janela");
+    wait_visible(&win);
+    win
 }
+
+/// macOS: a janela nasce ocluída até o window server mostrá-la, e o WGPU não entrega frame
+/// enquanto isso (o app só redesenha depois; o teste lê na hora). Espera até 2 s.
+#[cfg(target_os = "macos")]
+fn wait_visible(win: &Window<'_>) {
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(2) {
+        while win.poll_event().is_some() {}
+        if win.present(Color::BLACK, &DrawList::new(), false).is_ok() && !win.occluded() {
+            return;
+        }
+        let _ = win.wait_event_timeout(std::time::Duration::from_millis(20));
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn wait_visible(_: &Window<'_>) {}
 
 /// Fundo vermelho + vidro INVERT em `BOX` com o shader `gpu`; devolve (centro do vidro, fora dele).
 fn draw_red_glass(win: &Window<'_>, gpu: &higanbana_gpui::GpuShader<'_>) -> Vec<u32> {

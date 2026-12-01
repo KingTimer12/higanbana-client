@@ -68,7 +68,7 @@ pub fn page(v: &mut Higanbana, cx: &mut RenderCx<'_, Higanbana>) -> Element<Higa
         .opacity(g)
         .translate_y(8.0 * (1.0 - g))
         .child(text(name.map_or_else(|| "Bem-vindo de volta".to_owned(), |n| format!("Olá, {n}"))).text_size(t.typography.xxl).font_weight(600))
-        .child(div().text_color(t.muted_foreground).child(text("Busque com Ctrl K ou escolha uma seção.")));
+        .child(div().text_color(t.muted_foreground).child(text(format!("Busque com {} ou escolha uma seção.", higanbana_gpui::components::Kbd::label("ctrl-k")))));
     let mut col = div().w(width).flex_col().py(32.0).gap(40.0).child(greeting).child(hero::hero(v, cx));
     if let Some(c) = continue_row::block(v, cx) {
         col = col.child(c);

@@ -1,4 +1,5 @@
-//! libmpv carregada em runtime (`libmpv-2.dll`): só os símbolos que o player usa,
+//! libmpv carregada em runtime (`libmpv-2.dll` no Windows, `libmpv.2.dylib` no macOS):
+//! só os símbolos que o player usa,
 //! incluindo a render API em modo software.
 use libloading::Library;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
@@ -121,10 +122,16 @@ pub(crate) struct Api {
     pub render_free: unsafe extern "C" fn(*mut c_void),
 }
 
+#[cfg(windows)]
 const LIB_NAME: &str = "libmpv-2.dll";
+#[cfg(target_os = "macos")]
+const LIB_NAME: &str = "libmpv.2.dylib";
+#[cfg(not(any(windows, target_os = "macos")))]
+const LIB_NAME: &str = "libmpv.so.2";
 
-/// `HIGANBANA_MPV_DLL` (se definida, é a única), ao lado do exe, `<exe>/lib` e o
-/// `lib/` do higanbana-desktop (desenvolvimento).
+/// `HIGANBANA_MPV_DLL` (se definida, é a única), ao lado do exe, `<exe>/lib`, o
+/// `lib/` do higanbana-desktop (desenvolvimento) e, no macOS, `Contents/Frameworks` do
+/// bundle e as pastas do Homebrew.
 fn candidates() -> Vec<PathBuf> {
     if let Some(p) = std::env::var_os("HIGANBANA_MPV_DLL") {
         return vec![PathBuf::from(p)];
@@ -133,8 +140,14 @@ fn candidates() -> Vec<PathBuf> {
     if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)) {
         v.push(dir.join(LIB_NAME));
         v.push(dir.join("lib").join(LIB_NAME));
+        #[cfg(target_os = "macos")]
+        v.push(dir.join("../Frameworks").join(LIB_NAME));
     }
     v.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../higanbana-desktop/lib").join(LIB_NAME));
+    #[cfg(target_os = "macos")]
+    for prefix in ["/opt/homebrew/lib", "/usr/local/lib"] {
+        v.push(PathBuf::from(prefix).join(LIB_NAME));
+    }
     v
 }
 

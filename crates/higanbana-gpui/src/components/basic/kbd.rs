@@ -21,23 +21,37 @@ impl Kbd {
         self
     }
 
-    /// Texto exibido no Windows/Linux, como o kit: `ctrl-k` → `Ctrl+K`.
+    /// Texto exibido, como o kit. Windows/Linux: `ctrl-k` → `Ctrl+K`. macOS: `ctrl-k` → `⌘K`
+    /// (o core entrega Command como `ctrl`, então o atalho que o app escuta é o do Command).
     pub fn label(stroke: &str) -> String {
-        let mut mods = Vec::new();
-        let mut key = String::new();
-        for part in stroke.split('-').filter(|p| !p.is_empty()) {
-            match part {
-                "ctrl" => mods.push("Ctrl"),
-                "alt" => mods.push("Alt"),
-                "shift" => mods.push("Shift"),
-                "cmd" | "win" | "super" => mods.push("Win"),
-                k => key = key_name(k),
-            }
-        }
-        let mut parts: Vec<String> = mods.into_iter().map(str::to_owned).collect();
-        parts.push(key);
-        parts.join("+")
+        label_for(stroke, cfg!(target_os = "macos"))
     }
+}
+
+/// `mac`: símbolos do macOS na ordem do sistema (⌃⌥⇧⌘), sem separador.
+pub(crate) fn label_for(stroke: &str, mac: bool) -> String {
+    let (mut ctrl, mut alt, mut shift, mut cmd) = (false, false, false, false);
+    let mut key = String::new();
+    for part in stroke.split('-').filter(|p| !p.is_empty()) {
+        match part {
+            "ctrl" => ctrl = true,
+            "alt" => alt = true,
+            "shift" => shift = true,
+            "cmd" | "win" | "super" => cmd = true,
+            k => key = key_name(k),
+        }
+    }
+    if mac {
+        // `ctrl` e `cmd` chegam iguais ao app no macOS: os dois aparecem como ⌘.
+        let mods = [(alt, "⌥"), (shift, "⇧"), (ctrl || cmd, "⌘")];
+        let mut s: String = mods.iter().filter(|(on, _)| *on).map(|(_, m)| *m).collect();
+        s.push_str(&key);
+        return s;
+    }
+    let mods = [(ctrl, "Ctrl"), (alt, "Alt"), (shift, "Shift"), (cmd, "Win")];
+    let mut parts: Vec<String> = mods.iter().filter(|(on, _)| *on).map(|(_, m)| (*m).to_owned()).collect();
+    parts.push(key);
+    parts.join("+")
 }
 
 fn key_name(k: &str) -> String {

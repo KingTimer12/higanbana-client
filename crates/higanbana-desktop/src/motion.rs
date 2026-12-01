@@ -62,7 +62,8 @@ pub fn rise<V: 'static>(cx: &mut higanbana_gpui::RenderCx<'_, V>, key: impl Into
     cx.animate_from(key, 0.0, 1.0, t)
 }
 
-/// "Mostrar animações no Windows" (Acessibilidade › Efeitos visuais), lido uma vez.
+/// "Mostrar animações no Windows" (Acessibilidade › Efeitos visuais) ou o inverso de
+/// "Reduzir movimento" no macOS, lido uma vez.
 pub fn animations_enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(system_animations_enabled)
@@ -77,7 +78,24 @@ fn system_animations_enabled() -> bool {
     ok == 0 || on != 0
 }
 
-#[cfg(not(windows))]
+/// macOS: "Reduzir movimento" (Acessibilidade › Tela) desliga as animações.
+#[cfg(target_os = "macos")]
+fn system_animations_enabled() -> bool {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    // SAFETY: NSWorkspace existe em todo app AppKit (o core já linka o Cocoa); os dois
+    // métodos não recebem argumentos e devolvem objeto e BOOL.
+    unsafe {
+        let ws: *mut AnyObject = msg_send![class!(NSWorkspace), sharedWorkspace];
+        if ws.is_null() {
+            return true;
+        }
+        let reduce: bool = msg_send![ws, accessibilityDisplayShouldReduceMotion];
+        !reduce
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn system_animations_enabled() -> bool {
     true
 }

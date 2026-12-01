@@ -29,7 +29,7 @@ Aplicativo desktop não oficial para navegar e baixar do acervo da [Anitsu](http
 ## Requisitos
 
 - Uma conta na Anitsu (o login é só via Discord e o cadastro de contas novas é feito pela própria Anitsu).
-- Para desenvolver: [Rust](https://www.rust-lang.org/tools/install). No Windows, as ferramentas de build do Visual Studio (C++) e o Windows SDK, que o [GPUI](https://www.gpui.rs/) usa.
+- Para desenvolver: [Rust](https://www.rust-lang.org/tools/install). No Windows, as ferramentas de build do Visual Studio (C++) e o Windows SDK, que o [GPUI](https://www.gpui.rs/) usa. No macOS, as Command Line Tools do Xcode (`xcode-select --install`); a interface desenha com Metal.
 
 ## Como rodar
 
@@ -45,6 +45,8 @@ No build, a chave é embutida no executável mascarada, sem aparecer em texto pu
 ### Motor de vídeo (mpv)
 
 O player de vídeo usa o [mpv](https://mpv.io/) (libmpv), carregado em tempo de execução e desenhando numa janela filha embaixo da interface GPUI. As DLLs não ficam no repositório. Ponha `libmpv-2.dll` em `crates/higanbana-desktop/lib/` (pasta no `.gitignore`) ou ao lado do executável. Use uma build **LGPL** da libmpv ([zhongfly/mpv-winbuild](https://github.com/zhongfly/mpv-winbuild)). Sem a DLL, o app abre normalmente e só o player avisa que falta o motor.
+
+No macOS, `brew install mpv` basta: o app procura `libmpv.2.dylib` em `/opt/homebrew/lib` e `/usr/local/lib`, além de `crates/higanbana-desktop/lib/` e da pasta do executável. A variável `HIGANBANA_MPV_DLL` aponta para outro caminho nos dois sistemas. No macOS o mpv sempre desenha na CPU e o quadro sobe como imagem para a interface.
 
 ### Episódios (TMDB)
 

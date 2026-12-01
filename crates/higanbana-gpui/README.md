@@ -489,7 +489,7 @@ Many components have a `.kit()` method that switches to the gpui-kit look.
 | `Avatar` | `new(name)`, `.image(src)`, `.size(ComponentSize)`. Shows `initials(name)` without an image. | `Avatar::new("Ada Lovelace").render(cx)` |
 | `Progress<V>` | `new(id)`, `.value(0..100)`, `.size(ProgressSize::Small \| Medium \| Large)`, `.color` | `Progress::new("dl").value(42.0).render(cx)` |
 | `Spinner<V>` | `new(id)`, `.size(px)`, `.color`, `.icon(name)` | `Spinner::new("busy").size(20.0).render(cx)` |
-| `Kbd` | `new("ctrl-k")`, `.outline` (`Kbd::label` turns it into `Ctrl+K`) | `Kbd::new("ctrl-k").render(cx)` |
+| `Kbd` | `new("ctrl-k")`, `.outline` (`Kbd::label` turns it into `Ctrl+K`, or `⌘K` on macOS, where Command arrives as `ctrl`) | `Kbd::new("ctrl-k").render(cx)` |
 | `Link<V>` | `new(id, label)`, `.on_click(\|v, cx\| ..)` | `Link::new("docs", "Docs").on_click(open).render(cx)` |
 
 ### `form`
@@ -554,10 +554,13 @@ Many components have a `.kit()` method that switches to the gpui-kit look.
 
 ## Video (feature `video`)
 
-`higanbana_gpui::video` plays media with **libmpv**, loaded at runtime (`libmpv-2.dll`; it is not
-linked; Windows only for now). On D3D11, mpv draws with OpenGL straight into a D3D11 texture that the UI shows
-(`RenderPath::Gpu`). On other backends, or when interop fails, it renders on the CPU and the frame
-becomes a dynamic image (`RenderPath::Cpu`).
+`higanbana_gpui::video` plays media with **libmpv**, loaded at runtime and not linked:
+`libmpv-2.dll` on Windows, `libmpv.2.dylib` on macOS (`HIGANBANA_MPV_DLL` overrides the path; on
+macOS the bundle's `Contents/Frameworks` and Homebrew's `/opt/homebrew/lib` and `/usr/local/lib`
+are also searched, so `brew install mpv` is enough for development). On D3D11, mpv draws with
+OpenGL straight into a D3D11 texture that the UI shows (`RenderPath::Gpu`). On other backends
+(Metal and WGPU included), or when interop fails, it renders on the CPU and the frame becomes a
+dynamic image (`RenderPath::Cpu`).
 
 ```rust
 use higanbana_gpui::video::Player;
@@ -740,7 +743,7 @@ cargo run -p higanbana-gpui --example elements
 # Component gallery (shadcn docs style), including the LiquidGlass section.
 cargo run -p higanbana-gpui --example gallery
 
-# Video player (needs libmpv-2.dll next to the exe or on PATH).
+# Video player (needs libmpv: libmpv-2.dll next to the exe, or `brew install mpv` on macOS).
 cargo run -p higanbana-gpui --features video --example video_player -- <file or URL>
 ```
 

@@ -101,12 +101,17 @@ fn focus_ring_only_with_keyboard_focus() {
 #[test]
 fn kbd_formata_atalho() {
     use crate::components::Kbd;
-    assert_eq!(Kbd::label("ctrl-k"), "Ctrl+K");
-    assert_eq!(Kbd::label("alt-left"), "Alt+Left");
-    assert_eq!(Kbd::label("shift-enter"), "Shift+Enter");
-    assert_eq!(Kbd::label("ctrl-alt-a"), "Ctrl+Alt+A");
-    assert_eq!(Kbd::label("shift-pagedown"), "Shift+Page Down");
-    assert_eq!(Kbd::label("a"), "A");
+    use super::kbd::label_for;
+    assert_eq!(label_for("ctrl-k", false), "Ctrl+K");
+    assert_eq!(label_for("alt-left", false), "Alt+Left");
+    assert_eq!(label_for("shift-enter", false), "Shift+Enter");
+    assert_eq!(label_for("ctrl-alt-a", false), "Ctrl+Alt+A");
+    assert_eq!(label_for("shift-pagedown", false), "Shift+Page Down");
+    assert_eq!(label_for("a", false), "A");
+    assert_eq!(label_for("ctrl-k", true), "⌘K");
+    assert_eq!(label_for("ctrl-shift-p", true), "⇧⌘P");
+    assert_eq!(label_for("alt-left", true), "⌥Left");
+    assert_eq!(Kbd::label("ctrl-k"), if cfg!(target_os = "macos") { "⌘K" } else { "Ctrl+K" });
 }
 
 #[test]
