@@ -1,6 +1,6 @@
 {
-  "siteUrl": "https://anitsu.moe",
-  "nuvemUrl": "https://nuvem.anitsu.moe",
-  "supabaseUrl": "https://auth.anitsu.moe",
+  "siteUrl": "https://twicestans.moe",
+  "nuvemUrl": "https://nuvem.twicestans.moe",
+  "supabaseUrl": "https://auth.twicestans.moe",
   "sessionCookie": "sb-auth-auth-token"
 }
