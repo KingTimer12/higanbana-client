@@ -155,6 +155,12 @@ impl<V> Tree<V> {
         let Some(hit) = self.hit_test(p) else { return false };
         let (hx, vy) = if shift { (dx + dy, 0.0) } else { (dx, dy) };
         let target = self.nearest(hit, |n| {
+            if let NodeKind::Code(c) = &n.kind {
+                return n.id.is_some() && ((vy != 0.0 && c.max.1 > 0.0) || (hx != 0.0 && c.max.0 > 0.0));
+            }
+            if let NodeKind::Flow(f) = &n.kind {
+                return n.id.is_some() && vy != 0.0 && f.max > 0.0;
+            }
             let delta = match n.style.overflow {
                 Overflow::Scroll => vy,
                 Overflow::ScrollX => hx,
@@ -163,6 +169,12 @@ impl<V> Tree<V> {
             delta != 0.0 && n.id.is_some() && n.scroll_max > 0.0
         });
         let Some(t) = target else { return false };
+        if matches!(self.nodes[t].kind, NodeKind::Code(_)) {
+            return self.scroll_code_by(t, hx, vy);
+        }
+        if matches!(self.nodes[t].kind, NodeKind::Flow(_)) {
+            return self.scroll_flow_by(t, vy);
+        }
         let n = &self.nodes[t];
         let id = n.id.expect("filtrado acima");
         let max = n.scroll_max;
@@ -192,6 +204,8 @@ impl<V> Tree<V> {
         let local = point(p.x - n.rect.origin.x, p.y - n.rect.origin.y);
         let text_index = match &n.kind {
             NodeKind::TextField(f) => Some(field_index(&f.data.text, &f.carets, (p.x - n.content.origin.x) / n.paint_scale.max(1e-6) + f.scroll)),
+            NodeKind::Code(c) => Some(crate::tree::code::code_index(n, c, p)),
+            NodeKind::Flow(f) => crate::tree::flow::flow_index(n, f, p),
             _ => None,
         };
         PointerEvent { position: p, local, bounds: n.rect, button, mods, pressed: self.button_down, text_index }

@@ -1,5 +1,7 @@
 //! Pintura: árvore posicionada -> primitivas (quads, imagens, texto, clips, camadas).
 mod canvas;
+mod code;
+mod flow;
 mod field;
 pub mod cache;
 mod gpu;

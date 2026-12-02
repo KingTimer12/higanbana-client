@@ -52,9 +52,14 @@ impl<V> Tree<V> {
     /// repinta (sem reconstruir) nesse instante. `None` = nada piscando.
     pub fn next_blink(&self, now: Instant) -> Option<Instant> {
         let i = self.focused_index()?;
-        let crate::tree::node::NodeKind::TextField(f) = &self.nodes[i].kind else { return None };
+        let epoch = match &self.nodes[i].kind {
+            crate::tree::node::NodeKind::TextField(f) => f.data.epoch,
+            crate::tree::node::NodeKind::Code(c) => c.data.epoch,
+            crate::tree::node::NodeKind::Flow(f) => f.data.epoch,
+            _ => return None,
+        };
         let half = Duration::from_millis(CARET_BLINK_MS);
-        let periods = now.saturating_duration_since(f.data.epoch).as_millis() / half.as_millis() + 1;
-        Some(f.data.epoch + half * periods as u32)
+        let periods = now.saturating_duration_since(epoch).as_millis() / half.as_millis() + 1;
+        Some(epoch + half * periods as u32)
     }
 }

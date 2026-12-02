@@ -122,6 +122,14 @@ impl<V> Tree<V> {
                     let focused = n.id.is_some() && n.id == self.focused;
                     super::field::paint_field(out, n, f, focused, now, color, opacity, text_style);
                 }
+                NodeKind::Flow(f) => {
+                    let focused = n.id.is_some() && n.id == self.focused;
+                    super::flow::paint_flow(out, n, f, focused, now, opacity, text_style);
+                }
+                NodeKind::Code(c) => {
+                    let focused = n.id.is_some() && n.id == self.focused;
+                    super::code::paint_code(out, n, c, focused, now, opacity, text_style);
+                }
                 NodeKind::Icon(_, Some(src)) => {
                     let color = text_color.unwrap_or(n.text.color).fade(opacity);
                     out.image(src, n.content, Corners::default(), color);

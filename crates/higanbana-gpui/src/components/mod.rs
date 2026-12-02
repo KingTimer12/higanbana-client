@@ -1,7 +1,9 @@
 //! Componentes prontos no estilo shadcn/ui, montados sobre `element` + `theme`.
 //!
 //! - `basic`: Button, Badge, Card, Separator, Skeleton, Avatar.
-//! - `form`: Input, Checkbox, Switch, Slider.
+//! - `form`: Input, TextArea, Checkbox, Switch, Slider.
+//! - `rich`: RichEditor (texto rico com barra de ferramentas).
+//! - `code`: CodeEditor (editor de código com realce e autocompletar).
 //! - `overlay`: Dialog, Tabs, Select, Tooltip, Toast.
 //! - `list`: VirtualList.
 //! - `nav`: Sidebar.
@@ -9,10 +11,12 @@
 //! - `video` (feature `video`): VideoPlayer.
 pub mod basic;
 pub mod carousel;
+pub mod code;
 pub mod form;
 pub mod list;
 pub mod nav;
 pub mod overlay;
+pub mod rich;
 #[cfg(feature = "video")]
 pub mod video;
 pub mod window;
@@ -22,10 +26,12 @@ mod tests_kit_extras;
 
 pub use basic::*;
 pub use carousel::{Carousel, CarouselState};
+pub use code::{CodeEditor, CodeEditorColors, KindColors};
 pub use form::*;
 pub use list::*;
 pub use nav::*;
 pub use overlay::*;
+pub use rich::{RichEditor, ToolbarItems};
 #[cfg(feature = "video")]
 pub use video::{Seekbar, SeekbarState, SEEKBAR_HOVER_BOTTOM, AutoHide, ClickGate, VideoSurface, DOUBLE_CLICK, HIDE_AFTER, VideoPlayer, VideoState};
 pub use window::*;

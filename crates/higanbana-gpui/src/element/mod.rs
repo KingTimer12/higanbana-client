@@ -1,4 +1,6 @@
 //! Árvore de elementos descrita por `View::render` a cada reconstrução.
+mod code;
+mod flow;
 mod handlers;
 mod id;
 mod image_data;
@@ -6,6 +8,10 @@ mod interactive;
 mod overlay;
 mod text_field;
 
+pub use code::{code_view, CodeColors, Decoration, DecorationKind, CODE_FONT};
+pub(crate) use code::{CodeData, DEFAULT_PAGE};
+pub use flow::{flow_view, FlowColors};
+pub(crate) use flow::{attach_flow, FlowData, FlowHooks};
 pub use handlers::{
     CharHandler, ClickHandler, DismissHandler, HoverHandler, HoverStyle, KeyHandler, MouseEvent, PointerEvent,
     PointerHandler, StyleFn, VisibleHandler,
@@ -34,6 +40,10 @@ pub(crate) enum Kind<V> {
     /// Polígono preenchido: pontos em frações (0–1) da própria caixa.
     Polygon(std::rc::Rc<[(f32, f32)]>, crate::color::Color),
     TextField(Box<FieldData>),
+    /// Editor de código (ver `code_view`).
+    Code(Box<CodeData>),
+    /// Texto de várias linhas com quebra (ver `flow_view`).
+    Flow(Box<FlowData>),
     /// Conteúdo (único filho) vai para a camada de overlays.
     Overlay(Box<OverlaySpec<V>>),
 }

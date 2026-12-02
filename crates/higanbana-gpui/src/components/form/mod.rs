@@ -11,6 +11,7 @@ mod slider;
 mod slider_value;
 mod style;
 mod switch;
+mod textarea;
 
 #[cfg(test)]
 pub(crate) mod test_util;
@@ -28,3 +29,4 @@ pub use input::Input;
 pub use radio::RadioGroup;
 pub use slider::Slider;
 pub use switch::Switch;
+pub use textarea::TextArea;

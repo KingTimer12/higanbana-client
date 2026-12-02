@@ -1,0 +1,399 @@
+//! Editor sem GPU: edição, indentação, comentários, desfazer, busca, snippets e léxico.
+use super::lines::{byte_at_col, col_of};
+use super::*;
+use crate::gfx::Modifiers;
+use crate::input::{Key, KeyEvent};
+use crate::text_input::{Clipboard, InputOutcome};
+
+#[derive(Default)]
+struct MemClip(Option<String>);
+
+impl Clipboard for MemClip {
+    fn set_text(&mut self, t: &str) {
+        self.0 = Some(t.into());
+    }
+    fn get_text(&mut self) -> Option<String> {
+        self.0.clone()
+    }
+}
+
+fn key(k: Key) -> KeyEvent {
+    KeyEvent::new(k, Modifiers::default())
+}
+
+fn mods(k: Key, ctrl: bool, shift: bool, alt: bool) -> KeyEvent {
+    KeyEvent::new(k, Modifiers { ctrl, shift, alt })
+}
+
+fn press(s: &mut CodeEditorState, ev: KeyEvent) -> InputOutcome {
+    s.handle_key(&ev, &mut MemClip::default(), 10)
+}
+
+fn typed(s: &mut CodeEditorState, text: &str) {
+    for c in text.chars() {
+        if c == '\n' {
+            press(s, key(Key::Enter));
+        } else {
+            s.handle_char(c);
+        }
+    }
+}
+
+fn sql() -> CodeEditorState {
+    CodeEditorState::new().language(Language::sql())
+}
+
+/// Texto com `|` marcando o cursor.
+fn shown(s: &CodeEditorState) -> String {
+    let mut t = s.text().to_owned();
+    t.insert(s.caret(), '|');
+    t
+}
+
+#[test]
+fn columns_expand_tabs_and_wide_chars() {
+    assert_eq!(col_of("\tab", 1, 4), 4);
+    assert_eq!(col_of("a\tb", 2, 4), 4);
+    assert_eq!(col_of("日本a", "日本".len(), 4), 4);
+    assert_eq!(byte_at_col("\tab", 4.2, 4), 1);
+    assert_eq!(byte_at_col("\tab", 1.0, 4), 0);
+    assert_eq!(byte_at_col("日本", 1.2, 4), "日".len());
+    assert_eq!(byte_at_col("ab", 99.0, 4), 2);
+}
+
+#[test]
+fn pairs_close_skip_and_wrap() {
+    let mut s = sql();
+    typed(&mut s, "count(");
+    assert_eq!(shown(&s), "count(|)");
+    typed(&mut s, "x)");
+    assert_eq!(shown(&s), "count(x)|");
+    // Aspas não fecham grudadas numa palavra (`don't`).
+    let mut s = sql();
+    typed(&mut s, "don'");
+    assert_eq!(shown(&s), "don'|");
+    // Envolve a seleção.
+    let mut s = sql().language(Language::sql());
+    s.set_text("abc");
+    s.select_all();
+    s.handle_char('(');
+    assert_eq!(s.text(), "(abc)");
+    assert_eq!(s.selected_text(), "abc");
+    // Backspace no par vazio apaga os dois.
+    let mut s = sql();
+    typed(&mut s, "(");
+    press(&mut s, key(Key::Backspace));
+    assert_eq!(shown(&s), "|");
+}
+
+#[test]
+fn enter_keeps_and_opens_indentation() {
+    let mut s = sql();
+    typed(&mut s, "  select (");
+    press(&mut s, key(Key::Enter));
+    assert_eq!(shown(&s), "  select (\n      |\n  )");
+    let mut s = sql();
+    typed(&mut s, "    a\nb");
+    assert_eq!(shown(&s), "    a\n    b|");
+}
+
+#[test]
+fn tab_indents_blocks_and_backspace_eats_a_level() {
+    let mut s = sql();
+    s.set_text("a\nb\nc");
+    s.set_selection(0..3);
+    press(&mut s, key(Key::Tab));
+    assert_eq!(s.text(), "    a\n    b\nc");
+    assert_eq!(s.selected_text(), "a\n    b");
+    press(&mut s, mods(Key::Tab, false, true, false));
+    assert_eq!(s.text(), "a\nb\nc");
+    let mut s = sql();
+    typed(&mut s, "ab");
+    s.set_caret(1, false);
+    press(&mut s, key(Key::Tab));
+    assert_eq!(shown(&s), "a   |b");
+    let mut s = sql();
+    press(&mut s, key(Key::Tab));
+    press(&mut s, key(Key::Tab));
+    press(&mut s, key(Key::Backspace));
+    assert_eq!(shown(&s), "    |");
+}
+
+#[test]
+fn ctrl_slash_toggles_line_comments() {
+    let mut s = sql();
+    s.set_text("  select 1\n    from t\n\n  where");
+    s.set_selection(0..s.text().len());
+    press(&mut s, mods(Key::Other(0xBF), true, false, false));
+    assert_eq!(s.text(), "  -- select 1\n  --   from t\n\n  -- where");
+    press(&mut s, mods(Key::Other(0xBF), true, false, false));
+    assert_eq!(s.text(), "  select 1\n    from t\n\n  where");
+    // Sem comentário de linha (texto puro), nada muda.
+    let mut p = CodeEditorState::with_text("x");
+    assert_eq!(press(&mut p, mods(Key::Other(0xBF), true, false, false)), InputOutcome::Moved);
+}
+
+#[test]
+fn lines_move_duplicate_and_delete() {
+    let mut s = sql();
+    s.set_text("a\nb\nc");
+    s.set_caret(2, false);
+    press(&mut s, mods(Key::Up, false, false, true));
+    assert_eq!(shown(&s), "|b\na\nc");
+    press(&mut s, mods(Key::Down, false, false, true));
+    press(&mut s, mods(Key::Down, false, false, true));
+    assert_eq!(shown(&s), "a\nc\n|b");
+    press(&mut s, mods(Key::Down, false, true, true));
+    assert_eq!(shown(&s), "a\nc\nb\n|b");
+    press(&mut s, mods(Key::Char('k'), true, true, false));
+    assert_eq!(s.text(), "a\nc\nb");
+}
+
+#[test]
+fn vertical_moves_remember_the_column() {
+    let mut s = sql();
+    s.set_text("abcdef\nab\nabcdef");
+    s.set_caret(5, false);
+    press(&mut s, key(Key::Down));
+    assert_eq!(s.caret(), 9);
+    press(&mut s, key(Key::Down));
+    assert_eq!(s.caret(), 15);
+    press(&mut s, key(Key::Down));
+    assert_eq!(s.caret(), s.text().len());
+    // Home alterna entre a indentação e a coluna 0.
+    s.set_text("    x");
+    s.set_caret(5, false);
+    press(&mut s, key(Key::Home));
+    assert_eq!(s.caret(), 4);
+    press(&mut s, key(Key::Home));
+    assert_eq!(s.caret(), 0);
+}
+
+#[test]
+fn typing_undoes_by_word_and_redo_restores() {
+    let mut s = sql();
+    typed(&mut s, "select a");
+    press(&mut s, key(Key::Enter));
+    typed(&mut s, "from");
+    assert_eq!(s.text(), "select a\nfrom");
+    assert!(s.undo());
+    assert_eq!(s.text(), "select a\n");
+    assert!(s.undo());
+    assert_eq!(s.text(), "select a");
+    assert!(s.undo());
+    assert_eq!(s.text(), "select");
+    press(&mut s, mods(Key::Char('z'), true, true, false));
+    assert_eq!(shown(&s), "select a|");
+    press(&mut s, mods(Key::Char('y'), true, false, false));
+    assert_eq!(s.text(), "select a\n");
+    // Editar depois de desfazer descarta o refazer.
+    s.undo();
+    typed(&mut s, "!");
+    assert!(!s.can_redo());
+}
+
+#[test]
+fn find_is_case_and_word_aware_and_replace_all_is_one_undo() {
+    assert_eq!(find_all("Ab ab aB", "ab", true, false), vec![3..5]);
+    assert_eq!(find_all("Ab ab aB", "ab", false, false).len(), 3);
+    assert_eq!(find_all("ab abc ab", "ab", false, true), vec![0..2, 7..9]);
+    assert_eq!(find_all("Ação ação", "AÇÃO", false, false), vec![0..6, 7..13]);
+    let mut s = sql();
+    s.set_text("x = 1; y = x; x");
+    s.find_mut().query.set_text("x");
+    s.open_find(true);
+    assert_eq!(s.find().current(), Some(0));
+    s.find_step(1);
+    assert_eq!(s.selection(), 11..12);
+    s.find_mut().replacement.set_text("zz");
+    assert_eq!(s.replace_all(), 3);
+    assert_eq!(s.text(), "zz = 1; y = zz; zz");
+    s.undo();
+    assert_eq!(s.text(), "x = 1; y = x; x");
+}
+
+#[test]
+fn completion_filters_ranks_and_inserts_snippets() {
+    let mut s = sql();
+    typed(&mut s, "SELECT rou");
+    let items = vec![
+        CompletionItem::new("count()", CompletionKind::Function).insert("count(${1:expr})"),
+        CompletionItem::new("round()", CompletionKind::Function).insert("round(${1:number}, ${2:decimals})"),
+        CompletionItem::new("ROUTINES", CompletionKind::Table),
+    ];
+    s.set_completion(Some(Completion::new(items)));
+    let labels: Vec<&str> = s.completion_items().map(|(i, _, _)| i.label.as_str()).collect();
+    assert_eq!(labels, ["round()", "ROUTINES"]);
+    s.accept_completion();
+    assert_eq!(s.text(), "SELECT round(number, decimals)");
+    assert_eq!(s.selected_text(), "number");
+    typed(&mut s, "price");
+    assert!(s.in_snippet());
+    s.next_snippet_stop();
+    assert_eq!(s.selected_text(), "decimals");
+    typed(&mut s, "2");
+    s.next_snippet_stop();
+    assert_eq!(shown(&s), "SELECT round(price, 2)|");
+    assert!(!s.in_snippet());
+}
+
+#[test]
+fn leaving_the_snippet_area_drops_it() {
+    let mut s = sql();
+    s.set_text("x ");
+    s.set_caret(2, false);
+    s.set_completion(Some(Completion::new(vec![CompletionItem::new("f", CompletionKind::Function).insert("f($1, $2)")])));
+    s.accept_completion();
+    assert!(s.in_snippet());
+    s.set_caret(0, false);
+    s.check_snippet();
+    assert!(!s.in_snippet());
+}
+
+#[test]
+fn sql_lexer_classifies_words_strings_and_comments() {
+    let text = "SELECT count(*), 'it''s', \"Col\" FROM t -- fim\nWHERE a::int = $1 /* x */ AND b = 1.5e3";
+    let mut toks = Vec::new();
+    Language::sql().highlight(text, &mut toks);
+    let kind_of = |frag: &str| {
+        let at = text.find(frag).unwrap();
+        toks.iter().find(|t| t.start as usize == at).map(|t| (t.kind, &text[t.start as usize..t.end as usize]))
+    };
+    assert_eq!(kind_of("SELECT"), Some((TokenKind::Keyword, "SELECT")));
+    assert_eq!(kind_of("count"), Some((TokenKind::Function, "count")));
+    assert_eq!(kind_of("'it"), Some((TokenKind::String, "'it''s'")));
+    assert_eq!(kind_of("\"Col\""), Some((TokenKind::QuotedIdentifier, "\"Col\"")));
+    assert_eq!(kind_of("-- fim"), Some((TokenKind::Comment, "-- fim")));
+    assert_eq!(kind_of("int"), Some((TokenKind::Type, "int")));
+    assert_eq!(kind_of("$1"), Some((TokenKind::Parameter, "$1")));
+    assert_eq!(kind_of("/* x */"), Some((TokenKind::Comment, "/* x */")));
+    assert_eq!(kind_of("1.5e3"), Some((TokenKind::Number, "1.5e3")));
+    assert_eq!(kind_of("t "), Some((TokenKind::Identifier, "t")));
+}
+
+#[test]
+fn snapshot_is_reused_until_the_text_changes() {
+    let mut s = sql();
+    s.set_text("select 1\nfrom t");
+    let a = s.snapshot();
+    assert!(std::rc::Rc::ptr_eq(&a, &s.snapshot()));
+    assert_eq!(a.line_count(), 2);
+    assert_eq!(a.line(1), "from t");
+    assert_eq!(a.line_of(9), 1);
+    typed(&mut s, "x");
+    assert!(!std::rc::Rc::ptr_eq(&a, &s.snapshot()));
+}
+
+#[test]
+fn read_only_navigates_but_never_edits() {
+    let mut s = sql().read_only(true);
+    s.set_text("abc");
+    assert_eq!(s.handle_char('x'), InputOutcome::Ignored);
+    assert_eq!(press(&mut s, key(Key::Backspace)), InputOutcome::Moved);
+    press(&mut s, key(Key::End));
+    assert_eq!(s.caret(), 3);
+    assert_eq!(s.text(), "abc");
+}
+
+#[test]
+fn pasted_crlf_becomes_lf() {
+    let mut s = sql();
+    let mut clip = MemClip(Some("a\r\nb".into()));
+    s.paste(&mut clip);
+    assert_eq!(s.text(), "a\nb");
+    assert_eq!(s.line_col(s.caret()), (1, 1));
+    assert_eq!(s.offset_of(1, 1), 3);
+}
+
+#[test]
+fn occurrences_of_word_under_caret() {
+    let mut s = CodeEditorState::with_text("id = id + idx; id").language(Language::sql());
+    s.set_caret(1, false);
+    let occ = s.word_occurrences();
+    assert_eq!(&*occ, &[0..2, 5..7, 15..17], "palavra inteira: `idx` fica de fora");
+    // Fora de palavra ou palavra única: nada.
+    s.set_caret(3, false);
+    assert!(s.word_occurrences().is_empty());
+    s.set_caret(11, false);
+    assert!(s.word_occurrences().is_empty(), "idx aparece uma vez");
+    // Seleção de uma palavra também vale; seleção com espaço não.
+    s.set_selection(5..7);
+    assert_eq!(s.word_occurrences().len(), 3);
+    s.set_selection(0..4);
+    assert!(s.word_occurrences().is_empty());
+}
+
+#[test]
+fn ctrl_d_selects_word_then_next_occurrence_wrapping() {
+    let mut s = CodeEditorState::with_text("ab x ab y ab");
+    s.set_caret(5, false);
+    assert!(s.select_next_occurrence());
+    assert_eq!(s.selection(), 5..7);
+    assert!(s.select_next_occurrence());
+    assert_eq!(s.selection(), 10..12);
+    assert!(s.select_next_occurrence(), "dá a volta");
+    assert_eq!(s.selection(), 0..2);
+}
+
+#[test]
+fn go_to_line_and_column() {
+    let mut s = CodeEditorState::with_text("um\ndois\ntres");
+    assert!(s.go_to_str("2"));
+    assert_eq!(s.caret(), 3);
+    assert!(s.go_to_str(" 3:3 "));
+    assert_eq!(s.caret(), "um\ndois\ntr".len());
+    assert!(s.go_to_str("99,99"), "preso ao fim");
+    assert_eq!(s.caret(), s.text().len());
+    assert!(!s.go_to_str("abc"));
+    assert!(!s.go_to_str("0"));
+    s.open_goto();
+    assert!(s.goto_open());
+    s.goto_query_mut().set_text("1:2");
+    assert!(s.submit_goto());
+    assert!(!s.goto_open());
+    assert_eq!(s.caret(), 1);
+}
+
+#[test]
+fn format_replaces_all_in_one_undo_and_keeps_line_col() {
+    let mut s = CodeEditorState::with_text("select a\nfrom t");
+    s.set_caret("select a\nfr".len(), false);
+    assert!(s.format_with(|t| Some(t.to_uppercase())));
+    assert_eq!(s.text(), "SELECT A\nFROM T");
+    assert_eq!(s.line_col(s.caret()), (1, 2));
+    assert!(!s.format_with(|t| Some(t.to_owned())), "sem mudança");
+    assert!(!s.format_with(|_| None));
+    assert!(s.undo());
+    assert_eq!(s.text(), "select a\nfrom t");
+}
+
+#[test]
+fn gutter_click_and_drag_select_lines() {
+    let mut s = CodeEditorState::with_text("a\nbb\nccc\nd");
+    s.click_at(3, true, false);
+    assert_eq!(s.selected_text(), "bb\n");
+    assert!(s.drag_to(6));
+    assert_eq!(s.selected_text(), "bb\nccc\n");
+    assert!(s.drag_to(0), "arrastar para cima");
+    assert_eq!(s.selection(), 0..5);
+    assert_eq!(s.caret(), 0);
+    // Clique no texto termina o modo linha.
+    s.click_at(1, false, false);
+    assert!(!s.drag_to(1));
+    assert!(s.drag_to(3));
+    assert_eq!(s.selection(), 1..3);
+}
+
+#[test]
+fn font_zoom_is_clamped() {
+    let mut s = CodeEditorState::new();
+    assert_eq!(s.font_size(), None);
+    s.zoom_by(13.0, 1.0);
+    assert_eq!(s.font_size(), Some(14.0));
+    for _ in 0..40 {
+        s.zoom_by(13.0, 1.0);
+    }
+    assert_eq!(s.font_size(), Some(32.0));
+    s.set_font_size(Some(1.0));
+    assert_eq!(s.font_size(), Some(8.0));
+}

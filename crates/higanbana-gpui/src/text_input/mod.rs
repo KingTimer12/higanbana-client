@@ -2,7 +2,7 @@
 //! independente de GPU, usado pelo elemento `text_field`.
 mod edit;
 mod keys;
-mod nav;
+pub(crate) mod nav;
 mod state;
 
 #[cfg(test)]

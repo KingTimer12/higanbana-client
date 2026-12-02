@@ -46,6 +46,8 @@ const MAX_ENTRIES: usize = 4096;
 pub struct MeasureCache {
     map: HashMap<u64, Size, BuildHasherDefault<Fnv>>,
     misses: u32,
+    /// Layout de parágrafos da text area / editor rico, pelo conteúdo e largura.
+    pub(crate) flow: HashMap<u64, std::rc::Rc<crate::rich::layout::ParaLayout>, BuildHasherDefault<Fnv>>,
 }
 
 fn key(text: &str, style: &TextStyle, max_width: Option<f32>) -> u64 {
@@ -75,6 +77,14 @@ impl MeasureCache {
     /// Esquece tudo (ex.: mudou a escala de DPI ou o backend).
     pub fn clear(&mut self) {
         self.map.clear();
+        self.flow.clear();
+    }
+
+    pub(crate) fn put_flow(&mut self, key: u64, l: std::rc::Rc<crate::rich::layout::ParaLayout>) {
+        if self.flow.len() >= MAX_ENTRIES {
+            self.flow.clear();
+        }
+        self.flow.insert(key, l);
     }
 
     /// Quantas medições reais já foram feitas (para testes/diagnóstico).

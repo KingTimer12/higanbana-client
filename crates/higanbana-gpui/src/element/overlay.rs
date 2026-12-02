@@ -34,6 +34,9 @@ pub enum Anchor {
     Element { id: ElementId, side: Side, align: AnchorAlign },
     /// Canto superior esquerdo num ponto da janela (menu de contexto).
     Point(Point),
+    /// Junto do caractere `index` (byte) do editor de código `id`: autocompletar,
+    /// dicas. Some quando o caractere sai da área visível do editor.
+    Text { id: ElementId, index: usize, side: Side },
 }
 
 impl Anchor {
@@ -63,6 +66,16 @@ impl Anchor {
 
     pub fn at(p: Point) -> Self {
         Anchor::Point(p)
+    }
+
+    /// Abaixo do caractere `index` do editor `id` (vira para cima se não couber).
+    pub fn text(id: impl Into<ElementId>, index: usize) -> Self {
+        Anchor::Text { id: id.into(), index, side: Side::Bottom }
+    }
+
+    /// Acima do caractere `index` do editor `id`.
+    pub fn text_above(id: impl Into<ElementId>, index: usize) -> Self {
+        Anchor::Text { id: id.into(), index, side: Side::Top }
     }
 
     /// Troca o alinhamento (só para `Anchor::Element`).

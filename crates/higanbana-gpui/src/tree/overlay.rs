@@ -13,7 +13,8 @@ pub fn place_overlay(anchor: &Anchor, gap: f32, size: Size, target: Option<Rect>
         ),
         (Anchor::Point(p), _) => *p,
         (Anchor::Element { side, align, .. }, Some(t)) => beside(t, *side, *align, gap, size, viewport),
-        (Anchor::Element { .. }, None) => point((viewport.width - size.width) / 2.0, (viewport.height - size.height) / 2.0),
+        (Anchor::Text { side, .. }, Some(t)) => beside(t, *side, AnchorAlign::Start, gap, size, viewport),
+        (Anchor::Element { .. } | Anchor::Text { .. }, None) => point((viewport.width - size.width) / 2.0, (viewport.height - size.height) / 2.0),
     };
     let x = p.x.min(viewport.width - size.width).max(0.0);
     let y = p.y.min(viewport.height - size.height).max(0.0);

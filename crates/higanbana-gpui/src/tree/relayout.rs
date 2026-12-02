@@ -15,6 +15,8 @@ impl<V> Tree<V> {
         self.viewport = viewport;
         self.engine.compute(&self.nodes, viewport, measurer);
         self.measure_fields(measurer);
+        self.measure_code(measurer);
+        self.layout_flows(measurer);
         let end = self.main_end();
         position(&self.engine, &mut self.nodes, 0..end, point(0.0, 0.0), viewport, &mut self.offsets);
         self.apply_transforms(0..end);
@@ -52,6 +54,8 @@ impl<V> Tree<V> {
 
     fn after_position(&mut self) {
         self.scroll_fields();
+        self.scroll_code();
+        self.scroll_flows();
         self.hovered = self.mouse.and_then(|p| self.hit_test(p)).map(|i| i as u32);
     }
 
@@ -59,6 +63,7 @@ impl<V> Tree<V> {
     pub(crate) fn anchor_rect(&self, k: usize) -> Option<crate::geometry::Rect> {
         match self.overlays[k].spec.anchor {
             Anchor::Element { id, .. } => self.find(id).map(|i| self.nodes[i].rect),
+            Anchor::Text { id, index, .. } => self.text_char_rect(id, index),
             _ => None,
         }
     }
@@ -89,8 +94,16 @@ impl<V> Tree<V> {
 
     /// A âncora do overlay `k` existe mas está fora da área visível dos ancestrais.
     fn anchor_clipped(&self, k: usize) -> bool {
-        let Anchor::Element { id, .. } = self.overlays[k].spec.anchor else { return false };
-        self.find(id).is_some_and(|i| !self.nodes[i].clip.intersects(&self.nodes[i].rect))
+        match self.overlays[k].spec.anchor {
+            Anchor::Element { id, .. } => self.find(id).is_some_and(|i| !self.nodes[i].clip.intersects(&self.nodes[i].rect)),
+            // Caractere rolado para fora da caixa visível do editor.
+            Anchor::Text { id, index, .. } => self.find(id).is_some_and(|i| {
+                let n = &self.nodes[i];
+                let visible = n.clip.intersect(&n.content);
+                self.text_char_rect(id, index).is_some_and(|r| !visible.intersects(&r))
+            }),
+            _ => false,
+        }
     }
 
     /// x das fronteiras de caractere de cada campo de texto.

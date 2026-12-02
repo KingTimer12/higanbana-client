@@ -1,4 +1,5 @@
 //! Layout com taffy: estilo -> taffy, medição de texto e posições absolutas.
+mod code_metrics;
 mod engine;
 mod measure;
 mod position;
@@ -11,7 +12,8 @@ mod tests_clamp;
 
 pub use engine::LayoutEngine;
 pub use measure::{MeasureCache, TextMeasurer};
-pub(crate) use measure::clamp_text;
+pub(crate) use measure::{clamp_text, Fnv};
+pub(crate) use code_metrics::{code_content_size, code_metrics, CodeMetrics};
 pub(crate) use position::{padding_box, position, ScrollOffsets};
 
 #[cfg(test)]

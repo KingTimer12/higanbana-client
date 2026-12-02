@@ -6,6 +6,7 @@
 //! `text_input` (edição de texto) e overlays (camada acima da árvore).
 pub mod anim;
 pub mod app;
+pub mod code;
 pub mod color;
 pub mod components;
 pub mod cx;
@@ -17,6 +18,7 @@ pub mod gfx;
 pub mod input;
 pub mod layout;
 pub mod paint;
+pub mod rich;
 pub mod style;
 pub mod text_input;
 pub mod theme;
@@ -29,12 +31,14 @@ pub use color::{premultiply_rgba8, rgb, rgba, Color};
 pub use anim::{Easing, Transition};
 pub use cx::{EventCx, FocusInfo, RenderCx, TimerId};
 pub use element::{
-    div, img, on_visible, overlay, polygon, scroll, scroll_x, text, text_field, Anchor, AnchorAlign, Element, ElementId, ImageData, ImageSource,
+    code_view, div, flow_view, img, on_visible, overlay, polygon, scroll, scroll_x, text, text_field, Anchor, AnchorAlign, CodeColors, Decoration, DecorationKind, Element, ElementId, FlowColors, ImageData, ImageSource,
     MouseEvent, Overlay, PointerEvent, Side,
 };
 pub use icon::{icon, IconSet};
 pub use input::{Key, KeyEvent};
 pub use text_input::{InputOutcome, TextInputState};
+pub use code::CodeEditorState;
+pub use rich::{RichTextState, TextAreaState};
 pub use error::{Error, ErrorKind, Result};
 pub use geometry::{point, size, Corners, Edges, Point, Rect, Size};
 pub use gfx::*;
@@ -45,9 +49,9 @@ pub use tree::Tree;
 /// Tudo que uma view costuma precisar.
 pub mod prelude {
     pub use crate::{
-        auto, div, icon, img, on_visible, overlay, polygon, pct, px, rgb, rgba, scroll, scroll_x, text, text_field, Anchor, AnchorAlign, App, BackendKind,
+        auto, code_view, div, flow_view, icon, img, on_visible, overlay, polygon, pct, px, rgb, rgba, scroll, scroll_x, text, text_field, Anchor, AnchorAlign, App, BackendKind,
         Color, CursorStyle, Easing, Element, EventCx, ImageData, ImageSource, Key, KeyEvent, MouseEvent, PointerEvent,
-        RenderCx, Shader, Side, Styled, TextInputState, Theme, Transition, View, WindowOptions, Decorations, HitKind,
+        RenderCx, Shader, Side, Styled, TextInputState, CodeEditorState, RichTextState, TextAreaState, Theme, Transition, View, WindowOptions, Decorations, HitKind,
         WindowCommand, WindowState, IconSet, NavDirection,
     };
     pub use crate::params;

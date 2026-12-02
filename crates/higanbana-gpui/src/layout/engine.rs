@@ -92,6 +92,29 @@ fn leaf_key<V>(node: &Node<V>) -> u64 {
             3u8.hash(&mut h);
             src.size().hash(&mut h);
         }
+        NodeKind::Code(c) => {
+            // O retrato muda a cada edição: ponteiro + versão bastam, sem hash do texto.
+            4u8.hash(&mut h);
+            (std::rc::Rc::as_ptr(&c.data.snap) as usize).hash(&mut h);
+            c.data.snap.version().hash(&mut h);
+            c.data.gutter.hash(&mut h);
+            c.data.line_height.to_bits().hash(&mut h);
+            c.data.padding.to_bits().hash(&mut h);
+            text(&mut h);
+        }
+        NodeKind::Flow(f) => {
+            5u8.hash(&mut h);
+            (std::rc::Rc::as_ptr(&f.data.doc) as usize).hash(&mut h);
+            f.data.doc.version.hash(&mut h);
+            f.data.settings.rich.hash(&mut h);
+            f.data.settings.line_height.to_bits().hash(&mut h);
+            f.data.settings.para_gap.to_bits().hash(&mut h);
+            f.data.settings.mono.hash(&mut h);
+            (f.data.padding.0.to_bits(), f.data.padding.1.to_bits()).hash(&mut h);
+            (f.data.min_lines, f.data.max_lines).hash(&mut h);
+            f.data.placeholder.hash(&mut h);
+            text(&mut h);
+        }
         NodeKind::Div | NodeKind::Icon(..) | NodeKind::Polygon(..) => 0u8.hash(&mut h),
     }
     h.finish()
@@ -217,6 +240,9 @@ fn fill_viewport(style: &mut taffy::Style, viewport: Size) {
     }
 }
 
+/// Largura de um texto fluido sem largura conhecida (mínimo/máximo de conteúdo).
+const DEFAULT_FLOW_W: f32 = 240.0;
+
 fn measure_leaf<V>(
     node: &Node<V>,
     known: taffy::Size<Option<f32>>,
@@ -260,6 +286,28 @@ fn measure_leaf<V>(
             let shown = if !f.data.text.is_empty() { f.data.text.as_str() } else if !f.data.placeholder.is_empty() { &f.data.placeholder } else { " " };
             let m = cache.measure(measurer, shown, &node.text, None);
             taffy::Size { width: known.width.unwrap_or(m.width + 2.0), height: known.height.unwrap_or(m.height) }
+        }
+        NodeKind::Code(c) => {
+            let k = super::code_metrics(cache, measurer, &c.data, &node.text);
+            let (w, h) = super::code_content_size(&c.data, &k);
+            taffy::Size { width: known.width.unwrap_or(w), height: known.height.unwrap_or(h) }
+        }
+        NodeKind::Flow(f) => {
+            let w = known.width.or(match avail.width {
+                AvailableSpace::Definite(w) => Some(w),
+                _ => None,
+            });
+            let (px, py) = f.data.padding;
+            let inner = w.map_or(DEFAULT_FLOW_W, |w| w - 2.0 * px);
+            let (h, line) = crate::rich::layout::flow_height(cache, measurer, &f.data, inner, &node.text);
+            let mut h = h + 2.0 * py;
+            if let Some(n) = f.data.min_lines {
+                h = h.max(line * n as f32 + 2.0 * py);
+            }
+            if let Some(n) = f.data.max_lines {
+                h = h.min(line * n as f32 + 2.0 * py);
+            }
+            taffy::Size { width: known.width.unwrap_or(inner + 2.0 * px), height: known.height.unwrap_or(h.ceil()) }
         }
         NodeKind::Div | NodeKind::Polygon(..) => taffy::Size::ZERO,
         NodeKind::Icon(..) => taffy::Size {

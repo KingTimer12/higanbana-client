@@ -1,6 +1,6 @@
 //! Nós achatados em pré-ordem: a subárvore de `i` ocupa `i..end`.
 //! Overlays viram raízes extras depois da árvore principal (por cima dela).
-use crate::element::{ClickHandler, Element, ElementId, FieldData, HoverStyle, ImageSource, Interactivity, Kind, OverlaySpec};
+use crate::element::{ClickHandler, CodeData, Element, ElementId, FieldData, FlowData, HoverStyle, ImageSource, Interactivity, Kind, OverlaySpec};
 use crate::geometry::Rect;
 use crate::style::{Style, TextStyle};
 use std::borrow::Cow;
@@ -16,6 +16,28 @@ pub(crate) struct FieldNode {
     pub line_h: f32,
 }
 
+/// Editor de código já medido: grade (largura da célula, altura da linha), gutter
+/// e rolagem própria.
+pub(crate) struct CodeNode {
+    pub data: CodeData,
+    pub cell_w: f32,
+    pub line_h: f32,
+    /// Altura do texto dentro da linha (para centralizar).
+    pub text_h: f32,
+    pub gutter_w: f32,
+    /// Rolagem (x, y) e o máximo de cada eixo, em pixels do layout.
+    pub scroll: (f32, f32),
+    pub max: (f32, f32),
+}
+
+/// Texto fluido (text area / editor rico) já montado: layout e rolagem vertical.
+pub(crate) struct FlowNode {
+    pub data: FlowData,
+    pub layout: Option<std::rc::Rc<crate::rich::FlowLayout>>,
+    pub scroll: f32,
+    pub max: f32,
+}
+
 pub(crate) enum NodeKind {
     Div,
     Text(Cow<'static, str>),
@@ -23,6 +45,8 @@ pub(crate) enum NodeKind {
     /// Ícone e a rasterização para a escala atual (`Tree::resolve_icons`).
     Icon(&'static str, Option<ImageSource>),
     TextField(Box<FieldNode>),
+    Code(Box<CodeNode>),
+    Flow(Box<FlowNode>),
     /// Polígono, cor e a máscara rasterizada (`Tree::resolve_icons`).
     Polygon(std::rc::Rc<[(f32, f32)]>, crate::color::Color, Option<ImageSource>),
 }
@@ -94,6 +118,8 @@ fn push<V>(e: Element<V>, parent: u32, inherited: &TextStyle, disabled: bool, ou
         Kind::Icon(name) => NodeKind::Icon(name, None),
         Kind::Polygon(points, color) => NodeKind::Polygon(points, color, None),
         Kind::TextField(data) => NodeKind::TextField(Box::new(FieldNode { data: *data, carets: Vec::new(), scroll: 0.0, line_h: 0.0 })),
+        Kind::Flow(data) => NodeKind::Flow(Box::new(FlowNode { data: *data, layout: None, scroll: 0.0, max: 0.0 })),
+        Kind::Code(data) => NodeKind::Code(Box::new(CodeNode { data: *data, cell_w: 0.0, line_h: 0.0, text_h: 0.0, gutter_w: 0.0, scroll: (0.0, 0.0), max: (0.0, 0.0) })),
     };
     let index = out.len() as u32;
     let text = inherited.refined(&e.style.text);

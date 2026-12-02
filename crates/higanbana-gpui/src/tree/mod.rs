@@ -1,5 +1,7 @@
 //! Árvore viva entre frames: nós achatados, layout, rolagem, foco, overlays e entrada.
 pub(crate) mod node;
+pub(crate) mod code;
+pub(crate) mod flow;
 mod overlay;
 mod relayout;
 #[cfg(test)]
@@ -38,6 +40,8 @@ pub struct Tree<V> {
     pub(crate) offsets: ScrollOffsets,
     /// Rolagem horizontal dos campos de texto, por id.
     pub(crate) field_scroll: HashMap<ElementId, f32>,
+    /// Rolagem (x, y) dos editores de código e o `epoch` do cursor já revelado.
+    pub(crate) code_scroll: HashMap<ElementId, (f32, f32, std::time::Instant)>,
     pub(crate) viewport: Size,
     /// Última posição do mouse (lógica), se dentro da janela.
     pub(crate) mouse: Option<Point>,
@@ -69,6 +73,7 @@ impl<V> Default for Tree<V> {
             engine: LayoutEngine::default(),
             offsets: ScrollOffsets::default(),
             field_scroll: HashMap::new(),
+            code_scroll: HashMap::new(),
             viewport: Size::default(),
             mouse: None,
             hovered: None,
