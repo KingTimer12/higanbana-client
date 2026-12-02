@@ -31,11 +31,12 @@ pub struct App {
     pub(crate) on_window: Option<Box<dyn FnOnce(usize)>>,
     /// Pastas com .ttf/.otf somadas ao abrir (`fonts_dir`).
     pub(crate) font_dirs: Vec<std::path::PathBuf>,
+    pub(crate) reduce_motion: bool,
 }
 
 impl App {
     pub fn new() -> Self {
-        Self { backend: BackendKind::Auto, theme: Theme::dark(), show_stats: false, vsync: true, inbox: None, on_window: None, font_dirs: Vec::new() }
+        Self { backend: BackendKind::Auto, theme: Theme::dark(), show_stats: false, vsync: true, inbox: None, on_window: None, font_dirs: Vec::new(), reduce_motion: false }
     }
 
     /// Backend preferido (cai para outro se indisponível).
@@ -79,6 +80,13 @@ impl App {
     /// Desenha backend, tempo de frame e memória no canto da janela.
     pub fn show_stats(mut self, on: bool) -> Self {
         self.show_stats = on;
+        self
+    }
+
+    /// Movimento reduzido desde o início: toda animação vai direto ao alvo, `presence`
+    /// não faz fade e `animate_loop` fica parado. Muda depois com `cx.set_reduce_motion`.
+    pub fn reduce_motion(mut self, on: bool) -> Self {
+        self.reduce_motion = on;
         self
     }
 

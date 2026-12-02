@@ -173,7 +173,7 @@ Each frame does only as much work as needed: **rebuild** (call `View::render`), 
 | Scrolling | `scroll_to(id, offset)`, `scroll_to_xy(id, point)`, `scroll_into_view(container, child)` |
 | Timers | `spawn_timer(delay, f) -> TimerId`, `cancel_timer(id)` |
 | Tasks | `spawn(work, done) -> TaskId`, `cancel_task(id)` |
-| App | `switch_backend(kind)`, `set_theme(theme)`, `window_command(WindowCommand)`, `quit()` |
+| App | `switch_backend(kind)`, `set_theme(theme)`, `set_reduce_motion(bool)`, `window_command(WindowCommand)`, `quit()` |
 | Frames | `request_animation_frame()` |
 | Text | `measure_text(text, size, family) -> Size` (zero outside a running app) |
 | Clipboard | `clipboard_set_text(&str)`, `clipboard_get_text() -> Option<String>`, `clipboard_write(&ClipboardItem)`, `clipboard_read()` (text only for now; rich formats will be new `ClipboardItem` variants) |
@@ -506,6 +506,10 @@ let t = cx.animate_loop("pulse", Transition::ms(1000).easing(Easing::EaseInOut).
 - `Easing::Linear`, `EaseIn`, `EaseOut`, `EaseInOut` or `Custom(fn(f32) -> f32)`.
 - Implement `anim::Animatable` to animate your own types.
 - `cx.request_redraw_in(d)` schedules a rebuild (clocks, carousels) without a timer.
+- Reduced motion: `App::reduce_motion(true)` or `cx.set_reduce_motion(on)` in a handler. The
+  `Animator` handles it centrally, so components need nothing: `animate*` return the target,
+  `presence` is `Some(1.0)`/`None` with no fade and `animate_loop` stays at 1.0 with no frames.
+  `cx.reduce_motion()` reads it in render (e.g. to swap a spinner for static text). Free when off.
 
 ## Theme
 

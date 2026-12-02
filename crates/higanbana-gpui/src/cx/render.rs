@@ -216,7 +216,8 @@ impl<'a, V: ?Sized> RenderCx<'a, V> {
     }
 
     /// Progresso 0..1 que se repete para sempre (spinners, pulsos). Força `Repeat::Forever`;
-    /// para de gerar frames assim que o render deixa de consultar `key`.
+    /// para de gerar frames assim que o render deixa de consultar `key`. Com
+    /// `reduce_motion` fica parado em 1.0 e não pede frames.
     pub fn animate_loop(&mut self, key: impl Into<ElementId>, transition: Transition) -> f32 {
         let t = transition.repeat(crate::anim::Repeat::Forever);
         self.animator.value(key.into(), 0.0, 1.0, t, self.now)
@@ -226,6 +227,12 @@ impl<'a, V: ?Sized> RenderCx<'a, V> {
     /// frame. `family` `None` = família do tema. Passa pelo cache de texto moldado.
     pub fn measure_text(&self, text: &str, size: f32, family: Option<&str>) -> crate::geometry::Size {
         super::services::measure_text(text, size, Some(family.unwrap_or(self.theme.typography.family)))
+    }
+
+    /// Movimento reduzido ligado (`App::reduce_motion`/`EventCx::set_reduce_motion`):
+    /// `animate*` e `presence` já tratam; útil para trocar um efeito por outro estático.
+    pub fn reduce_motion(&self) -> bool {
+        self.animator.reduce_motion()
     }
 
     /// Reconstrói de novo depois de `delay` (ex.: relógio, piscar algo).

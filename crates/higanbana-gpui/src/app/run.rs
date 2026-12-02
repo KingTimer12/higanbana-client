@@ -44,7 +44,7 @@ pub(super) struct Runner<'c, V> {
     pub vsync: bool,
     /// O último present foi ocluído (ver `Window::occluded`): o vsync não está freando.
     pub occluded: bool,
-    animator: Animator,
+    pub animator: Animator,
     pub timers: Timers,
     /// Tarefas em segundo plano aguardando resultado.
     pub tasks: Tasks,
@@ -110,6 +110,7 @@ pub(super) fn run<V: View>(mut app: App, options: WindowOptions, view: V) -> Res
         regions: Vec::new(),
     };
     r.window_state = r.win.state();
+    r.animator.set_reduce_motion(app.reduce_motion);
     loop {
         r.frame();
         let mut next = match r.deadline() {

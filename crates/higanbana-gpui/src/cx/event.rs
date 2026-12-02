@@ -41,6 +41,7 @@ pub struct EventCx {
     pub(crate) tasks: Vec<super::task::TaskReq>,
     pub(crate) cancelled_tasks: Vec<super::task::TaskId>,
     pub(crate) scroll_requests: Vec<ScrollRequest>,
+    pub(crate) reduce_motion: Option<bool>,
 }
 
 impl EventCx {
@@ -103,6 +104,12 @@ impl EventCx {
     /// Lê a área de transferência como `ClipboardItem`.
     pub fn clipboard_read(&mut self) -> Option<crate::text_input::ClipboardItem> {
         super::services::with_clipboard(|c| c.read())
+    }
+
+    /// Liga/desliga o movimento reduzido: animações vão direto ao alvo (ver `Animator`).
+    pub fn set_reduce_motion(&mut self, on: bool) {
+        self.reduce_motion = Some(on);
+        self.notified = true;
     }
 
     /// Fecha a janela e encerra `App::run`.

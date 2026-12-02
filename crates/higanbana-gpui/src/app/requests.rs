@@ -43,6 +43,9 @@ impl<V: View> Runner<'_, V> {
                 Ok(()) => {}
             }
         }
+        if let Some(on) = cx.reduce_motion {
+            self.animator.set_reduce_motion(on);
+        }
         for c in cx.window_commands.drain(..) {
             self.win.command(c);
         }
