@@ -347,7 +347,9 @@ right / below, and is clamped to the window otherwise. Overlay modifiers: `.moda
 `.autofocus(id)` focuses `id` when the overlay first appears (keeping the keyboard/mouse origin of
 the current focus for the ring). A `.modal()` overlay remembers who had focus when it opened and
 gives it back when it closes or stops being modal, as long as focus was lost with it (nested modals
-restore in order). `Overlay<V>` converts into `Element<V>`.
+restore in order). `.group(id)` ties a menu and its submenus: a click inside any overlay of the group
+doesn't dismiss the others, a click outside all of them (or Escape) dismisses only the top one.
+`Overlay<V>` converts into `Element<V>`.
 
 ### Scrolling and virtual lists
 

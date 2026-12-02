@@ -17,7 +17,8 @@ impl<V> Tree<V> {
         let o = &self.overlays[k];
         let root = o.root as usize;
         let end = self.nodes[root].end as usize;
-        let inside = self.hit_test(p).is_some_and(|i| (root..end).contains(&i));
+        let hit = self.hit_test(p);
+        let inside = hit.is_some_and(|i| (root..end).contains(&i)) || self.in_group(k, hit);
         let on_anchor = match o.spec.anchor {
             Anchor::Element { id, .. } => self.find(id).is_some_and(|a| self.nodes[a].rect.contains(p)),
             _ => false,
@@ -29,6 +30,12 @@ impl<V> Tree<V> {
             h(view, cx);
         }
         o.spec.modal
+    }
+
+    /// O nó `hit` está em outro overlay do mesmo `group` do overlay `k`.
+    fn in_group(&self, k: usize, hit: Option<usize>) -> bool {
+        let (Some(g), Some(i)) = (self.overlays[k].spec.group, hit) else { return false };
+        self.overlays.iter().any(|o| o.spec.group == Some(g) && (o.root as usize..self.nodes[o.root as usize].end as usize).contains(&i))
     }
 
     /// Escape: fecha o overlay dispensável do topo. `true` se havia um.
