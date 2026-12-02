@@ -11,7 +11,7 @@ struct V {
 }
 
 fn btn(id: &'static str) -> Element<V> {
-    div().track_focus(id).w(20.0).h(20.0).into()
+    div().track_focus(id).w(20.0).h(20.0)
 }
 
 fn frame(h: &mut Harness, t: &mut Tree<V>, v: &V) {
@@ -29,7 +29,7 @@ fn frame(h: &mut Harness, t: &mut Tree<V>, v: &V) {
         if plain {
             root = root.child(overlay(Anchor::at(crate::point(10.0, 10.0)), div().child(btn("p"))).autofocus("p"));
         }
-        root.into()
+        root
     });
 }
 
