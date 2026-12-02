@@ -22,11 +22,15 @@ impl<V: View> Runner<'_, V> {
             }
             Event::MouseMove { position, mods } => {
                 if self.tree.pointer_move(position, mods, &mut self.view, &mut cx) {
-                    self.mark(Dirty::Repaint);
+                    let d = if self.tree.take_scroll_rerender() { Dirty::Rebuild } else { Dirty::Repaint };
+                    self.mark(d);
                 }
             }
             Event::MouseDown { position, button, mods } => {
-                self.tree.mouse_down(position, button, mods, &mut self.view, &mut cx);
+                if self.tree.mouse_down(position, button, mods, &mut self.view, &mut cx) {
+                    let d = if self.tree.take_scroll_rerender() { Dirty::Rebuild } else { Dirty::Repaint };
+                    self.mark(d);
+                }
             }
             Event::MouseUp { position, button, mods } => {
                 self.tree.mouse_up(position, button, mods, &mut self.view, &mut cx);

@@ -20,6 +20,8 @@ pub(crate) enum FocusRequest {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ScrollRequest {
     To(ElementId, f32),
+    /// Os dois eixos (de um contêiner `scroll_xy`).
+    ToXY(ElementId, crate::geometry::Point),
     IntoView(ElementId, ElementId),
 }
 
@@ -127,6 +129,11 @@ impl EventCx {
     /// Rola o contêiner `id` para `offset` (preso em `[0, máximo]`).
     pub fn scroll_to(&mut self, id: impl Into<ElementId>, offset: f32) {
         self.scroll_requests.push(ScrollRequest::To(id.into(), offset));
+    }
+
+    /// Rola o contêiner `id` nos dois eixos (cada um preso ao seu máximo).
+    pub fn scroll_to_xy(&mut self, id: impl Into<ElementId>, offset: crate::geometry::Point) {
+        self.scroll_requests.push(ScrollRequest::ToXY(id.into(), offset));
     }
 
     /// Rola `container` o mínimo para `child` ficar inteiro à vista.

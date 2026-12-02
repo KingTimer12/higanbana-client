@@ -95,3 +95,98 @@ fn render_cx_reads_scroll_snapshot() {
     assert_eq!(cx.scroll_max("linha"), 400.0);
     assert_eq!(cx.scroll_max("outra"), 0.0);
 }
+
+/// Grade 10×10 de células 50×40 numa janela 100×100 com rolagem nos dois eixos.
+fn grid() -> Element<V> {
+    let rows = (0..10).map(|r| div().flex_row().flex_shrink_0().children((0..10).map(move |c| div().id(("cel", r * 10 + c)).w(50.0).h(40.0).flex_shrink_0())));
+    div().child(crate::scroll_xy("grade").w(100.0).h(100.0).children(rows))
+}
+
+#[test]
+fn xy_offsets_and_clamp() {
+    let mut t = build::<V>(grid(), 300.0, 300.0);
+    assert_eq!(t.scroll_max_xy("grade"), point(400.0, 300.0));
+    assert!(t.scroll_to_xy("grade", point(9999.0, 120.0)));
+    assert_eq!(t.scroll_offset_xy("grade"), point(400.0, 120.0));
+    let c = t.find(("cel", 0)).unwrap();
+    assert_eq!(t.rect(c).origin, point(-400.0, -120.0));
+    t.scroll_to_xy("grade", point(-5.0, -5.0));
+    assert_eq!(t.scroll_offset_xy("grade"), point(0.0, 0.0));
+    // scroll_to num ScrollXY mexe só no y.
+    t.scroll_to("grade", 50.0);
+    assert_eq!(t.scroll_offset_xy("grade"), point(0.0, 50.0));
+}
+
+#[test]
+fn xy_wheel_both_axes_and_shift() {
+    let mut t = build::<V>(grid(), 300.0, 300.0);
+    t.mouse_move(point(10.0, 10.0));
+    assert!(t.scroll_by(-1.0, -1.0, false), "dx e dy juntos");
+    assert_eq!(t.scroll_offset_xy("grade"), point(SCROLL_STEP, SCROLL_STEP));
+    assert!(t.scroll_by(0.0, -1.0, true), "Shift: a roda vertical vira horizontal");
+    assert_eq!(t.scroll_offset_xy("grade"), point(2.0 * SCROLL_STEP, SCROLL_STEP));
+}
+
+#[test]
+fn xy_into_view_2d() {
+    let mut t = build::<V>(grid(), 300.0, 300.0);
+    // cel 55 = linha 5, coluna 5: x 250..300, y 200..240.
+    assert!(t.scroll_into_view("grade", ("cel", 55)));
+    assert_eq!(t.scroll_offset_xy("grade"), point(200.0, 140.0));
+    assert!(!t.scroll_into_view("grade", ("cel", 55)), "já à vista");
+    t.scroll_into_view("grade", ("cel", 0));
+    assert_eq!(t.scroll_offset_xy("grade"), point(0.0, 0.0));
+}
+
+#[test]
+fn scroll_views_use_the_scrolling_axis() {
+    let t = build::<V>(row(), 300.0, 300.0);
+    let v = t.scroll_views();
+    assert_eq!(v[0].1, 100.0, "scroll_x devolve a largura");
+    assert_eq!((v[0].2.width, v[0].2.height), (100.0, 40.0));
+    let (_, _, xy) = build::<V>(grid(), 300.0, 300.0).scroll_info();
+    assert_eq!(xy, vec![(ElementId::from("grade"), point(0.0, 0.0), point(400.0, 300.0))]);
+}
+
+#[test]
+fn scrollbar_drag_math() {
+    use crate::geometry::Rect;
+    use crate::tree::scrollbar::bar;
+    // Janela de 100, conteúdo 400 (máximo 300): polegar de 25, trilha livre de 75.
+    let b = bar(Rect::new(0.0, 0.0, 100.0, 100.0), 300.0, 0.0, false, 0.0);
+    assert_eq!(b.thumb_len, 25.0);
+    assert_eq!(b.offset_at(10.0, 10.0, 300.0), 0.0);
+    assert_eq!(b.offset_at(47.5, 10.0, 300.0), 150.0);
+    assert_eq!(b.offset_at(500.0, 10.0, 300.0), 300.0, "preso ao fim");
+    let b = bar(Rect::new(0.0, 0.0, 100.0, 100.0), 300.0, 300.0, true, 0.0);
+    assert_eq!(b.thumb.origin.x, 75.0);
+}
+
+#[test]
+fn scrollbar_thumb_drag_and_track_page() {
+    let mut t = build::<V>(list(), 300.0, 300.0);
+    let (mut v, mut cx, m) = (V, EventCx::default(), crate::Modifiers::default());
+    // Lista: janela 100, conteúdo 300 (máximo 200); polegar 33,3 na borda direita.
+    assert!(t.mouse_down(point(97.0, 5.0), crate::MouseButton::Left, m, &mut v, &mut cx));
+    assert!(t.is_dragging_scrollbar());
+    assert!(t.pointer_move(point(97.0, 5.0 + (100.0 - 100.0 / 3.0) / 2.0), m, &mut v, &mut cx));
+    assert!((t.scroll_offset("lista") - 100.0).abs() < 1e-3);
+    t.mouse_up(point(97.0, 60.0), crate::MouseButton::Left, m, &mut v, &mut cx);
+    assert!(!t.is_dragging_scrollbar());
+    // Clique na trilha abaixo do polegar: uma página para baixo.
+    t.scroll_to("lista", 0.0);
+    assert!(t.mouse_down(point(97.0, 90.0), crate::MouseButton::Left, m, &mut v, &mut cx));
+    assert_eq!(t.scroll_offset("lista"), 100.0);
+    assert!(!t.is_dragging_scrollbar());
+    // Fora da faixa da barra: clique normal.
+    assert!(!t.mouse_down(point(50.0, 50.0), crate::MouseButton::Left, m, &mut v, &mut cx));
+}
+
+#[test]
+fn scrollbar_xy_horizontal_drag() {
+    let mut t = build::<V>(grid(), 300.0, 300.0);
+    let (mut v, mut cx, m) = (V, EventCx::default(), crate::Modifiers::default());
+    assert!(t.mouse_down(point(3.0, 97.0), crate::MouseButton::Left, m, &mut v, &mut cx));
+    t.pointer_move(point(500.0, 97.0), m, &mut v, &mut cx);
+    assert_eq!(t.scroll_offset_xy("grade"), point(400.0, 0.0));
+}

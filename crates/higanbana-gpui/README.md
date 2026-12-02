@@ -112,7 +112,7 @@ The rules behind that snippet:
   `ElementId`. `.id("name")`, `("item", i)`, `String` and `u64` all convert into one.
 
 `higanbana_gpui::prelude::*` brings in the common names: `div`, `text`, `img`, `icon`, `polygon`,
-`overlay`, `scroll`, `scroll_x`, `text_field`, `on_visible`, `px`, `pct`, `auto`, `rgb`, `rgba`,
+`overlay`, `scroll`, `scroll_x`, `scroll_xy`, `text_field`, `on_visible`, `px`, `pct`, `auto`, `rgb`, `rgba`,
 `App`, `View`, `Element`, `RenderCx`, `EventCx`, `Styled`, `Theme`, `Color`, `Transition`,
 `Easing`, `Key`, `KeyEvent`, `MouseEvent`, `PointerEvent`, `ImageData`, `ImageSource`, `IconSet`,
 `TextInputState`, `Anchor`, `AnchorAlign`, `Side`, `BackendKind`, `CursorStyle`, `WindowOptions`,
@@ -154,8 +154,8 @@ Each frame does only as much work as needed: **rebuild** (call `View::render`), 
 | --- | --- |
 | Environment | `theme()`, `backend()`, `backends()`, `stats()`, `viewport()`, `scale()`, `window_state()`, `now()`, `waker()` |
 | Focus and hover | `is_focused(id)`, `focus()` (returns `FocusInfo`), `is_hovered(id)` (the element needs `on_hover`) |
-| Last layout | `bounds(id)` (needs `.track_bounds()`), `scroll_offset(id)`, `scroll_max(id)`, `scroll_view(id)` |
-| Scrolling | `scroll_to(id, offset)` (applied after this frame's layout) |
+| Last layout | `bounds(id)` (needs `.track_bounds()`), `scroll_offset(id)`, `scroll_max(id)`, `scroll_view(id)`, `scroll_offset_xy(id)`, `scroll_max_xy(id)`, `scroll_view_size(id)` |
+| Scrolling | `scroll_to(id, offset)`, `scroll_to_xy(id, point)` (applied after this frame's layout) |
 | Animation | `animate`, `animate_from`, `animate_value`, `animate_value_from`, `presence`, `animate_loop` (see [Animation](#animation)) |
 | Scheduling | `request_redraw_in(Duration)`, `request_animation_frame()` |
 | Background work | `spawn(work, done)` |
@@ -169,7 +169,7 @@ Each frame does only as much work as needed: **rebuild** (call `View::render`), 
 | State | `notify()`, `is_notified()` |
 | Propagation | `stop_propagation()`, `propagation_stopped()` |
 | Focus | `focus(id)`, `blur()`, `focus_next()`, `focus_prev()` |
-| Scrolling | `scroll_to(id, offset)`, `scroll_into_view(container, child)` |
+| Scrolling | `scroll_to(id, offset)`, `scroll_to_xy(id, point)`, `scroll_into_view(container, child)` |
 | Timers | `spawn_timer(delay, f) -> TimerId`, `cancel_timer(id)` |
 | Tasks | `spawn(work, done) -> TaskId`, `cancel_task(id)` |
 | App | `switch_backend(kind)`, `set_theme(theme)`, `window_command(WindowCommand)`, `quit()` |
@@ -346,6 +346,17 @@ it flips to the opposite `Side`. Overlay modifiers: `.modal()`, `.backdrop(color
 `scroll("list")` keeps its offset across rebuilds. Read it with `cx.scroll_offset("list")` and
 change it with `cx.scroll_to`. `.rerender_on_scroll()` rebuilds the view while it scrolls. For long
 lists, use [`VirtualList`](#list), which builds only the visible range plus one screen on each side.
+
+`scroll_xy("sheet")` scrolls on both axes: the vertical wheel moves y, a horizontal wheel or Shift +
+wheel moves x. Read it with `cx.scroll_offset_xy(id)`, `cx.scroll_max_xy(id)` and
+`cx.scroll_view_size(id)`, and move it with `cx.scroll_to_xy(id, point(x, y))`. `scroll_into_view`
+works on both axes. Scrollbars of any scroll container can be dragged by the thumb, and a click on
+the track jumps one page.
+
+`VirtualList::uniform(id, count, height)` finds the visible range in O(1) and suits lists of
+millions of rows. For variable heights, build `Axis1D::from_sizes(&heights, gap)` once, keep it, and
+pass it to `VirtualList::axis(id, axis)` (O(log n) per frame). `VirtualList::new(id, heights)` still
+works but scans every height on each render.
 
 ## Styling: the `Styled` trait
 

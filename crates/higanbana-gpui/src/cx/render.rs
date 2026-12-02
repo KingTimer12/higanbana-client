@@ -35,8 +35,10 @@ pub struct RenderCx<'a, V: ?Sized> {
     pub(crate) tasks: Vec<super::task::TaskReq>,
     /// Rolagem do último layout: `(id, deslocamento, máximo)`.
     pub(crate) scroll: Vec<(ElementId, f32, f32)>,
-    /// Altura visível de cada contêiner de rolagem no último layout.
-    pub(crate) scroll_view: Vec<(ElementId, f32)>,
+    /// Comprimento visível no eixo que rola e tamanho visível de cada contêiner de rolagem.
+    pub(crate) scroll_view: Vec<(ElementId, f32, crate::geometry::Size)>,
+    /// `(id, deslocamento, máximo)` em x e y dos contêineres `scroll_xy`.
+    pub(crate) scroll_xy: Vec<(ElementId, crate::geometry::Point, crate::geometry::Point)>,
     /// Caixas dos elementos com `track_bounds` no último layout.
     pub(crate) bounds: Vec<(ElementId, crate::geometry::Rect)>,
     /// Elementos com `on_hover` sob o mouse.
@@ -48,7 +50,7 @@ pub struct RenderCx<'a, V: ?Sized> {
 
 impl<'a, V: ?Sized> RenderCx<'a, V> {
     pub fn new(theme: &'a Theme, backend: BackendKind, backends: &'a [BackendInfo], stats: Stats, animator: &'a mut Animator) -> Self {
-        Self { theme, backend, backends, stats, focus: FocusInfo::default(), now: Instant::now(), animator, wake: None, window: WindowState::default(), viewport: crate::geometry::Size::default(), scale: 1.0, waker: Waker::noop(), tasks: Vec::new(), scroll_view: Vec::new(), bounds: Vec::new(), hovered: Vec::new(), scroll_requests: Vec::new(), scroll: Vec::new(), _view: PhantomData }
+        Self { theme, backend, backends, stats, focus: FocusInfo::default(), now: Instant::now(), animator, wake: None, window: WindowState::default(), viewport: crate::geometry::Size::default(), scale: 1.0, waker: Waker::noop(), tasks: Vec::new(), scroll_view: Vec::new(), scroll_xy: Vec::new(), bounds: Vec::new(), hovered: Vec::new(), scroll_requests: Vec::new(), scroll: Vec::new(), _view: PhantomData }
     }
 
     pub(crate) fn with_focus(mut self, focus: FocusInfo) -> Self {
@@ -100,10 +102,35 @@ impl<'a, V: ?Sized> RenderCx<'a, V> {
         self.bounds.iter().find(|s| s.0 == id).map(|s| s.1)
     }
 
-    /// Altura visível do contêiner de rolagem `id` no último layout.
+    /// Comprimento visível do contêiner de rolagem `id` no eixo que rola (largura em
+    /// `scroll_x`, altura em `scroll` e `scroll_xy`) no último layout.
     pub fn scroll_view(&self, id: impl Into<ElementId>) -> Option<f32> {
         let id = id.into();
         self.scroll_view.iter().find(|s| s.0 == id).map(|s| s.1)
+    }
+
+    /// Tamanho visível (largura e altura) do contêiner de rolagem `id` no último layout.
+    pub fn scroll_view_size(&self, id: impl Into<ElementId>) -> Option<crate::geometry::Size> {
+        let id = id.into();
+        self.scroll_view.iter().find(|s| s.0 == id).map(|s| s.2)
+    }
+
+    /// Deslocamento `(x, y)` do contêiner `scroll_xy` `id` no último layout (zero se não
+    /// for `scroll_xy`; nos de um eixo use `scroll_offset`).
+    pub fn scroll_offset_xy(&self, id: impl Into<ElementId>) -> crate::geometry::Point {
+        let id = id.into();
+        self.scroll_xy.iter().find(|s| s.0 == id).map_or(crate::geometry::Point::default(), |s| s.1)
+    }
+
+    /// Rolagem máxima `(x, y)` do contêiner `scroll_xy` `id` no último layout.
+    pub fn scroll_max_xy(&self, id: impl Into<ElementId>) -> crate::geometry::Point {
+        let id = id.into();
+        self.scroll_xy.iter().find(|s| s.0 == id).map_or(crate::geometry::Point::default(), |s| s.2)
+    }
+
+    /// Como `scroll_to`, nos dois eixos de um `scroll_xy`.
+    pub fn scroll_to_xy(&mut self, id: impl Into<ElementId>, offset: crate::geometry::Point) {
+        self.scroll_requests.push(super::ScrollRequest::ToXY(id.into(), offset));
     }
 
     /// Rolagem máxima do contêiner `id` no último layout (0 = não rola).

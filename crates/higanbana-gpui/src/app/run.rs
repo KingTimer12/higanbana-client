@@ -137,8 +137,7 @@ impl<V: View> Runner<'_, V> {
         cx.viewport = self.viewport;
         cx.scale = self.scale;
         cx.waker = self.win.waker();
-        cx.scroll = self.tree.scroll_states();
-        cx.scroll_view = self.tree.scroll_views();
+        (cx.scroll, cx.scroll_view, cx.scroll_xy) = self.tree.scroll_info();
         cx.bounds = self.tree.tracked_bounds();
         cx.hovered = self.tree.hovered_ids();
         let root = self.view.render(&mut cx);

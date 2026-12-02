@@ -107,6 +107,14 @@ pub fn scroll_x<V>(id: impl Into<ElementId>) -> Element<V> {
     e
 }
 
+/// Coluna com rolagem nos dois eixos (planilhas, canvas grandes). A roda vertical rola
+/// em y, a horizontal (ou Shift + roda) em x; os dois deslocamentos persistem pelo `id`.
+pub fn scroll_xy<V>(id: impl Into<ElementId>) -> Element<V> {
+    let mut e = div().flex_col().id(id);
+    e.style.overflow = Overflow::ScrollXY;
+    e
+}
+
 impl<V> Element<V> {
     /// Identidade estável (estado de rolagem, hover) entre reconstruções.
     pub fn id(mut self, id: impl Into<ElementId>) -> Self {

@@ -50,7 +50,7 @@ fn render_chama_so_os_itens_da_faixa() {
     let mut chamados = Vec::new();
     with_cx::<V, _>(&mut anim, |cx| {
         cx.scroll = vec![(ElementId::from("lista"), 2000.0, 39_600.0)];
-        cx.scroll_view = vec![(ElementId::from("lista"), 400.0)];
+        cx.scroll_view = vec![(ElementId::from("lista"), 400.0, crate::geometry::size(100.0, 400.0))];
         let heights: Arc<[f32]> = vec![40.0; 1000].into();
         let _ = VirtualList::new("lista", heights).render(cx, |i, _| {
             chamados.push(i);

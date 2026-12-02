@@ -48,7 +48,7 @@ pub(crate) fn to_taffy(s: &Style) -> ts::Style {
     let overflow = match s.overflow {
         Overflow::Visible => ts::Overflow::Visible,
         Overflow::Hidden => ts::Overflow::Hidden,
-        Overflow::Scroll | Overflow::ScrollX => ts::Overflow::Scroll,
+        Overflow::Scroll | Overflow::ScrollX | Overflow::ScrollXY => ts::Overflow::Scroll,
     };
     // Só o eixo que rola fica "Scroll"; o outro recorta.
     let (ox, oy) = match s.overflow {

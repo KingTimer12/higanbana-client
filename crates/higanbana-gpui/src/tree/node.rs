@@ -73,6 +73,8 @@ pub(crate) struct Node<V> {
     pub clip: Rect,
     /// Rolagem máxima (só contêineres de rolagem).
     pub scroll_max: f32,
+    /// Rolagem máxima em x (só `ScrollXY`; nos de um eixo fica 0).
+    pub scroll_max_x: f32,
     /// Escala acumulada dos transforms deste nó e dos ancestrais (texto, raios, bordas).
     pub paint_scale: f32,
     /// Texto cortado pelo `line_clamp` (pintado no lugar do original).
@@ -139,6 +141,7 @@ fn push<V>(e: Element<V>, parent: u32, inherited: &TextStyle, disabled: bool, ou
         content: Rect::default(),
         clip: Rect::default(),
         scroll_max: 0.0,
+        scroll_max_x: 0.0,
         paint_scale: 1.0,
         shown: None,
     });

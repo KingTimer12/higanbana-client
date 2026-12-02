@@ -12,6 +12,8 @@ pub(crate) type ScrollOffsets = HashMap<ElementId, f32>;
 
 /// Preenche `rect`, `content`, `clip` e `scroll_max` dos nós em `range` (uma raiz e
 /// sua subárvore). A raiz fica em `origin`. Também prende os deslocamentos guardados.
+/// `offsets` tem o eixo único (y em `Scroll`/`ScrollXY`, x em `ScrollX`); `offsets_x`
+/// só o x dos contêineres `ScrollXY`.
 pub(crate) fn position<V>(
     engine: &LayoutEngine,
     nodes: &mut [Node<V>],
@@ -19,20 +21,25 @@ pub(crate) fn position<V>(
     origin: Point,
     viewport: Size,
     offsets: &mut ScrollOffsets,
+    offsets_x: &mut ScrollOffsets,
 ) {
     for i in range {
         let l = engine.layout(i);
         let parent = nodes[i].parent;
-        let (origin_x, origin_y, clip, scroll) = if parent == NO_PARENT {
-            (origin.x, origin.y, Rect::new(0.0, 0.0, viewport.width, viewport.height), 0.0)
+        let (origin_x, origin_y, clip, sx, sy) = if parent == NO_PARENT {
+            (origin.x, origin.y, Rect::new(0.0, 0.0, viewport.width, viewport.height), 0.0, 0.0)
         } else {
             let p = &nodes[parent as usize];
-            let scroll = p.id.and_then(|id| offsets.get(&id).copied()).filter(|_| p.scroll_max > 0.0).unwrap_or(0.0);
+            let off = |m: &ScrollOffsets, max: f32| if max > 0.0 { p.id.and_then(|id| m.get(&id).copied()).unwrap_or(0.0) } else { 0.0 };
+            let (sx, sy) = match p.style.overflow {
+                Overflow::Scroll => (0.0, off(offsets, p.scroll_max)),
+                Overflow::ScrollX => (off(offsets, p.scroll_max), 0.0),
+                Overflow::ScrollXY => (off(offsets_x, p.scroll_max_x), off(offsets, p.scroll_max)),
+                _ => (0.0, 0.0),
+            };
             let clip = if p.style.overflow == Overflow::Visible { p.clip } else { p.clip.intersect(&padding_box(p)) };
-            (p.rect.origin.x, p.rect.origin.y, clip, scroll)
+            (p.rect.origin.x, p.rect.origin.y, clip, sx, sy)
         };
-        let horizontal = parent != NO_PARENT && nodes[parent as usize].style.overflow == Overflow::ScrollX;
-        let (sx, sy) = if horizontal { (scroll, 0.0) } else { (0.0, scroll) };
         let rect = Rect::new(origin_x + l.location.x - sx, origin_y + l.location.y - sy, l.size.width, l.size.height);
         let inset_l = l.border.left + l.padding.left;
         let inset_t = l.border.top + l.padding.top;
@@ -46,13 +53,26 @@ pub(crate) fn position<V>(
         n.rect = rect;
         n.content = content;
         n.clip = clip;
-        if n.style.overflow.is_scroll() {
-            let max = scroll_extent(engine, nodes, i);
+        let overflow = n.style.overflow;
+        if overflow.is_scroll() {
+            let xy = overflow == Overflow::ScrollXY;
+            let mut max = scroll_extent(engine, nodes, i, overflow == Overflow::ScrollX);
+            if xy {
+                max = max.max(content_overflow(engine, i).1);
+            }
             nodes[i].scroll_max = max;
             if let Some(id) = nodes[i].id
                 && let Some(off) = offsets.get_mut(&id) {
-                    *off = off.clamp(0.0, nodes[i].scroll_max);
+                    *off = off.clamp(0.0, max);
                 }
+            if xy {
+                let max_x = scroll_extent(engine, nodes, i, true).max(content_overflow(engine, i).0);
+                nodes[i].scroll_max_x = max_x;
+                if let Some(id) = nodes[i].id
+                    && let Some(off) = offsets_x.get_mut(&id) {
+                        *off = off.clamp(0.0, max_x);
+                    }
+            }
         }
     }
 }
@@ -68,10 +88,17 @@ pub(crate) fn padding_box<V>(n: &Node<V>) -> Rect {
     )
 }
 
-/// Quanto o conteúdo passa do tamanho visível do contêiner `i` (no eixo que rola).
-fn scroll_extent<V>(engine: &LayoutEngine, nodes: &[Node<V>], i: usize) -> f32 {
+/// Transbordo `(x, y)` medido pelo taffy (inclui netos que passam dos filhos; ex.: as
+/// células de uma linha esticada à largura do contêiner). Só para `ScrollXY`.
+fn content_overflow(engine: &LayoutEngine, i: usize) -> (f32, f32) {
     let l = engine.layout(i);
-    if nodes[i].style.overflow == Overflow::ScrollX {
+    (l.scroll_width(), l.scroll_height())
+}
+
+/// Quanto o conteúdo passa do tamanho visível do contêiner `i` no eixo dado.
+fn scroll_extent<V>(engine: &LayoutEngine, nodes: &[Node<V>], i: usize, horizontal: bool) -> f32 {
+    let l = engine.layout(i);
+    if horizontal {
         let right = children(nodes, i)
             .map(|c| {
                 let cl = engine.layout(c);

@@ -13,6 +13,7 @@ mod hit_regions;
 mod tests_scroll;
 mod icons;
 mod scroll;
+pub(crate) mod scrollbar;
 mod visible;
 mod transform;
 
@@ -38,6 +39,10 @@ pub struct Tree<V> {
     pub(crate) overlays: Vec<OverlayRoot<V>>,
     pub(crate) engine: LayoutEngine,
     pub(crate) offsets: ScrollOffsets,
+    /// Deslocamento em x dos contêineres `ScrollXY` (o y fica em `offsets`).
+    pub(crate) offsets_x: ScrollOffsets,
+    /// Arraste do polegar de uma barra de rolagem em curso.
+    pub(crate) scrollbar_drag: Option<scrollbar::Drag>,
     /// Rolagem horizontal dos campos de texto, por id.
     pub(crate) field_scroll: HashMap<ElementId, f32>,
     /// Rolagem (x, y) dos editores de código e o `epoch` do cursor já revelado.
@@ -72,6 +77,8 @@ impl<V> Default for Tree<V> {
             overlays: Vec::new(),
             engine: LayoutEngine::default(),
             offsets: ScrollOffsets::default(),
+            offsets_x: ScrollOffsets::default(),
+            scrollbar_drag: None,
             field_scroll: HashMap::new(),
             code_scroll: HashMap::new(),
             viewport: Size::default(),

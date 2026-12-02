@@ -18,7 +18,7 @@ impl<V> Tree<V> {
         self.measure_code(measurer);
         self.layout_flows(measurer);
         let end = self.main_end();
-        position(&self.engine, &mut self.nodes, 0..end, point(0.0, 0.0), viewport, &mut self.offsets);
+        position(&self.engine, &mut self.nodes, 0..end, point(0.0, 0.0), viewport, &mut self.offsets, &mut self.offsets_x);
         self.apply_transforms(0..end);
         for k in 0..self.overlays.len() {
             let root = self.overlays[k].root as usize;
@@ -44,7 +44,7 @@ impl<V> Tree<V> {
     /// Só reposiciona (mudou a rolagem): não chama o taffy.
     pub(crate) fn reposition(&mut self) {
         let end = self.main_end();
-        position(&self.engine, &mut self.nodes, 0..end, point(0.0, 0.0), self.viewport, &mut self.offsets);
+        position(&self.engine, &mut self.nodes, 0..end, point(0.0, 0.0), self.viewport, &mut self.offsets, &mut self.offsets_x);
         self.apply_transforms(0..end);
         for k in 0..self.overlays.len() {
             self.place(k);
@@ -82,7 +82,7 @@ impl<V> Tree<V> {
             (base.x + dx).min(vp.width - size.width).max(0.0),
             (base.y + dy).min(vp.height - size.height).max(0.0),
         );
-        position(&self.engine, &mut self.nodes, root..end, origin, self.viewport, &mut self.offsets);
+        position(&self.engine, &mut self.nodes, root..end, origin, self.viewport, &mut self.offsets, &mut self.offsets_x);
         self.apply_transforms(root..end);
         // Âncora rolada para fora do recorte: o overlay some (sem pintura nem clique).
         if self.anchor_clipped(k) {

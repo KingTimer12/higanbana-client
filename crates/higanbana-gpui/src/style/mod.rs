@@ -103,12 +103,14 @@ pub enum Overflow {
     Scroll,
     /// Recorta e rola horizontalmente (precisa de `id`).
     ScrollX,
+    /// Recorta e rola nos dois eixos (precisa de `id`).
+    ScrollXY,
 }
 
 impl Overflow {
     /// Contêiner de rolagem (qualquer eixo)?
     pub fn is_scroll(self) -> bool {
-        matches!(self, Overflow::Scroll | Overflow::ScrollX)
+        matches!(self, Overflow::Scroll | Overflow::ScrollX | Overflow::ScrollXY)
     }
 }
 

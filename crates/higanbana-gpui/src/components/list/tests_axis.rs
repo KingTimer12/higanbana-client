@@ -83,7 +83,7 @@ fn uniform_renderiza_so_a_faixa() {
     let mut chamados = Vec::new();
     with_cx::<V, _>(&mut anim, |cx| {
         cx.scroll = vec![(ElementId::from("l"), 40_000_000.0, 40_000_000.0)];
-        cx.scroll_view = vec![(ElementId::from("l"), 400.0)];
+        cx.scroll_view = vec![(ElementId::from("l"), 400.0, crate::geometry::size(100.0, 400.0))];
         let _ = VirtualList::uniform("l", 1_000_000, 40.0).render(cx, |i, _| {
             chamados.push(i);
             div().h(40.0)
@@ -100,7 +100,7 @@ fn axis_renderiza_so_a_faixa() {
     let eixo = Axis1D::from_sizes(&vec![40.0; 1000], 0.0);
     with_cx::<V, _>(&mut anim, |cx| {
         cx.scroll = vec![(ElementId::from("l"), 2000.0, 39_600.0)];
-        cx.scroll_view = vec![(ElementId::from("l"), 400.0)];
+        cx.scroll_view = vec![(ElementId::from("l"), 400.0, crate::geometry::size(100.0, 400.0))];
         let _ = VirtualList::axis("l", eixo.clone()).render(cx, |i, _| {
             chamados.push(i);
             div().h(40.0)
