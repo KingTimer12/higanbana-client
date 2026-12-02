@@ -2,6 +2,7 @@
 mod command;
 mod dialog;
 mod notifier;
+mod overlay_focus;
 mod popover;
 mod select;
 mod tabs;

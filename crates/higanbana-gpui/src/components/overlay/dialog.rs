@@ -31,14 +31,14 @@ impl<V: 'static> Dialog<V> {
         Self { id, open, on_open_change: None, title: None, description: None, body: Vec::new(), footer: Vec::new(), width: 512.0, kit: false }
     }
 
-    /// Id do botão "×" (recebe o foco ao abrir via [`Dialog::open`]).
+    /// Id do botão "×" (recebe o foco quando o diálogo abre; volta ao fechar).
     pub fn close_id(id: impl Into<ElementId>) -> ElementId {
         sub(id.into(), "fechar")
     }
 
-    /// Ajuda para o handler que abre o diálogo: move o foco para dentro dele.
-    pub fn open(cx: &mut EventCx, id: impl Into<ElementId>) {
-        cx.focus(Self::close_id(id));
+    /// Ajuda para o handler que abre o diálogo: pede a reconstrução. O foco entra
+    /// sozinho (`autofocus` do overlay) e volta para onde estava ao fechar.
+    pub fn open(cx: &mut EventCx, _id: impl Into<ElementId>) {
         cx.notify();
     }
 
@@ -100,6 +100,7 @@ impl<V: 'static> Component<V> for Dialog<V> {
             }
             cx.notify();
         };
+        let close_id = Self::close_id(self.id);
         let close_btn = {
             let close = close.clone();
             close_button(Self::close_id(self.id), theme, ring).on_click(move |v, _, cx| close(v, cx))
@@ -130,6 +131,6 @@ impl<V: 'static> Component<V> for Dialog<V> {
         let (anchor, p) = if self.kit { (Anchor::window(0.5, 0.0), div().pt((cx.viewport().height / 10.0 - OVERLAY_EDGE).max(0.0)).child(p)) } else { (Anchor::center(), p) };
         let o = overlay(anchor, p).backdrop(rgba(0x0000_00cc).fade(t));
         // Fechando: sem modal nem dismiss, só a animação de saída.
-        if self.open { o.modal().on_dismiss(close).into() } else { o.into() }
+        if self.open { o.modal().autofocus(close_id).on_dismiss(close).into() } else { o.into() }
     }
 }

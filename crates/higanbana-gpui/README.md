@@ -344,7 +344,10 @@ it flips to the opposite `Side` (a submenu `Anchor::right_of(item)` opens to the
 edge). `Anchor::at(point)` mirrors to the left of / above the point when the content doesn't fit to the
 right / below, and is clamped to the window otherwise. Overlay modifiers: `.modal()`, `.backdrop(color)`, `.gap`,
 `.offset`, `.match_width()` and `.on_dismiss`. Escape or a click outside calls `on_dismiss`.
-`Overlay<V>` converts into `Element<V>`.
+`.autofocus(id)` focuses `id` when the overlay first appears (keeping the keyboard/mouse origin of
+the current focus for the ring). A `.modal()` overlay remembers who had focus when it opened and
+gives it back when it closes or stops being modal, as long as focus was lost with it (nested modals
+restore in order). `Overlay<V>` converts into `Element<V>`.
 
 ### Scrolling and virtual lists
 
@@ -639,7 +642,7 @@ The mouse:
 
 | Component | Constructor and main methods | Example |
 | --- | --- | --- |
-| `Dialog<V>` | `new(id, open)`, `.title`, `.description`, `.child`, `.footer`, `.width`, `.kit`, `.on_open_change(\|v, bool, cx\|)`. `Dialog::open(cx, id)` moves focus inside. | `Dialog::new("del", self.open).title("Delete?").on_open_change(\|v, o, cx\| { v.open = o; cx.notify() }).render(cx)` |
+| `Dialog<V>` | `new(id, open)`, `.title`, `.description`, `.child`, `.footer`, `.width`, `.kit`, `.on_open_change(\|v, bool, cx\|)`. Focus moves to the close button when it opens and returns to the previous element when it closes. | `Dialog::new("del", self.open).title("Delete?").on_open_change(\|v, o, cx\| { v.open = o; cx.notify() }).render(cx)` |
 | `Tabs<V>` | `new(id, active, on_change)`, `.tab(label, content)`. Arrow keys, Home and End move between tabs. | `Tabs::new("t", self.tab, \|v, i, cx\| { v.tab = i; cx.notify() }).tab("A", a).tab("B", b).render(cx)` |
 | `TabBar<V>` | `new(id, active, on_change)`, `.tab(label)`, `.underline` / `.pill` (triggers only) | `TabBar::new("tb", self.tab, set_tab).pill().tab("All").tab("Fav").render(cx)` |
 | `Select<V>`, `SelectState` | `new(id, &state, lens)`, `.item`, `.items`, `.placeholder`, `.width`, `.max_height`, `.on_change(\|v, usize, cx\|)` | `Select::new("res", &self.res, \|v: &mut F\| &mut v.res).items(["720p", "1080p"]).render(cx)` |

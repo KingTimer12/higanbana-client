@@ -3,6 +3,7 @@ pub(crate) mod node;
 pub(crate) mod code;
 pub(crate) mod flow;
 mod overlay;
+mod focus_stack;
 mod relayout;
 #[cfg(test)]
 mod tests_transform;
@@ -68,6 +69,10 @@ pub struct Tree<V> {
     pub(crate) focus_visible: bool,
     /// Primeiro nó que recebe entrada (raiz do overlay modal do topo, ou 0).
     pub(crate) barrier: usize,
+    /// Overlays ativos (modais ou com autofocus) e o foco a devolver ao fecharem.
+    pub(crate) overlay_focus: Vec<focus_stack::Entry>,
+    /// A reconstrução mudou o foco: o app renderiza de novo para mostrar.
+    pub(crate) focus_moved: bool,
 }
 
 impl<V> Default for Tree<V> {
@@ -92,6 +97,8 @@ impl<V> Default for Tree<V> {
             focused: None,
             focus_visible: false,
             barrier: 0,
+            overlay_focus: Vec::new(),
+            focus_moved: false,
             scroll_rerender: false,
         }
     }
@@ -107,6 +114,7 @@ impl<V> Tree<V> {
         node::flatten(root, base, &mut self.nodes, &mut self.overlays);
         self.pressed = self.pressed.filter(|&p| (p as usize) < self.nodes.len());
         self.barrier = self.overlays.iter().rev().find(|o| o.spec.modal).map_or(0, |o| o.root as usize);
+        self.sync_overlay_focus();
         self.relayout(viewport, measurer);
     }
 

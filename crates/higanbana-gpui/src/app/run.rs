@@ -210,7 +210,8 @@ impl<V: View> Runner<'_, V> {
         }
         self.dirty = Dirty::Clean;
         // Listas virtuais roladas por código mudam os itens: reconstrói no próximo frame.
-        if self.tree.take_scroll_rerender() {
+        // Overlay abriu/fechou e moveu o foco: renderiza de novo com o foco novo.
+        if self.tree.take_scroll_rerender() | self.tree.take_focus_moved() {
             self.mark(Dirty::Rebuild);
         }
         let visible = self.tree.take_visible();
