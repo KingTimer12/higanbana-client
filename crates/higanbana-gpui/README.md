@@ -340,7 +340,9 @@ The anchors are `Anchor::center()`, `Anchor::window(x, y)` (fractions of the win
 `code_view` or `flow_view` (completion lists, link cards). The overlay hides when that character is
 scrolled out of view.
 `.align(AnchorAlign::Start | Center | End)` aligns along the anchor side. If the overlay doesn't fit,
-it flips to the opposite `Side`. Overlay modifiers: `.modal()`, `.backdrop(color)`, `.gap`,
+it flips to the opposite `Side` (a submenu `Anchor::right_of(item)` opens to the left near the right
+edge). `Anchor::at(point)` mirrors to the left of / above the point when the content doesn't fit to the
+right / below, and is clamped to the window otherwise. Overlay modifiers: `.modal()`, `.backdrop(color)`, `.gap`,
 `.offset`, `.match_width()` and `.on_dismiss`. Escape or a click outside calls `on_dismiss`.
 `Overlay<V>` converts into `Element<V>`.
 
