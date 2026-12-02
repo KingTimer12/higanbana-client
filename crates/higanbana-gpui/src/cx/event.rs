@@ -85,6 +85,26 @@ impl EventCx {
         super::services::measure_text(text, size, family)
     }
 
+    /// Copia `text` para a área de transferência (na hora, não depois do handler).
+    pub fn clipboard_set_text(&mut self, text: &str) {
+        super::services::with_clipboard(|c| c.set_text(text));
+    }
+
+    /// Texto atual da área de transferência (`None` se vazia ou sem texto).
+    pub fn clipboard_get_text(&mut self) -> Option<String> {
+        super::services::with_clipboard(|c| c.get_text())
+    }
+
+    /// Grava um `ClipboardItem` (hoje só texto; formatos ricos depois).
+    pub fn clipboard_write(&mut self, item: &crate::text_input::ClipboardItem) {
+        super::services::with_clipboard(|c| c.write(item));
+    }
+
+    /// Lê a área de transferência como `ClipboardItem`.
+    pub fn clipboard_read(&mut self) -> Option<crate::text_input::ClipboardItem> {
+        super::services::with_clipboard(|c| c.read())
+    }
+
     /// Fecha a janela e encerra `App::run`.
     pub fn quit(&mut self) {
         self.quit = true;

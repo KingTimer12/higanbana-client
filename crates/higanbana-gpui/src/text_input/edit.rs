@@ -7,6 +7,37 @@ use super::state::TextInputState;
 pub trait Clipboard {
     fn set_text(&mut self, text: &str);
     fn get_text(&mut self) -> Option<String>;
+
+    /// Grava um item. Hoje só o texto vai adiante; formatos ricos entram aqui depois.
+    fn write(&mut self, item: &ClipboardItem) {
+        if let Some(t) = item.as_text() {
+            self.set_text(t);
+        }
+    }
+
+    /// Lê o conteúdo atual como item (`None` se vazio ou sem formato conhecido).
+    fn read(&mut self) -> Option<ClipboardItem> {
+        self.get_text().map(ClipboardItem::text)
+    }
+}
+
+/// Conteúdo da área de transferência. Hoje só texto; formatos ricos (HTML, imagem,
+/// arquivos) entram como novos campos/construtores sem quebrar quem usa `text`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ClipboardItem {
+    text: Option<String>,
+}
+
+impl ClipboardItem {
+    /// Item só com texto.
+    pub fn text(text: impl Into<String>) -> Self {
+        Self { text: Some(text.into()) }
+    }
+
+    /// O texto do item, se houver.
+    pub fn as_text(&self) -> Option<&str> {
+        self.text.as_deref()
+    }
 }
 
 /// Área de transferência do Windows.

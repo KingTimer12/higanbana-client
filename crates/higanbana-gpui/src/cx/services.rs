@@ -1,11 +1,13 @@
-//! Serviços do app que os contextos consultam sob demanda (hoje: o medidor de texto).
+//! Serviços do app que os contextos consultam sob demanda: medidor de texto e área de
+//! transferência.
 //! O laço instala um conjunto na thread da UI ao abrir a janela; os testes instalam
 //! falsos (`FakeMeasurer`). Nada é copiado para cada `EventCx`/`RenderCx`: criar um
-//! contexto continua de graça e só quem chama `measure_text` paga a consulta.
+//! contexto continua de graça e só quem chama `measure_text`/`clipboard_*` paga a consulta.
 use crate::geometry::Size;
 use crate::gfx::FontSpec;
 use crate::layout::TextMeasurer;
 use crate::style::TextStyle;
+use crate::text_input::{Clipboard, SystemClipboard};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -15,11 +17,20 @@ pub(crate) struct Services {
     pub measurer: RefCell<Box<dyn TextMeasurer>>,
     /// Família padrão de `measure_text` no `EventCx` (a do tema atual).
     pub family: Cell<&'static str>,
+    /// Área de transferência (a do sistema; testes trocam por uma em memória).
+    pub clipboard: RefCell<Box<dyn Clipboard>>,
 }
 
 impl Services {
     pub fn new(measurer: impl TextMeasurer + 'static, family: &'static str) -> Self {
-        Self { measurer: RefCell::new(Box::new(measurer)), family: Cell::new(family) }
+        Self { measurer: RefCell::new(Box::new(measurer)), family: Cell::new(family), clipboard: RefCell::new(Box::new(SystemClipboard)) }
+    }
+
+    /// Troca a área de transferência (testes).
+    #[cfg(test)]
+    pub fn with_clipboard(mut self, c: impl Clipboard + 'static) -> Self {
+        self.clipboard = RefCell::new(Box::new(c));
+        self
     }
 }
 
@@ -57,5 +68,13 @@ pub(crate) fn measure_text(text: &str, size: f32, family: Option<&str>) -> Size 
         // Um handler que mede dentro de outra medição (não acontece no laço) leva zero
         // em vez de pânico.
         s.measurer.try_borrow_mut().map_or(Size::default(), |mut m| m.measure(text, &style, None))
+    })
+}
+
+/// Roda `f` com a área de transferência dos serviços (a do sistema se não houver).
+pub(crate) fn with_clipboard<R>(f: impl FnOnce(&mut dyn Clipboard) -> R) -> R {
+    with(|s| match s.and_then(|s| s.clipboard.try_borrow_mut().ok()) {
+        Some(mut c) => f(&mut **c),
+        None => f(&mut SystemClipboard),
     })
 }

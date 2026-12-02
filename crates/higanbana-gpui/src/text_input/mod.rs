@@ -8,6 +8,6 @@ mod state;
 #[cfg(test)]
 mod tests;
 
-pub use edit::{Clipboard, SystemClipboard};
+pub use edit::{Clipboard, ClipboardItem, SystemClipboard};
 pub use keys::InputOutcome;
 pub use state::TextInputState;

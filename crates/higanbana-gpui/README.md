@@ -176,6 +176,7 @@ Each frame does only as much work as needed: **rebuild** (call `View::render`), 
 | App | `switch_backend(kind)`, `set_theme(theme)`, `window_command(WindowCommand)`, `quit()` |
 | Frames | `request_animation_frame()` |
 | Text | `measure_text(text, size, family) -> Size` (zero outside a running app) |
+| Clipboard | `clipboard_set_text(&str)`, `clipboard_get_text() -> Option<String>`, `clipboard_write(&ClipboardItem)`, `clipboard_read()` (text only for now; rich formats will be new `ClipboardItem` variants) |
 
 ```rust
 // Timer: runs once, on the UI thread, with the view.

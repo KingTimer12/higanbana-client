@@ -52,3 +52,32 @@ fn sem_medidor_devolve_zero_e_guarda_restaura() {
     }
     assert_eq!(EventCx::default().measure_text("abc", 12.0, None), Size::default());
 }
+
+/// Área de transferência em memória compartilhada com o teste.
+#[derive(Clone, Default)]
+struct MemClip(Rc<RefCell<Option<String>>>);
+
+impl crate::text_input::Clipboard for MemClip {
+    fn set_text(&mut self, text: &str) {
+        *self.0.borrow_mut() = Some(text.to_owned());
+    }
+
+    fn get_text(&mut self) -> Option<String> {
+        self.0.borrow().clone()
+    }
+}
+
+#[test]
+fn clipboard_no_event_cx_usa_o_falso() {
+    let clip = MemClip::default();
+    let _g = install(Rc::new(Services::new(FakeMeasurer, "Inter").with_clipboard(clip.clone())));
+    let mut cx = EventCx::default();
+    assert_eq!(cx.clipboard_get_text(), None);
+    cx.clipboard_set_text("olá");
+    assert_eq!(clip.0.borrow().as_deref(), Some("olá"));
+    assert_eq!(cx.clipboard_get_text().as_deref(), Some("olá"));
+    use crate::text_input::ClipboardItem;
+    cx.clipboard_write(&ClipboardItem::text("item"));
+    assert_eq!(cx.clipboard_read(), Some(ClipboardItem::text("item")));
+    assert_eq!(cx.clipboard_read().unwrap().as_text(), Some("item"));
+}
