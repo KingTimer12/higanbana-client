@@ -425,6 +425,17 @@ repaint.
   bounds, button, mods, pressed, text_index }` for down, up and move. `fraction_x()` gives a 0..1
   position inside `bounds`, which is useful for sliders. A mouse-down on an element captures the
   pointer until mouse-up, so drags keep working outside it.
+- **Drag and drop:** `.draggable(|v| payload)` turns an element into a drag source; the drag starts
+  once the mouse moves `DRAG_THRESHOLD` (4 px) with the left button held, so a smaller move still
+  clicks. `.on_drop::<T>(|v, &T, &DropEvent, cx| ...)` accepts payloads of type `T`;
+  `.drop_target(accept, on_drop)` takes any filter over `&dyn Any`. Nested targets: the innermost
+  one that accepts wins. `DropEvent { payload, source, position, local, bounds }` with
+  `fraction()` (0..1 inside the target; split `y` in thirds for before/inside/after). Escape or a
+  release outside an accepting target cancels; `.on_drag_end(|v, cancelled, cx| ...)` runs on the
+  source either way. While dragging the view rebuilds on each move and `cx.drag()` returns
+  `DragInfo { payload, source, start, position, over, over_bounds }`: draw the preview with
+  `overlay(Anchor::at(d.position), ..)` and highlight `d.over`. With no drag in progress nothing
+  extra runs.
 - **Keyboard:** `on_key_down(|v, &KeyEvent, cx| ...)`. The event bubbles from the focused element
   to the root until something calls `cx.stop_propagation()`. `KeyEvent { key, mods, repeat }`.
   `Key` is one of `Tab`, `Enter`, `Escape`, `Backspace`, `Delete`, `Space`, `Left`, `Right`, `Up`,

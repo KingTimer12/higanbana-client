@@ -35,7 +35,7 @@ pub use element::{
     MouseEvent, Overlay, PointerEvent, Side,
 };
 pub use icon::{icon, IconSet};
-pub use input::{Key, KeyEvent};
+pub use input::{DragInfo, DragPayload, DropEvent, Key, KeyEvent, DRAG_THRESHOLD};
 pub use text_input::{InputOutcome, TextInputState};
 pub use code::CodeEditorState;
 pub use rich::{RichTextState, TextAreaState};
@@ -52,7 +52,7 @@ pub mod prelude {
         auto, code_view, div, flow_view, icon, img, on_visible, overlay, polygon, pct, px, rgb, rgba, scroll, scroll_x, scroll_xy, text, text_field, Anchor, AnchorAlign, App, BackendKind,
         Color, CursorStyle, Easing, Element, EventCx, ImageData, ImageSource, Key, KeyEvent, MouseEvent, PointerEvent,
         RenderCx, Shader, Side, Styled, TextInputState, CodeEditorState, RichTextState, TextAreaState, Theme, Transition, View, WindowOptions, Decorations, HitKind,
-        WindowCommand, WindowState, IconSet, NavDirection,
+        WindowCommand, WindowState, IconSet, NavDirection, DragInfo, DropEvent,
     };
     pub use crate::params;
 }

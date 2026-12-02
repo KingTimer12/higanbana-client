@@ -19,6 +19,9 @@ impl<V> Tree<V> {
 
     /// Tecla pressionada. Devolve `true` se alguém tratou.
     pub fn key_down(&mut self, ev: &KeyEvent, view: &mut V, cx: &mut EventCx) -> bool {
+        if ev.key == Key::Escape && self.drag.is_some() && self.drag_cancel(view, cx) {
+            return true;
+        }
         let mut cur = self.key_target().map_or(NO_PARENT, |i| i as u32);
         while cur != NO_PARENT {
             let n = &self.nodes[cur as usize];

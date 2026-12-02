@@ -39,6 +39,10 @@ impl<V> Tree<V> {
             return self.scrollbar_move(p);
         }
         let repaint = self.mouse_move(p);
+        if self.drag.is_some() && self.drag_move(p, view, cx) {
+            self.update_hover_owners(view, cx);
+            return true;
+        }
         let target = match self.captured.and_then(|k| self.resolve(k)) {
             Some(c) => Some(c),
             None => self.hit_test(p).and_then(|i| self.nearest(i, |n| !n.disabled && n.interact.as_ref().is_some_and(|x| x.on_mouse_move.is_some()))),
@@ -78,6 +82,7 @@ impl<V> Tree<V> {
         if button == MouseButton::Left {
             self.button_down = true;
             self.focus_from_click(hit);
+            self.drag_arm(hit, p);
         }
         self.pressed = if button == MouseButton::Left { self.clickable_at(p).map(|i| i as u32) } else { None };
         let pointer = |n: &crate::tree::node::Node<V>| !n.disabled && n.interact.as_ref().is_some_and(|x| x.has_pointer());
@@ -105,6 +110,14 @@ impl<V> Tree<V> {
         if button == MouseButton::Left && self.scrollbar_drag.take().is_some() {
             self.button_down = false;
             return false;
+        }
+        if button == MouseButton::Left && self.drag.is_some() && self.drag_release(p, view, cx) {
+            self.button_down = false;
+            self.captured = None;
+            return false;
+        }
+        if button == MouseButton::Left {
+            self.drag = None;
         }
         let captured = if button == MouseButton::Left { self.captured.take().and_then(|k| self.resolve(k)) } else { None };
         if button == MouseButton::Left {

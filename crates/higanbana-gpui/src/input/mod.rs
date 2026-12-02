@@ -2,6 +2,7 @@
 //! foco, teclado e fechamento de overlays.
 mod dismiss;
 mod dispatch;
+mod drag;
 mod focus;
 mod hit;
 mod hover;
@@ -16,6 +17,10 @@ mod tests_focus;
 mod tests_overlay;
 #[cfg(test)]
 mod tests_double_click;
+#[cfg(test)]
+mod tests_drag;
 
 pub use dispatch::SCROLL_STEP;
+pub(crate) use drag::DragSession;
+pub use drag::{DragEndHandler, DragInfo, DragPayload, DragStartHandler, DropAccept, DropEvent, DropHandler, DRAG_THRESHOLD};
 pub use key::{Key, KeyEvent};

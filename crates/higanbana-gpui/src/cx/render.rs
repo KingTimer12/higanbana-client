@@ -43,6 +43,8 @@ pub struct RenderCx<'a, V: ?Sized> {
     pub(crate) bounds: Vec<(ElementId, crate::geometry::Rect)>,
     /// Elementos com `on_hover` sob o mouse.
     pub(crate) hovered: Vec<ElementId>,
+    /// Arraste de elemento em curso.
+    pub(crate) drag: Option<crate::input::DragInfo>,
     /// Rolagens pedidas no render (aplicadas depois do layout deste frame).
     pub(crate) scroll_requests: Vec<super::ScrollRequest>,
     pub(crate) _view: PhantomData<fn(&mut V)>,
@@ -50,7 +52,7 @@ pub struct RenderCx<'a, V: ?Sized> {
 
 impl<'a, V: ?Sized> RenderCx<'a, V> {
     pub fn new(theme: &'a Theme, backend: BackendKind, backends: &'a [BackendInfo], stats: Stats, animator: &'a mut Animator) -> Self {
-        Self { theme, backend, backends, stats, focus: FocusInfo::default(), now: Instant::now(), animator, wake: None, window: WindowState::default(), viewport: crate::geometry::Size::default(), scale: 1.0, waker: Waker::noop(), tasks: Vec::new(), scroll_view: Vec::new(), scroll_xy: Vec::new(), bounds: Vec::new(), hovered: Vec::new(), scroll_requests: Vec::new(), scroll: Vec::new(), _view: PhantomData }
+        Self { theme, backend, backends, stats, focus: FocusInfo::default(), now: Instant::now(), animator, wake: None, window: WindowState::default(), viewport: crate::geometry::Size::default(), scale: 1.0, waker: Waker::noop(), tasks: Vec::new(), scroll_view: Vec::new(), scroll_xy: Vec::new(), bounds: Vec::new(), hovered: Vec::new(), drag: None, scroll_requests: Vec::new(), scroll: Vec::new(), _view: PhantomData }
     }
 
     pub(crate) fn with_focus(mut self, focus: FocusInfo) -> Self {
@@ -94,6 +96,13 @@ impl<'a, V: ?Sized> RenderCx<'a, V> {
     /// que só chama `cx.notify()` basta para reconstruir na entrada e na saída).
     pub fn is_hovered(&self, id: impl Into<ElementId>) -> bool {
         self.hovered.contains(&id.into())
+    }
+
+    /// Arraste em curso (`draggable` passou do limiar): payload, posição do mouse e o
+    /// alvo que aceita sob ele. Desenhe o preview com `overlay(Anchor::at(d.position), ..)`
+    /// e destaque `d.over`. Durante o arraste a view é reconstruída a cada movimento.
+    pub fn drag(&self) -> Option<&crate::input::DragInfo> {
+        self.drag.as_ref()
     }
 
     /// Caixa do elemento `id` (marcado com `track_bounds`) no último layout.

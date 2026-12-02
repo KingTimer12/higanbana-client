@@ -99,4 +99,41 @@ impl<V> Element<V> {
         self.interact().on_double_click = Some(Box::new(f));
         self
     }
+
+    /// Fonte de arraste: com o botão esquerdo segurado e o mouse a mais de
+    /// `DRAG_THRESHOLD` px, vira arraste com o payload gerado por `payload` (abaixo
+    /// disso o clique vale). Dê `.id(...)` para a fonte aparecer em `DragInfo::source`.
+    pub fn draggable<T: 'static>(mut self, payload: impl Fn(&V) -> T + 'static) -> Self {
+        self.interact().drag_source = Some(Box::new(move |v| std::rc::Rc::new(payload(v)) as crate::input::DragPayload));
+        self
+    }
+
+    /// Fim do arraste que começou aqui; `true` = cancelado (Esc ou soltou fora de um alvo).
+    pub fn on_drag_end(mut self, f: impl Fn(&mut V, bool, &mut EventCx) + 'static) -> Self {
+        self.interact().on_drag_end = Some(Box::new(f));
+        self
+    }
+
+    /// Alvo de soltura: `accept` filtra o payload; `on_drop` recebe a soltura. Com alvos
+    /// aninhados ganha o mais interno que aceita.
+    pub fn drop_target(
+        mut self,
+        accept: impl Fn(&dyn std::any::Any) -> bool + 'static,
+        on_drop: impl Fn(&mut V, &crate::input::DropEvent, &mut EventCx) + 'static,
+    ) -> Self {
+        self.interact().drop_target = Some((Box::new(accept), Box::new(on_drop)));
+        self
+    }
+
+    /// `drop_target` que aceita payloads do tipo `T`.
+    pub fn on_drop<T: 'static>(self, f: impl Fn(&mut V, &T, &crate::input::DropEvent, &mut EventCx) + 'static) -> Self {
+        self.drop_target(
+            |p| p.is::<T>(),
+            move |v, ev, cx| {
+                if let Some(t) = ev.payload::<T>() {
+                    f(v, t, ev, cx);
+                }
+            },
+        )
+    }
 }

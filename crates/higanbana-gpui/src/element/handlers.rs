@@ -69,6 +69,11 @@ pub(crate) struct Interactivity<V> {
     pub on_navigate: Option<NavHandler<V>>,
     pub on_double_click: Option<ClickHandler<V>>,
     pub on_visible: Option<(f32, VisibleHandler<V>)>,
+    /// Fonte de arraste: gera o payload quando o arraste começa.
+    pub drag_source: Option<crate::input::DragStartHandler<V>>,
+    pub on_drag_end: Option<crate::input::DragEndHandler<V>>,
+    /// Alvo de soltura: filtro do payload e handler.
+    pub drop_target: Option<(crate::input::DropAccept, crate::input::DropHandler<V>)>,
 }
 
 impl<V> Default for Interactivity<V> {
@@ -88,6 +93,9 @@ impl<V> Default for Interactivity<V> {
             on_navigate: None,
             on_double_click: None,
             on_visible: None,
+            drag_source: None,
+            on_drag_end: None,
+            drop_target: None,
         }
     }
 }

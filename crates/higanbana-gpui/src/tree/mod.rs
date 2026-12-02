@@ -57,6 +57,8 @@ pub struct Tree<V> {
     pub(crate) pressed: Option<u32>,
     /// Nó que capturou o ponteiro (arraste) até o botão subir.
     pub(crate) captured: Option<NodeKey>,
+    /// Arraste de elemento armado ou em curso (`draggable`/`drop_target`).
+    pub(crate) drag: Option<crate::input::DragSession>,
     /// Botão esquerdo está segurado.
     pub(crate) button_down: bool,
     /// Último clique (nó, posição, hora) para reconhecer o duplo clique.
@@ -91,6 +93,7 @@ impl<V> Default for Tree<V> {
             hovered: None,
             pressed: None,
             captured: None,
+            drag: None,
             button_down: false,
             last_click: None,
             hover_owners: Vec::new(),
