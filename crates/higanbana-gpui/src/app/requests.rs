@@ -29,6 +29,7 @@ impl<V: View> Runner<'_, V> {
         }
         let now = Instant::now();
         if let Some(theme) = cx.theme.take() {
+            self.services.family.set(theme.typography.family);
             self.theme = theme;
         }
         if let Some(kind) = cx.switch_to {

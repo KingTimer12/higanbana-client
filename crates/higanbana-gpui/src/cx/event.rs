@@ -79,6 +79,12 @@ impl EventCx {
         self.notified = true;
     }
 
+    /// Tamanho de `text` numa linha em `size` px lógicos (peso 400), com o medidor do
+    /// app. `family` `None` = família do tema. Fora do app (sem medidor) devolve zero.
+    pub fn measure_text(&self, text: &str, size: f32, family: Option<&str>) -> crate::geometry::Size {
+        super::services::measure_text(text, size, family)
+    }
+
     /// Fecha a janela e encerra `App::run`.
     pub fn quit(&mut self) {
         self.quit = true;

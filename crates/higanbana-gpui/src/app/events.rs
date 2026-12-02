@@ -15,6 +15,7 @@ impl<V: View> Runner<'_, V> {
             Event::Resize { size, scale } => {
                 if scale != self.scale {
                     self.scale = scale;
+                    self.text_scale.set(scale);
                     self.tree.clear_measure_cache();
                 }
                 self.viewport = size;

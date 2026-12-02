@@ -3,6 +3,7 @@
 use super::measurer::GpuMeasurer;
 use super::{overlay, App, View};
 use crate::anim::Animator;
+use crate::cx::services::Services;
 use crate::cx::{Inbox, RenderCx, Tasks, Timers};
 use crate::error::Result;
 use crate::geometry::Size;
@@ -24,6 +25,10 @@ pub(super) enum Dirty {
 
 pub(super) struct Runner<'c, V> {
     pub ctx: &'c Context,
+    /// Serviços instalados na thread (medidor de `cx.measure_text`).
+    pub services: std::rc::Rc<Services>,
+    /// Escala do medidor dos serviços (segue `scale`).
+    pub text_scale: std::rc::Rc<std::cell::Cell<f32>>,
     pub win: Window<'c>,
     pub view: V,
     pub tree: Tree<V>,
@@ -60,7 +65,7 @@ pub(super) struct Runner<'c, V> {
 }
 
 pub(super) fn run<V: View>(mut app: App, options: WindowOptions, view: V) -> Result<()> {
-    let ctx = Context::new(app.backend)?;
+    let ctx = std::rc::Rc::new(Context::new(app.backend)?);
     super::fonts::install(&ctx, &app.font_dirs, &mut app.theme);
     let win = Window::new(&ctx, &options)?;
     if let Some(f) = app.on_window {
@@ -70,7 +75,14 @@ pub(super) fn run<V: View>(mut app: App, options: WindowOptions, view: V) -> Res
     if let Some(i) = inbox.as_mut() {
         i.attach(win.waker());
     }
+    let text_scale = std::rc::Rc::new(std::cell::Cell::new(win.scale()));
+    let measurer = super::measurer::SharedGpuMeasurer { ctx: ctx.clone(), scale: text_scale.clone() };
+    let services = std::rc::Rc::new(Services::new(measurer, app.theme.typography.family));
+    // Desinstala depois do `Runner` e antes do último `Rc` do contexto cair.
+    let _services = crate::cx::services::install(services.clone());
     let mut r = Runner {
+        services,
+        text_scale,
         ctx: &ctx,
         scale: win.scale(),
         viewport: win.logical_size(),

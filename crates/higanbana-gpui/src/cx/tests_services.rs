@@ -1,0 +1,54 @@
+//! `measure_text` nos contextos, com o `FakeMeasurer` instalado.
+use super::services::{install, Services};
+use super::{EventCx, RenderCx};
+use crate::anim::Animator;
+use crate::geometry::Size;
+use crate::gfx::{BackendKind, Stats};
+use crate::layout::FakeMeasurer;
+use crate::layout::TextMeasurer;
+use crate::style::TextStyle;
+use crate::theme::Theme;
+use std::cell::RefCell;
+use std::rc::Rc;
+
+/// Guarda a família de cada medição (para conferir a padrão).
+struct Spy(Rc<RefCell<Vec<String>>>);
+
+impl TextMeasurer for Spy {
+    fn measure(&mut self, text: &str, style: &TextStyle, max_width: Option<f32>) -> Size {
+        self.0.borrow_mut().push(style.font.family.to_string());
+        FakeMeasurer.measure(text, style, max_width)
+    }
+}
+
+#[test]
+fn event_cx_mede_com_o_medidor_instalado() {
+    let _g = install(Rc::new(Services::new(FakeMeasurer, "Inter")));
+    let cx = EventCx::default();
+    // FakeMeasurer: largura = chars * size/2, altura = size + 2, sem quebrar.
+    assert_eq!(cx.measure_text("abcd", 10.0, None), Size { width: 20.0, height: 12.0 });
+    assert_eq!(cx.measure_text("", 10.0, Some("Mono")), Size { width: 0.0, height: 12.0 });
+}
+
+#[test]
+fn familia_padrao_e_a_do_servico_ou_do_tema() {
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let _g = install(Rc::new(Services::new(Spy(log.clone()), "Inter")));
+    EventCx::default().measure_text("a", 12.0, None);
+    EventCx::default().measure_text("a", 12.0, Some("Mono"));
+    let theme = Theme::dark();
+    let mut anim = Animator::default();
+    let cx = RenderCx::<()>::new(&theme, BackendKind::Auto, &[], Stats::default(), &mut anim);
+    assert_eq!(cx.measure_text("abc", 12.0, None).width, 18.0);
+    assert_eq!(*log.borrow(), ["Inter", "Mono", theme.typography.family]);
+}
+
+#[test]
+fn sem_medidor_devolve_zero_e_guarda_restaura() {
+    assert_eq!(EventCx::default().measure_text("abc", 12.0, None), Size::default());
+    {
+        let _g = install(Rc::new(Services::new(FakeMeasurer, "Inter")));
+        assert!(EventCx::default().measure_text("abc", 12.0, None).width > 0.0);
+    }
+    assert_eq!(EventCx::default().measure_text("abc", 12.0, None), Size::default());
+}

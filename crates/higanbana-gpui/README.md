@@ -158,6 +158,7 @@ Each frame does only as much work as needed: **rebuild** (call `View::render`), 
 | Scrolling | `scroll_to(id, offset)`, `scroll_to_xy(id, point)` (applied after this frame's layout) |
 | Animation | `animate`, `animate_from`, `animate_value`, `animate_value_from`, `presence`, `animate_loop` (see [Animation](#animation)) |
 | Scheduling | `request_redraw_in(Duration)`, `request_animation_frame()` |
+| Text | `measure_text(text, size, family) -> Size` (one line, weight 400; `None` = theme family; same measurer and shaped-text cache as layout) |
 | Background work | `spawn(work, done)` |
 
 `FocusInfo.visible` is true when focus came from the keyboard. Show focus rings only then.
@@ -174,6 +175,7 @@ Each frame does only as much work as needed: **rebuild** (call `View::render`), 
 | Tasks | `spawn(work, done) -> TaskId`, `cancel_task(id)` |
 | App | `switch_backend(kind)`, `set_theme(theme)`, `window_command(WindowCommand)`, `quit()` |
 | Frames | `request_animation_frame()` |
+| Text | `measure_text(text, size, family) -> Size` (zero outside a running app) |
 
 ```rust
 // Timer: runs once, on the UI thread, with the view.

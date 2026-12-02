@@ -222,6 +222,12 @@ impl<'a, V: ?Sized> RenderCx<'a, V> {
         self.animator.value(key.into(), 0.0, 1.0, t, self.now)
     }
 
+    /// Tamanho de `text` numa linha em `size` px lógicos (peso 400), com o medidor do
+    /// frame. `family` `None` = família do tema. Passa pelo cache de texto moldado.
+    pub fn measure_text(&self, text: &str, size: f32, family: Option<&str>) -> crate::geometry::Size {
+        super::services::measure_text(text, size, Some(family.unwrap_or(self.theme.typography.family)))
+    }
+
     /// Reconstrói de novo depois de `delay` (ex.: relógio, piscar algo).
     pub fn request_redraw_in(&mut self, delay: Duration) {
         let at = self.now + delay;

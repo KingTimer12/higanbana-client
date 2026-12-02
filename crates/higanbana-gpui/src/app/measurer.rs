@@ -38,3 +38,16 @@ impl TextMeasurer for GpuMeasurer<'_> {
         }
     }
 }
+
+/// `GpuMeasurer` dono do contexto, para os serviços dos contextos (`cx.measure_text`).
+/// A escala é compartilhada com o laço, que a atualiza ao mudar o DPI.
+pub(crate) struct SharedGpuMeasurer {
+    pub ctx: std::rc::Rc<Context>,
+    pub scale: std::rc::Rc<std::cell::Cell<f32>>,
+}
+
+impl TextMeasurer for SharedGpuMeasurer {
+    fn measure(&mut self, text: &str, style: &TextStyle, max_width: Option<f32>) -> Size {
+        GpuMeasurer { ctx: &self.ctx, scale: self.scale.get() }.measure(text, style, max_width)
+    }
+}
