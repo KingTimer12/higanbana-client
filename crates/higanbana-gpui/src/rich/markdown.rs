@@ -355,10 +355,20 @@ fn css(c: Color) -> String {
     }
 }
 
+/// URL segura para `href`: http, https, mailto ou relativa. Outros esquemas
+/// (`javascript:`, `data:`, `vbscript:`...) não viram link no HTML.
+pub(crate) fn safe_url(u: &str) -> bool {
+    let clean: String = u.chars().filter(|c| !c.is_whitespace() && !c.is_control()).collect::<String>().to_ascii_lowercase();
+    match clean.find(':') {
+        Some(i) if !clean[..i].contains(['/', '?', '#']) => ["http", "https", "mailto"].contains(&&clean[..i]),
+        _ => true,
+    }
+}
+
 fn html_inline(d: &Doc, p: usize, out: &mut String) {
     for (x, a) in d.runs_in(d.para_range(p)) {
         let mut open: Vec<&str> = Vec::new();
-        if let Some(u) = &a.link {
+        if let Some(u) = a.link.as_ref().filter(|u| safe_url(u)) {
             out.push_str("<a href=\"");
             escape_html(u, out);
             out.push_str("\">");

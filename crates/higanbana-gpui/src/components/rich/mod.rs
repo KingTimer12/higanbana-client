@@ -165,7 +165,8 @@ where
         self
     }
 
-    /// Ctrl+clique (Cmd no macOS) num link, ou "Abrir" no cartão do link.
+    /// Ctrl+clique (Cmd no macOS) num link, ou "Abrir" no cartão do link. A URL vem do
+    /// documento (pode ter sido colada/importada): valide o esquema antes de abrir.
     pub fn on_link(mut self, f: impl Fn(&mut V, &str, &mut EventCx) + 'static) -> Self {
         self.link = Some(Rc::new(f));
         self

@@ -230,3 +230,13 @@ fn headings_are_taller_and_lists_get_markers() {
     let marks: Vec<_> = l.paras.iter().map(|p| p.marker.as_deref().map(str::to_owned)).collect();
     assert_eq!(marks, vec![None, Some("1.".into()), Some("2.".into()), Some("•".into())]);
 }
+
+#[test]
+fn html_export_drops_unsafe_link_schemes() {
+    let s = RichTextState::from_markdown("[a](javascript:alert(1)) [b](JaVa\tScript:x) [c](https://ok.dev) [d](/rel) [e](mailto:x@y.z)");
+    let html = s.to_html();
+    assert!(!html.to_ascii_lowercase().contains("script:"), "{html}");
+    assert!(html.contains("href=\"https://ok.dev\""));
+    assert!(html.contains("href=\"/rel\""));
+    assert!(html.contains("href=\"mailto:x@y.z\""));
+}

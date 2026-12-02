@@ -228,6 +228,8 @@ fullscreen, focused }` is readable through `cx.window_state()`.
 | `scroll(id)` | Vertical scroll column. Its offset persists by `id`. |
 | `scroll_x(id)` | Horizontal scroll row (Shift + wheel or a horizontal touchpad). |
 | `text_field(id, &state, lens)` | Single-line text field bound to a `TextInputState`. |
+| `code_view(id, &state, lens)` | Code editor surface bound to a `CodeEditorState` (monospace grid, gutter, highlighting, own scroll). See [Code and multi-line text](#code-and-multi-line-text). |
+| `flow_view(id, &state, lens, rich)` | Multi-line wrapped text bound to a `RichTextState`: plain (`rich = false`, text area) or rich (blocks and styles). |
 | `overlay(anchor, content)` | Content painted on a layer above the whole tree (portal). |
 | `on_visible(margin, f)` | Invisible layer that calls `f` once when its parent comes within `margin` px of the visible area (lazy loading). |
 
@@ -242,6 +244,11 @@ Methods every `Element` has:
   `.on_mouse_move`, `.on_mouse_move_passive`, `.on_hover`, `.on_double_click` and
   `.on_navigate` (mouse back/forward buttons)
 - `text_field` only: `.caret_color(c)`, `.selection_color(c)`, `.placeholder_color(c)`
+- `code_view` only: `.code_colors`, `.syntax(theme)`, `.decorations(vec)`, `.gutter(bool)`,
+  `.line_height(k)`, `.code_padding(p)`, `.indent_guides(bool)`, `.show_whitespace(bool)`,
+  `.rulers(vec)`, `.line_markers(vec)`
+- `flow_view` only: `.flow_colors`, `.flow_padding(x, y)`, `.flow_line_height(k)`,
+  `.paragraph_gap(px)`, `.mono_font(family)`, `.min_lines(n)`, `.max_lines_visible(n)`
 - `.style()` returns the current `Style`.
 
 ### Text fields
@@ -266,6 +273,51 @@ text_field("name", &self.name, |v: &mut Form| &mut v.name)
 cursor movement, the clipboard, mouse selection and a blinking caret (`CARET_BLINK_MS` = 530).
 For a styled input with placeholder, password and submit, use the `Input` component.
 
+### Code and multi-line text
+
+Three editors share one model: the view owns the state, the element reads it and edits it through
+a lens, and the tree keeps the scroll position by id. Only visible lines are painted.
+
+**`CodeEditorState`** (`higanbana_gpui::code`) is a code buffer with a monospace grid. Tab stops
+and wide (CJK/emoji) characters are handled.
+
+- **Highlighting:** `Language` is a configurable lexer. Its builders are `keywords`, `types`,
+  `functions`, `constants`, `line_comment`, `block_comment`, `strings`, `quoted_identifiers`,
+  `parameters`, `auto_pairs` and `word_chars`, and `Language::sql()` is ready-made. You can also
+  implement the `Highlighter` trait. Colors come from `SyntaxTheme::from_theme`.
+- **Editing:**
+  - undo/redo grouped by typing bursts, auto-pairs and auto-indent;
+  - Tab/Shift+Tab, Ctrl+/ (comment), Alt+↑/↓ (move lines), Alt+Shift+↑/↓ (duplicate), Ctrl+Shift+K;
+  - bracket matching, find/replace (`find_all`, `FindState`);
+  - snippets with `${1:value}` / `$0` tab stops.
+- **Text and selection:** `with_text`, `set_text`, `replace_range`, `selection`, `line_col`,
+  `offset_of`, `go_to(line, col)`, `word_occurrences` and `select_next_occurrence`.
+
+**`RichTextState`** (`higanbana_gpui::rich`, also exported as `TextAreaState`) is a wrapped,
+proportional-font document.
+
+- **Content:** paragraphs split by `\n`, each with a `Block`.
+  - Block kinds (`BlockKind`): `Paragraph`, `Heading(1..=3)`, `Bullet`, `Numbered`, `Todo(done)`,
+    `Quote` and `CodeBlock`.
+  - Each block also has an `Align` and an `indent`.
+  - Text runs carry `Attrs`: bold, italic, underline, strike, inline code, color, background and
+    link.
+- **Layout:** each paragraph is cached by content and width, so typing in one paragraph re-measures
+  only that one. ↑/↓/Home/End move by visual (wrapped) lines.
+- **Text area mode:** `rich = false` ignores blocks and styles and uses the inherited text style.
+- **Formatting:** `toggle_mark(Mark)`, `set_color`, `set_background`, `clear_formatting`,
+  `toggle_block(kind)`, `set_align`, `indent`, `outdent`, `toggle_todo`, `set_link` and `link_at`.
+- **State:** `max_chars` (limit), `read_only`, `undo` and `redo`.
+- **Conversions:** `from_markdown`, `set_markdown`, `to_markdown`, `to_html` and `text()` (plain
+  text). Markdown covers headings, lists, tasks, quotes, fenced code, `**`, `*`, `~~`, `` ` ``,
+  links and `<u>`. Color and alignment only survive in HTML.
+- **Markdown while typing (rich mode):**
+  - `# `, `- `, `1. `, `> `, `[] ` and three backticks followed by a space turn the paragraph into
+    a block;
+  - closing `**x**`, `*x*`, `~~x~~` or a backtick-quoted span applies the style.
+- **Keys:** Enter on an empty list item leaves the list, and Backspace at a block start removes the
+  block first. Copy and paste between editors in the app keeps formatting.
+
 ### Overlays
 
 ```rust
@@ -280,7 +332,10 @@ overlay(Anchor::below("menu-button").align(AnchorAlign::End), menu_panel)
 ```
 
 The anchors are `Anchor::center()`, `Anchor::window(x, y)` (fractions of the window),
-`Anchor::below(id)`, `above`, `left_of`, `right_of` and `Anchor::at(point)` for context menus.
+`Anchor::below(id)`, `above`, `left_of`, `right_of`, `Anchor::at(point)` for context menus and
+`Anchor::text(id, byte)` / `Anchor::text_above(id, byte)` to pin an overlay to a character of a
+`code_view` or `flow_view` (completion lists, link cards). The overlay hides when that character is
+scrolled out of view.
 `.align(AnchorAlign::Start | Center | End)` aligns along the anchor side. If the overlay doesn't fit,
 it flips to the opposite `Side`. Overlay modifiers: `.modal()`, `.backdrop(color)`, `.gap`,
 `.offset`, `.match_width()` and `.on_dismiss`. Escape or a click outside calls `on_dismiss`.
@@ -505,6 +560,52 @@ Many components have a `.kit()` method that switches to the gpui-kit look.
 | `Switch<V>` | `new(id, checked)`, `.kit`, `.disabled`, `.on_change(\|v, bool, cx\|)` | `Switch::new("wifi", self.wifi).on_change(\|v, on, cx\| { v.wifi = on; cx.notify() }).render(cx)` |
 | `Slider<V>` | `new(id, value)`, `.range(min, max)`, `.step`, `.width`, `.kit`, `.disabled`, `.on_change`, `.on_release` | `Slider::new("vol", self.vol).range(0.0, 100.0).step(1.0).render(cx)` |
 | `RadioGroup<V>` | `new(id, Option<usize>)`, `.item`, `.items(iter)`, `.horizontal`, `.kit`, `.on_change(\|v, usize, cx\|)` | `RadioGroup::new("q", Some(0)).items(["720p", "1080p"]).render(cx)` |
+| `TextArea<'a, V, L>` | `new(id, &TextAreaState, lens)`, `.placeholder`, `.width`, `.rows(min)`, `.max_rows(max)` (grows, then scrolls), `.height` (fixed), `.max_length(n)` (cuts and shows `n/max`), `.show_count`, `.invalid`, `.disabled`, `.on_change(\|v, &str, cx\|)`, `.on_submit` (Ctrl+Enter) | `TextArea::new("bio", &self.bio, \|v: &mut F\| &mut v.bio).rows(3).max_rows(8).max_length(280).render(cx)` |
+
+### `code`
+
+| Component | Constructor and main methods | Example |
+| --- | --- | --- |
+| `CodeEditor<'a, V, L>`, `CodeEditorColors`, `KindColors` | `new(id, &CodeEditorState, lens)`, `.syntax`, `.colors`, `.font`, `.font_size`, `.line_height`, `.gutter`, `.bordered`, `.diagnostics(vec)`, `.decorations(vec)`, `.completion(\|v, &CompletionRequest\| Option<Completion>)`, `.completion_triggers`, `.kind_style`, `.hover(\|v, text, byte\| Option<HoverInfo>)`, `.signature(\|v, text, byte\| Option<Signature>)`, `.formatter(\|v, text\| Option<String>)`, `.find_bar`, `.goto_bar`, `.bracket_matching`, `.highlight_occurrences`, `.indent_guides`, `.show_whitespace`, `.rulers(vec)`, `.on_change`, `.on_accept`, `.on_key(\|v, ev, cx\| bool)` | `CodeEditor::new("sql", &self.sql, \|v: &mut F\| &mut v.sql).completion(\|_, r\| complete(r)).render(cx)` |
+
+Keys beyond plain editing:
+
+- Ctrl+Space: completion.
+- Ctrl+F / Ctrl+H: find / replace.
+- F3 / Shift+F3: next / previous match.
+- Ctrl+G: go to line.
+- Ctrl+D: select the word, then the next occurrence.
+- Shift+Alt+F: format.
+- Ctrl+= / Ctrl+- / Ctrl+0: zoom.
+
+The mouse:
+
+- A click in the gutter selects the line; dragging there extends by whole lines.
+- Hovering shows the diagnostic or the `hover` provider's card.
+
+### `rich`
+
+| Component | Constructor and main methods | Example |
+| --- | --- | --- |
+| `RichEditor<'a, V, L>`, `ToolbarItems` | `new(id, &RichTextState, lens)`, `.placeholder`, `.toolbar(bool)`, `.toolbar_items(ToolbarItems::default() \| minimal())`, `.bordered`, `.status_bar` (words and characters), `.min_lines`, `.max_lines`, `.colors(FlowColors)`, `.palette(vec)`, `.on_change(\|v, cx\|)`, `.on_key`, `.on_link(\|v, url, cx\|)` | `RichEditor::new("note", &self.note, \|v: &mut F\| &mut v.note).status_bar(true).render(cx)` |
+
+- **Toolbar:** undo/redo, H1–H3, paragraph, bold, italic, underline, strike, code, bullet,
+  numbered and task lists, quote, code block, alignment, text color, highlight, link and clear
+  formatting. A button lights up when its style applies at the caret.
+- **Shortcuts:**
+  - Ctrl+B/I/U/E;
+  - Ctrl+Shift+X (strike);
+  - Ctrl+Alt+1/2/3/0 (headings, paragraph);
+  - Ctrl+Shift+7/8/9 (lists);
+  - Ctrl+Shift+L/E/R (alignment);
+  - Ctrl+\\ (clear formatting);
+  - Tab/Shift+Tab on list items;
+  - Ctrl+K (link).
+- **Links:** with the caret inside a link, a card shows the URL with open, edit and remove.
+  Ctrl+click (Cmd on macOS) calls `on_link`. The URL comes from the document (typed, pasted or imported), so check its
+  scheme before opening it. `to_html` only emits `href` for `http`, `https`, `mailto` and relative
+  URLs.
+- **Tasks:** clicking a task box toggles it.
 
 ### `overlay`
 
@@ -747,6 +848,13 @@ cargo run -p higanbana-gpui --example elements
 # Component gallery (shadcn docs style), including the LiquidGlass section.
 cargo run -p higanbana-gpui --example gallery
 
+# SQL code editor: highlighting, completion with snippets, signature and hover cards,
+# diagnostics, find/replace, go to line, formatter (Shift+Alt+F), Ctrl+Enter runs the statement.
+cargo run -p higanbana-gpui --example code_editor
+
+# Rich editor (toolbar, markdown shortcuts, tasks, links, live markdown output) and a text area.
+cargo run -p higanbana-gpui --example text_editors
+
 # CPU cost of a frame by phase (elements, tree + layout, paint, submit): [cards] [frames] [1 = one card changes per frame].
 cargo run -r -p higanbana-gpui --example frame_bench -- 400 300 1
 
@@ -757,7 +865,7 @@ cargo run -p higanbana-gpui --features video --example video_player -- <file or 
 The gallery reads environment variables for screenshots: `HGUI_GALLERY_SECTION=<index>`,
 `HGUI_GALLERY_STATE=dialog|select|toast|backend|popover`, `HGUI_GALLERY_THEME=light` and
 `HGUI_GALLERY_BACKEND=vulkan|opengl|d3d11|d3d12|wgpu|metal`. In the `elements` example,
-`HGUI_DEMO_OPEN=1` opens the tooltip and the dialog.
+`HGUI_DEMO_OPEN=1` opens the tooltip and the dialog; in `code_editor` it opens the completion list.
 
 ## Cargo features and tests
 
