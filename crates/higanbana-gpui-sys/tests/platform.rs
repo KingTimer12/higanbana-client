@@ -52,3 +52,16 @@ fn cursor_set_and_get() {
     assert_eq!(unsafe { hg_window_cursor(f.win) }, hg_cursor_HG_CURSOR_IBEAM);
     assert_eq!(unsafe { hg_window_set_cursor(f.win, 99) }, HG_ERR_INVALID as i32);
 }
+
+#[test]
+fn modifier_flags_are_distinct_bits() {
+    let flags = [HG_MOD_SHIFT, HG_MOD_CTRL, HG_MOD_ALT, HG_MOD_META, HG_MOD_CAPS];
+    assert_eq!(flags.iter().fold(0, |a, f| a | f).count_ones(), flags.len() as u32);
+    assert_eq!((HG_MOD_META, HG_MOD_CAPS), (8, 16));
+}
+
+#[test]
+fn caps_lock_query_is_boolean() {
+    let v = unsafe { hg_keyboard_caps_lock() };
+    assert!(v == 0 || v == 1, "{v}");
+}

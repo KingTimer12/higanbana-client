@@ -25,10 +25,16 @@ static void push(hg_window* win, const hg_event* ev) { hg_queue_push(&win->event
 static uint32_t mods_from(NSEventModifierFlags f) {
     uint32_t m = 0;
     if (f & NSEventModifierFlagShift) m |= HG_MOD_SHIFT;
-    /* Command faz o papel do Ctrl do Windows (Cmd+C, Cmd+V...); Control também conta. */
-    if (f & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) m |= HG_MOD_CTRL;
+    /* Command vira META; na transição também liga CTRL (Cmd+C ainda passa por ev.ctrl). */
+    if (f & NSEventModifierFlagCommand) m |= HG_MOD_META | HG_MOD_CTRL;
+    if (f & NSEventModifierFlagControl) m |= HG_MOD_CTRL;
     if (f & NSEventModifierFlagOption) m |= HG_MOD_ALT;
+    if (f & NSEventModifierFlagCapsLock) m |= HG_MOD_CAPS;
     return m;
+}
+
+int hg_keyboard_caps_lock(void) {
+    return ([NSEvent modifierFlags] & NSEventModifierFlagCapsLock) != 0;
 }
 
 static void push_mouse(hg_window* win, hg_event_kind kind, float x, float y, uint32_t button, uint32_t mods) {

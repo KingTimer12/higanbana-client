@@ -24,8 +24,14 @@ pub enum NavDirection {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Modifiers {
     pub shift: bool,
+    /// Control. **Transição:** no macOS também vem `true` com Cmd (significado obsoleto, para não
+    /// quebrar `ev.ctrl('c')`); para atalhos de plataforma use [`Modifiers::command`].
     pub ctrl: bool,
     pub alt: bool,
+    /// Cmd no macOS, tecla Windows no Win32.
+    pub meta: bool,
+    /// Caps Lock ligado (estado travado, não a tecla segurada).
+    pub caps_lock: bool,
 }
 
 /// Evento de janela. Posições em pixels lógicos.
@@ -50,9 +56,32 @@ pub enum Event {
 }
 
 impl Modifiers {
-    fn from_raw(m: u32) -> Self {
-        Self { shift: m & sys::HG_MOD_SHIFT != 0, ctrl: m & sys::HG_MOD_CTRL != 0, alt: m & sys::HG_MOD_ALT != 0 }
+    pub(crate) fn from_raw(m: u32) -> Self {
+        Self {
+            shift: m & sys::HG_MOD_SHIFT != 0,
+            ctrl: m & sys::HG_MOD_CTRL != 0,
+            alt: m & sys::HG_MOD_ALT != 0,
+            meta: m & sys::HG_MOD_META != 0,
+            caps_lock: m & sys::HG_MOD_CAPS != 0,
+        }
     }
+
+    /// Modificador de atalho da plataforma (copiar, colar, desfazer...): Cmd no macOS, Ctrl no resto.
+    #[inline]
+    pub fn command(&self) -> bool {
+        if cfg!(target_os = "macos") { self.meta } else { self.ctrl }
+    }
+
+    /// O que o SO entrega com a tecla de comando apertada (útil em testes): no macOS
+    /// `meta` + `ctrl` (transição), no resto só `ctrl`.
+    pub fn platform_command() -> Self {
+        Self { ctrl: true, meta: cfg!(target_os = "macos"), ..Self::default() }
+    }
+}
+
+/// Caps Lock ligado agora: estado inicial, antes de chegar qualquer evento de tecla.
+pub fn caps_lock() -> bool {
+    unsafe { sys::hg_keyboard_caps_lock() != 0 }
 }
 
 fn button(b: u32) -> MouseButton {
@@ -97,5 +126,22 @@ impl Event {
                 _ => return None,
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod mod_tests {
+    use super::*;
+
+    #[test]
+    fn modifiers_from_raw_flags() {
+        assert_eq!(Modifiers::from_raw(0), Modifiers::default());
+        let all = Modifiers::from_raw(sys::HG_MOD_SHIFT | sys::HG_MOD_CTRL | sys::HG_MOD_ALT | sys::HG_MOD_META | sys::HG_MOD_CAPS);
+        assert_eq!(all, Modifiers { shift: true, ctrl: true, alt: true, meta: true, caps_lock: true });
+        let m = Modifiers::from_raw(sys::HG_MOD_META);
+        assert!(m.meta && !m.ctrl && !m.caps_lock);
+        assert!(Modifiers::from_raw(sys::HG_MOD_CAPS).caps_lock);
+        assert_eq!(m.command(), cfg!(target_os = "macos"));
+        assert_eq!(Modifiers::from_raw(sys::HG_MOD_CTRL).command(), !cfg!(target_os = "macos"));
     }
 }

@@ -105,6 +105,8 @@ typedef enum hg_event_kind {
 #define HG_MOD_SHIFT 1u
 #define HG_MOD_CTRL  2u
 #define HG_MOD_ALT   4u
+#define HG_MOD_META  8u  /* Cmd no macOS, tecla Windows no Win32 */
+#define HG_MOD_CAPS  16u /* Caps Lock ligado (estado travado, não a tecla segurada) */
 
 typedef struct hg_event {
     hg_event_kind kind;
@@ -187,6 +189,8 @@ hg_result hg_window_set_min_size(hg_window* win, float width, float height);
 /* ---- Área de transferência -------------------------------------------- */
 /* Copia `len` bytes UTF-8 como CF_UNICODETEXT. */
 hg_result hg_clipboard_set_text(const char* utf8, size_t len);
+/* Caps Lock ligado agora (1/0): estado inicial, antes de qualquer evento de tecla. */
+int hg_keyboard_caps_lock(void);
 /* Escreve em *out_len o tamanho UTF-8 do texto da área de transferência (0 se vazia).
  * Copia para `out` só se `cap >= *out_len` (sem terminador); senão só informa o tamanho. */
 hg_result hg_clipboard_get_text(char* out, size_t cap, size_t* out_len);

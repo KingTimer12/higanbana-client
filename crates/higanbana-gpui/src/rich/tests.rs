@@ -31,7 +31,7 @@ fn typed(s: &mut RichTextState, text: &str, rich: bool) {
 }
 
 fn ctrl(c: char) -> KeyEvent {
-    KeyEvent::new(Key::Char(c), Modifiers { ctrl: true, ..Modifiers::default() })
+    KeyEvent::new(Key::Char(c), Modifiers::platform_command())
 }
 
 #[test]

@@ -421,10 +421,18 @@ repaint.
 - **Keyboard:** `on_key_down(|v, &KeyEvent, cx| ...)`. The event bubbles from the focused element
   to the root until something calls `cx.stop_propagation()`. `KeyEvent { key, mods, repeat }`.
   `Key` is one of `Tab`, `Enter`, `Escape`, `Backspace`, `Delete`, `Space`, `Left`, `Right`, `Up`,
-  `Down`, `Home`, `End`, `PageUp`, `PageDown`, `F(n)`, `Char(c)` or `Other(vk)`. `ev.ctrl('c')`
-  tests for a Ctrl shortcut. Typed text arrives through `on_char`. On macOS key codes are mapped to
-  the same Windows virtual keys, Command counts as Ctrl (so `ev.ctrl('c')` is Cmd+C) and dead keys
+  `Down`, `Home`, `End`, `PageUp`, `PageDown`, `Insert`, `CapsLock`, `F(n)`, `Char(c)` or
+  `Other(vk)`. Typed text arrives through `on_char`. On macOS key codes are mapped to the same
+  Windows virtual keys and dead keys
   (´ + a = á) arrive as one character.
+- **Modifiers:** `Modifiers { shift, ctrl, alt, meta, caps_lock }`. `meta` is Cmd on macOS and the
+  Windows key on Windows; `caps_lock` is the toggled Caps Lock state. `mods.command()` is the
+  platform shortcut key (Cmd on macOS, Ctrl elsewhere) and `ev.command('c')` tests for a platform
+  shortcut without Alt: use it for copy, paste, undo and select all. `ev.ctrl('c')` tests Ctrl.
+  During a transition, Cmd on macOS also sets `ctrl` (old meaning), so existing `ev.ctrl` checks
+  keep working; later `ctrl` will mean only Control. `gfx::caps_lock()` reads the current Caps
+  Lock state before any key event arrives. `Modifiers::platform_command()` builds what the OS
+  delivers for the command key (handy in tests).
 - **Focus:** `.focusable()` (needs an `id`) or `.track_focus(id)`. Tab and Shift+Tab move focus.
   Enter or Space on a focused element with `on_click` fires the click. `.focus(|s| ...)` styles the
   focused state.

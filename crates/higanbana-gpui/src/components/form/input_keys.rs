@@ -52,7 +52,7 @@ where
                 }
                 return;
             }
-            if password && (ev.ctrl('c') || ev.ctrl('x')) {
+            if password && (ev.command('c') || ev.command('x')) {
                 cx.stop_propagation();
                 return;
             }

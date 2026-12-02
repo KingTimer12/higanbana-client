@@ -18,6 +18,8 @@ pub enum Key {
     End,
     PageUp,
     PageDown,
+    Insert,
+    CapsLock,
     /// F1..F24.
     F(u8),
     /// `a`..`z`, `0`..`9`.
@@ -44,6 +46,8 @@ impl Key {
             0x23 => Key::End,
             0x21 => Key::PageUp,
             0x22 => Key::PageDown,
+            0x2D => Key::Insert,
+            0x14 => Key::CapsLock,
             0x70..=0x87 => Key::F((vk - 0x6F) as u8),
             0x30..=0x39 => Key::Char((b'0' + (vk - 0x30) as u8) as char),
             0x41..=0x5A => Key::Char((b'a' + (vk - 0x41) as u8) as char),
@@ -71,6 +75,12 @@ impl KeyEvent {
     pub fn ctrl(&self, c: char) -> bool {
         self.mods.ctrl && !self.mods.alt && self.key == Key::Char(c)
     }
+
+    /// Atalho de plataforma `Cmd+<c>` (macOS) / `Ctrl+<c>` (resto), sem Alt. Use para
+    /// copiar, colar, desfazer, selecionar tudo etc.
+    pub fn command(&self, c: char) -> bool {
+        self.mods.command() && !self.mods.alt && self.key == Key::Char(c)
+    }
 }
 
 #[cfg(test)]
@@ -84,5 +94,17 @@ mod tests {
         assert_eq!(Key::from_vk(0x70), Key::F(1));
         assert_eq!(Key::from_vk(0x1B), Key::Escape);
         assert_eq!(Key::from_vk(0xFF), Key::Other(0xFF));
+        assert_eq!(Key::from_vk(0x2D), Key::Insert);
+        assert_eq!(Key::from_vk(0x14), Key::CapsLock);
+    }
+
+    #[test]
+    fn command_shortcut_follows_platform() {
+        let ev = KeyEvent::new(Key::Char('c'), Modifiers::platform_command());
+        assert!(ev.command('c') && ev.ctrl('c'));
+        let ctrl_only = KeyEvent::new(Key::Char('c'), Modifiers { ctrl: true, ..Modifiers::default() });
+        assert_eq!(ctrl_only.command('c'), !cfg!(target_os = "macos"));
+        let alt = KeyEvent::new(Key::Char('c'), Modifiers { alt: true, ..Modifiers::platform_command() });
+        assert!(!alt.command('c'));
     }
 }

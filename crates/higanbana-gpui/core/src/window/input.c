@@ -7,8 +7,12 @@ static uint32_t current_mods(void) {
     if (GetKeyState(VK_SHIFT) & 0x8000) m |= HG_MOD_SHIFT;
     if (GetKeyState(VK_CONTROL) & 0x8000) m |= HG_MOD_CTRL;
     if (GetKeyState(VK_MENU) & 0x8000) m |= HG_MOD_ALT;
+    if ((GetKeyState(VK_LWIN) | GetKeyState(VK_RWIN)) & 0x8000) m |= HG_MOD_META;
+    if (GetKeyState(VK_CAPITAL) & 1) m |= HG_MOD_CAPS;
     return m;
 }
+
+int hg_keyboard_caps_lock(void) { return (GetKeyState(VK_CAPITAL) & 1) != 0; }
 
 static void push_mouse(hg_window* win, hg_event_kind kind, LPARAM lp, uint32_t button) {
     hg_event ev = { .kind = kind, .mods = current_mods() };

@@ -53,12 +53,12 @@ impl CodeEditorState {
             Key::Char('k') if ctrl && shift && !alt => return edited(self.delete_lines()),
             Key::Char('z') if ctrl && !alt => return edited(if shift { self.redo() } else { self.undo() }),
             Key::Char('y') if ctrl && !alt && !shift => return edited(self.redo()),
-            _ if ev.ctrl('a') => self.select_all(),
-            _ if ev.ctrl('c') => {
+            _ if ev.command('a') => self.select_all(),
+            _ if ev.command('c') => {
                 self.copy(clip);
             }
-            _ if ev.ctrl('x') => return edited(self.cut(clip)),
-            _ if ev.ctrl('v') => return edited(self.paste(clip)),
+            _ if ev.command('x') => return edited(self.cut(clip)),
+            _ if ev.command('v') => return edited(self.paste(clip)),
             _ => return InputOutcome::Ignored,
         }
         InputOutcome::Moved

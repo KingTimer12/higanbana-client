@@ -247,8 +247,8 @@ where
             _ => {}
         }
         if self.find_enabled {
-            let find = ev.ctrl('f') && !shift;
-            let replace = (ev.ctrl('h') && !shift) || (ctrl && alt && ev.key == Key::Char('f'));
+            let find = ev.command('f') && !shift;
+            let replace = (ev.command('h') && !shift) || (ctrl && alt && ev.key == Key::Char('f'));
             if find || replace {
                 st.open_find(replace);
                 cx.focus(self.find_id);
