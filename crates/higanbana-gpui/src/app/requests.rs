@@ -46,6 +46,9 @@ impl<V: View> Runner<'_, V> {
         if let Some(on) = cx.reduce_motion {
             self.animator.set_reduce_motion(on);
         }
+        if !cx.keymap_ops.is_empty() {
+            self.tree.keymap.apply(std::mem::take(&mut cx.keymap_ops));
+        }
         for c in cx.window_commands.drain(..) {
             self.win.command(c);
         }

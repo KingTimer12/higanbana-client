@@ -42,6 +42,7 @@ pub struct EventCx {
     pub(crate) cancelled_tasks: Vec<super::task::TaskId>,
     pub(crate) scroll_requests: Vec<ScrollRequest>,
     pub(crate) reduce_motion: Option<bool>,
+    pub(crate) keymap_ops: Vec<crate::input::KeymapOp>,
 }
 
 impl EventCx {
@@ -110,6 +111,22 @@ impl EventCx {
     pub fn set_reduce_motion(&mut self, on: bool) {
         self.reduce_motion = Some(on);
         self.notified = true;
+    }
+
+    /// Liga um atalho da janela depois do handler (`"cmd-k"`, `"f5"`; ver `Keystroke::parse`).
+    /// Troca o comando anterior da mesma combinação. Entra em pânico com texto inválido.
+    /// `V` tem de ser o tipo da view do app, senão o pedido é ignorado.
+    pub fn bind<V: 'static>(&mut self, keystroke: &str, cmd: impl Fn(&mut V, &mut EventCx) + 'static) {
+        let ks = crate::input::parse_or_panic(keystroke);
+        let cmd: crate::input::Command<V> = std::rc::Rc::new(cmd);
+        self.keymap_ops.push(crate::input::KeymapOp::Bind(ks, Box::new(cmd)));
+    }
+
+    /// Remove o atalho ligado a `keystroke` (texto inválido é ignorado).
+    pub fn unbind(&mut self, keystroke: &str) {
+        if let Ok(ks) = crate::input::Keystroke::parse(keystroke) {
+            self.keymap_ops.push(crate::input::KeymapOp::Unbind(ks));
+        }
     }
 
     /// Fecha a janela e encerra `App::run`.

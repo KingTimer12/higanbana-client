@@ -8,6 +8,8 @@ mod hit;
 mod hover;
 mod key;
 mod keyboard;
+mod keymap;
+mod keystroke;
 
 #[cfg(test)]
 mod tests;
@@ -19,8 +21,13 @@ mod tests_overlay;
 mod tests_double_click;
 #[cfg(test)]
 mod tests_drag;
+#[cfg(test)]
+mod tests_keymap;
 
 pub use dispatch::SCROLL_STEP;
 pub(crate) use drag::DragSession;
 pub use drag::{DragEndHandler, DragInfo, DragPayload, DragStartHandler, DropAccept, DropEvent, DropHandler, DRAG_THRESHOLD};
 pub use key::{Key, KeyEvent};
+pub(crate) use keymap::{parse_or_panic, KeymapOp};
+pub use keymap::{Command, Keymap};
+pub use keystroke::{Keystroke, KeystrokeError};

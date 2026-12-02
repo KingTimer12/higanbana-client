@@ -32,11 +32,13 @@ pub struct App {
     /// Pastas com .ttf/.otf somadas ao abrir (`fonts_dir`).
     pub(crate) font_dirs: Vec<std::path::PathBuf>,
     pub(crate) reduce_motion: bool,
+    /// Atalhos de `bind`, com o comando de tipo apagado até o `run`.
+    pub(crate) keymap_ops: Vec<crate::input::KeymapOp>,
 }
 
 impl App {
     pub fn new() -> Self {
-        Self { backend: BackendKind::Auto, theme: Theme::dark(), show_stats: false, vsync: true, inbox: None, on_window: None, font_dirs: Vec::new(), reduce_motion: false }
+        Self { backend: BackendKind::Auto, theme: Theme::dark(), show_stats: false, vsync: true, inbox: None, on_window: None, font_dirs: Vec::new(), reduce_motion: false, keymap_ops: Vec::new() }
     }
 
     /// Backend preferido (cai para outro se indisponível).
@@ -87,6 +89,17 @@ impl App {
     /// não faz fade e `animate_loop` fica parado. Muda depois com `cx.set_reduce_motion`.
     pub fn reduce_motion(mut self, on: bool) -> Self {
         self.reduce_motion = on;
+        self
+    }
+
+    /// Atalho da janela: `App::new().bind("cmd-k", |v: &mut MyView, cx| ...)`. `V` é a view
+    /// passada a `run` (outro tipo é ignorado). Combinação com ctrl/cmd/alt/meta roda antes dos
+    /// handlers dos elementos (um campo focado não a engole); tecla simples (`"f5"`) roda depois
+    /// deles e dos padrões (Tab, Escape...), se ninguém tratou. Entra em pânico com texto inválido.
+    pub fn bind<V: View>(mut self, keystroke: &str, cmd: impl Fn(&mut V, &mut crate::cx::EventCx) + 'static) -> Self {
+        let ks = crate::input::parse_or_panic(keystroke);
+        let cmd: crate::input::Command<V> = std::rc::Rc::new(cmd);
+        self.keymap_ops.push(crate::input::KeymapOp::Bind(ks, Box::new(cmd)));
         self
     }
 

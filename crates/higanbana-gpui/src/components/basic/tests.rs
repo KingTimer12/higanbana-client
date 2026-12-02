@@ -137,3 +137,10 @@ fn icone_final_vem_depois_do_rotulo() {
     let icon_x = (1..t.len()).find(|&i| t.rect(i).size.width == 14.0).map(|i| t.rect(i).origin.x).unwrap();
     assert!(icon_x > xs[1], "ícone à direita do texto: {xs:?}");
 }
+
+#[test]
+fn kbd_from_keystroke_uses_display() {
+    let ks = crate::input::Keystroke::parse("cmd-shift-k").unwrap();
+    let k = super::Kbd::keystroke(&ks);
+    assert_eq!(k.label.as_deref(), Some(ks.display().as_str()));
+}

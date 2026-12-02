@@ -111,6 +111,7 @@ pub(super) fn run<V: View>(mut app: App, options: WindowOptions, view: V) -> Res
     };
     r.window_state = r.win.state();
     r.animator.set_reduce_motion(app.reduce_motion);
+    r.tree.keymap.apply(app.keymap_ops);
     loop {
         r.frame();
         let mut next = match r.deadline() {

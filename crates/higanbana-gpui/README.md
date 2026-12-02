@@ -169,6 +169,7 @@ Each frame does only as much work as needed: **rebuild** (call `View::render`), 
 | --- | --- |
 | State | `notify()`, `is_notified()` |
 | Propagation | `stop_propagation()`, `propagation_stopped()` |
+| Shortcuts | `bind("cmd-k", \|v: &mut V, cx\| ..)`, `unbind("cmd-k")` (window keymap, applied after the handler) |
 | Focus | `focus(id)`, `blur()`, `focus_next()`, `focus_prev()` |
 | Scrolling | `scroll_to(id, offset)`, `scroll_to_xy(id, point)`, `scroll_into_view(container, child)` |
 | Timers | `spawn_timer(delay, f) -> TimerId`, `cancel_timer(id)` |
@@ -443,6 +444,19 @@ repaint.
   `Other(vk)`. Typed text arrives through `on_char`. On macOS key codes are mapped to the same
   Windows virtual keys and dead keys
   (´ + a = á) arrive as one character.
+- **Window keymap:** `App::new().bind("cmd-shift-k", |v: &mut MyView, cx| ...)` or, at runtime,
+  `cx.bind(..)` / `cx.unbind(..)`. `Keystroke::parse` accepts `cmd`/`command` (Cmd on macOS,
+  Ctrl elsewhere), `ctrl`, `alt`/`option`, `shift`, `meta`/`super`/`win` plus a key (`a`-`z`,
+  `0`-`9`, `enter`, `escape`/`esc`, `tab`, `space`, `backspace`, `delete`, `insert`, arrows,
+  `home`/`end`, `pageup`/`pagedown`, `f1`-`f24`, punctuation such as `/` `,` `.`; `ctrl--` is
+  Ctrl+Minus). Invalid strings make `bind` panic; use `Keystroke::parse` to validate user input.
+  Matching is exact (Caps Lock ignored). On macOS, where Cmd still arrives as `ctrl + meta`,
+  `ctrl` only counts when `meta` is up, so `"cmd-x"` and `"ctrl-x"` are different shortcuts.
+  Order: a binding with ctrl/cmd/alt/meta runs **before** element handlers (a focused text field
+  does not swallow it); a plain one (`"f5"`, `"escape"`) runs **after** handlers and the defaults
+  (Tab, Escape dismiss, Enter/Space), only if nothing handled the key. Rebinding replaces; with no
+  bindings dispatch costs nothing. `Keystroke::display()` gives `⌘⇧K` on macOS, `Ctrl+Shift+K`
+  elsewhere.
 - **Modifiers:** `Modifiers { shift, ctrl, alt, meta, caps_lock }`. `meta` is Cmd on macOS and the
   Windows key on Windows; `caps_lock` is the toggled Caps Lock state. `mods.command()` is the
   platform shortcut key (Cmd on macOS, Ctrl elsewhere) and `ev.command('c')` tests for a platform
@@ -592,7 +606,7 @@ Many components have a `.kit()` method that switches to the gpui-kit look.
 | `Avatar` | `new(name)`, `.image(src)`, `.size(ComponentSize)`. Shows `initials(name)` without an image. | `Avatar::new("Ada Lovelace").render(cx)` |
 | `Progress<V>` | `new(id)`, `.value(0..100)`, `.size(ProgressSize::Small \| Medium \| Large)`, `.color` | `Progress::new("dl").value(42.0).render(cx)` |
 | `Spinner<V>` | `new(id)`, `.size(px)`, `.color`, `.icon(name)` | `Spinner::new("busy").size(20.0).render(cx)` |
-| `Kbd` | `new("ctrl-k")`, `.outline` (`Kbd::label` turns it into `Ctrl+K`, or `⌘K` on macOS, where Command arrives as `ctrl`) | `Kbd::new("ctrl-k").render(cx)` |
+| `Kbd` | `new("ctrl-k")`, `keystroke(&ks)` (same text as `Keystroke::display`), `.outline` (`Kbd::label` turns it into `Ctrl+K`, or `⌘K` on macOS, where Command arrives as `ctrl`) | `Kbd::new("ctrl-k").render(cx)` |
 | `Link<V>` | `new(id, label)`, `.on_click(\|v, cx\| ..)` | `Link::new("docs", "Docs").on_click(open).render(cx)` |
 
 ### `form`
