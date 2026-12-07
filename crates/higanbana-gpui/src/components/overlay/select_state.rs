@@ -75,7 +75,7 @@ impl SelectState {
     }
 
     /// Type-ahead: destaca o próximo item que começa com `c` (sem diferenciar caixa).
-    pub(super) fn type_ahead<'a>(&mut self, c: char, labels: impl Iterator<Item = &'a str>) -> bool {
+    pub(crate) fn type_ahead<'a>(&mut self, c: char, labels: impl Iterator<Item = &'a str>) -> bool {
         let labels: Vec<&str> = labels.collect();
         let n = labels.len();
         let c = c.to_lowercase().next().unwrap_or(c);

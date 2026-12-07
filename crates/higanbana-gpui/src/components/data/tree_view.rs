@@ -1,0 +1,552 @@
+//! `TreeView`: árvore virtualizada (100 mil nós visíveis) sobre `VirtualList::uniform`.
+//!
+//! A árvore é do app (raízes, `Children` e rótulo por `NodeId`); o estado
+//! (`TreeState`) guarda abertos, seleção, foco, filtro e o achatamento em cache, que só
+//! é refeito quando os abertos, o filtro ou a `generation` do app mudam. Só as linhas
+//! visíveis são construídas.
+//!
+//! Animações (todas pelo animator, então `reduce_motion` vale): chevron girando, filhos
+//! entrando por opacidade e deslocamento (sem animar altura, que deslocaria a lista
+//! uniforme inteira), ponto de status pulsando enquanto conecta e mola até a cor final,
+//! e o pulso do `Skeleton` na linha "Carregando". Em repouso nada pede quadros.
+use super::selection::Mode;
+use super::tree_state::{index_of, match_span, Children, DropPosition, FlatRow, NodeId, RowKind, TreeKey, TreeState};
+use crate::anim::Transition;
+use crate::color::Color;
+use crate::components::basic::{Component, Skeleton};
+use crate::components::list::VirtualList;
+use crate::cx::{EventCx, RenderCx};
+use crate::element::{div, text, Element, ElementId};
+use crate::geometry::Point;
+use crate::gfx::MouseButton;
+use crate::icon::icon;
+use crate::style::Styled;
+use crate::theme::Theme;
+use std::borrow::Cow;
+use std::collections::BTreeSet;
+use std::rc::Rc;
+
+/// Altura das linhas.
+pub const TREE_ROW_H: f32 = 26.0;
+/// Recuo por nível.
+const INDENT: f32 = 16.0;
+const CHEVRON_TURN: Transition = Transition::ms(150);
+/// Entrada dos filhos de um nó recém-aberto.
+const ENTER: Transition = Transition::ms(150);
+/// Deslocamento inicial (px) dos filhos entrando.
+const ENTER_DY: f32 = -6.0;
+const STATUS_SPRING: Transition = Transition::spring(220.0, 20.0);
+const PULSE: Transition = Transition::ms(700).yoyo();
+
+type Lens<V> = Rc<dyn Fn(&mut V) -> &mut TreeState>;
+type OnNode<V> = Rc<dyn Fn(&mut V, NodeId, &mut EventCx)>;
+type OnToggle<V> = Rc<dyn Fn(&mut V, NodeId, bool, &mut EventCx)>;
+type OnMenu<V> = Rc<dyn Fn(&mut V, NodeId, Point, &mut EventCx)>;
+type OnSelect<V> = Rc<dyn Fn(&mut V, &BTreeSet<NodeId>, &mut EventCx)>;
+type OnDrop<V> = Rc<dyn Fn(&mut V, &[NodeId], NodeId, DropPosition, &mut EventCx)>;
+
+/// Status de um nó (ponto colorido antes do rótulo, ex.: conexão).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NodeStatus {
+    Idle,
+    /// Pulsa enquanto dura.
+    Connecting,
+    Connected,
+    Error,
+}
+
+/// Cor do ponto de status.
+pub fn status_color(s: NodeStatus, t: &Theme) -> Color {
+    match s {
+        NodeStatus::Idle => t.muted_foreground,
+        NodeStatus::Connecting => t.warning,
+        NodeStatus::Connected => t.success,
+        NodeStatus::Error => t.destructive,
+    }
+}
+
+/// Payload do arraste de nós: a árvore de origem e os nós (a seleção, se o arrastado
+/// estava nela).
+#[derive(Clone, Debug)]
+pub struct TreeDrag {
+    pub tree: ElementId,
+    pub ids: Rc<[NodeId]>,
+}
+
+fn sub(id: ElementId, part: &str) -> ElementId {
+    ElementId(id.0.rotate_left(17) ^ ElementId::from(part).0)
+}
+
+/// Id estável por nó (sobrevive à rolagem e ao achatamento).
+fn node_key(id: ElementId, part: &str, node: NodeId) -> ElementId {
+    ElementId(sub(id, part).0 ^ node.wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(29))
+}
+
+/// Árvore virtualizada.
+///
+/// ```ignore
+/// TreeView::new("db", &self.tree, |v: &mut App| &mut v.tree, &self.roots, |id| v.children(id), |id| v.name(id).into())
+///     .generation(self.gen)
+///     .on_toggle(|v, id, open, _| if open { v.load(id) })
+///     .render(cx)
+/// ```
+pub struct TreeView<'a, V> {
+    id: ElementId,
+    state: &'a TreeState,
+    lens: Lens<V>,
+    roots: &'a [NodeId],
+    children: Box<dyn Fn(NodeId) -> Children<'a> + 'a>,
+    label: Box<dyn Fn(NodeId) -> Cow<'a, str> + 'a>,
+    generation: u64,
+    icon: Option<Box<dyn Fn(NodeId) -> Option<&'static str> + 'a>>,
+    status: Option<Box<dyn Fn(NodeId) -> Option<NodeStatus> + 'a>>,
+    draggable: Option<Box<dyn Fn(NodeId) -> bool + 'a>>,
+    empty: Option<Element<V>>,
+    on_toggle: Option<OnToggle<V>>,
+    on_activate: Option<OnNode<V>>,
+    on_select: Option<OnSelect<V>>,
+    on_context_menu: Option<OnMenu<V>>,
+    on_retry: Option<OnNode<V>>,
+    on_load_more: Option<OnNode<V>>,
+    on_drop: Option<OnDrop<V>>,
+}
+
+impl<'a, V: 'static> TreeView<'a, V> {
+    /// `roots` e, por nó, `children` e `label` (só chamados no achatamento e nas linhas
+    /// visíveis).
+    pub fn new(
+        id: impl Into<ElementId>,
+        state: &'a TreeState,
+        lens: impl Fn(&mut V) -> &mut TreeState + 'static,
+        roots: &'a [NodeId],
+        children: impl Fn(NodeId) -> Children<'a> + 'a,
+        label: impl Fn(NodeId) -> Cow<'a, str> + 'a,
+    ) -> Self {
+        TreeView {
+            id: id.into(),
+            state,
+            lens: Rc::new(lens),
+            roots,
+            children: Box::new(children),
+            label: Box::new(label),
+            generation: 0,
+            icon: None,
+            status: None,
+            draggable: None,
+            empty: None,
+            on_toggle: None,
+            on_activate: None,
+            on_select: None,
+            on_context_menu: None,
+            on_retry: None,
+            on_load_more: None,
+            on_drop: None,
+        }
+    }
+
+    /// Versão da árvore do app: suba quando os filhos ou rótulos mudarem (refaz o
+    /// achatamento em cache).
+    pub fn generation(mut self, g: u64) -> Self {
+        self.generation = g;
+        self
+    }
+
+    /// Ícone Lucide por nó.
+    pub fn icon(mut self, f: impl Fn(NodeId) -> Option<&'static str> + 'a) -> Self {
+        self.icon = Some(Box::new(f));
+        self
+    }
+
+    /// Ponto de status por nó.
+    pub fn status(mut self, f: impl Fn(NodeId) -> Option<NodeStatus> + 'a) -> Self {
+        self.status = Some(Box::new(f));
+        self
+    }
+
+    /// Quais nós podem ser arrastados (arrastar um nó escolhido leva a seleção toda).
+    pub fn draggable(mut self, f: impl Fn(NodeId) -> bool + 'a) -> Self {
+        self.draggable = Some(Box::new(f));
+        self
+    }
+
+    /// Conteúdo sem linhas (padrão: "Vazio", ou "Nada encontrado" com filtro).
+    pub fn empty(mut self, e: impl Into<Element<V>>) -> Self {
+        self.empty = Some(e.into());
+        self
+    }
+
+    /// Nó aberto (`true`) ou fechado pelo usuário. Ao abrir, comece a carregar os filhos.
+    pub fn on_toggle(mut self, f: impl Fn(&mut V, NodeId, bool, &mut EventCx) + 'static) -> Self {
+        self.on_toggle = Some(Rc::new(f));
+        self
+    }
+
+    /// Enter ou duplo clique num nó.
+    pub fn on_activate(mut self, f: impl Fn(&mut V, NodeId, &mut EventCx) + 'static) -> Self {
+        self.on_activate = Some(Rc::new(f));
+        self
+    }
+
+    /// A seleção mudou.
+    pub fn on_select(mut self, f: impl Fn(&mut V, &BTreeSet<NodeId>, &mut EventCx) + 'static) -> Self {
+        self.on_select = Some(Rc::new(f));
+        self
+    }
+
+    /// Botão direito num nó (escolhido antes se estava fora da seleção) e o ponto.
+    pub fn on_context_menu(mut self, f: impl Fn(&mut V, NodeId, Point, &mut EventCx) + 'static) -> Self {
+        self.on_context_menu = Some(Rc::new(f));
+        self
+    }
+
+    /// "Tentar de novo" na linha de erro dos filhos de um nó.
+    pub fn on_retry(mut self, f: impl Fn(&mut V, NodeId, &mut EventCx) + 'static) -> Self {
+        self.on_retry = Some(Rc::new(f));
+        self
+    }
+
+    /// "Carregar mais" nos filhos de um nó.
+    pub fn on_load_more(mut self, f: impl Fn(&mut V, NodeId, &mut EventCx) + 'static) -> Self {
+        self.on_load_more = Some(Rc::new(f));
+        self
+    }
+
+    /// Nós soltos sobre `target`, antes, dentro ou depois (terços da linha). Esc cancela
+    /// o arraste.
+    pub fn on_drop(mut self, f: impl Fn(&mut V, &[NodeId], NodeId, DropPosition, &mut EventCx) + 'static) -> Self {
+        self.on_drop = Some(Rc::new(f));
+        self
+    }
+
+    /// Id do contêiner de rolagem (para `cx.scroll_to`).
+    pub fn list_id(id: impl Into<ElementId>) -> ElementId {
+        sub(id.into(), "list")
+    }
+}
+
+/// Tudo o que as linhas compartilham num render.
+struct Ctx<V> {
+    id: ElementId,
+    rows: Rc<[FlatRow]>,
+    lens: Lens<V>,
+    filter: String,
+    /// Linhas `start..end` entrando com progresso `p`.
+    enter: Option<(usize, usize, f32)>,
+    /// Seleção para o payload do arraste (só com `draggable`).
+    drag_sel: Option<Rc<[NodeId]>>,
+    /// Alvo do arraste em curso desta árvore e a posição.
+    drop_over: Option<(ElementId, DropPosition)>,
+    on_toggle: Option<OnToggle<V>>,
+    on_activate: Option<OnNode<V>>,
+    on_select: Option<OnSelect<V>>,
+    on_menu: Option<OnMenu<V>>,
+    on_retry: Option<OnNode<V>>,
+    on_load_more: Option<OnNode<V>>,
+    on_drop: Option<OnDrop<V>>,
+}
+
+fn notify_select<V>(v: &mut V, lens: &Lens<V>, f: &Option<OnSelect<V>>, cx: &mut EventCx) {
+    if let Some(f) = f {
+        let sel = lens(v).selected.clone();
+        f(v, &sel, cx);
+    }
+}
+
+impl<V: 'static> Component<V> for TreeView<'_, V> {
+    fn render(mut self, cx: &mut RenderCx<'_, V>) -> Element<V> {
+        let t = cx.theme();
+        let (id, st) = (self.id, self.state);
+        let list_id = sub(id, "list");
+        let rows = st.rows(self.generation, self.roots, &self.children, |n| (self.label)(n));
+        let n = rows.len();
+        let off = cx.scroll_offset(list_id);
+        let view = cx.scroll_view(list_id).unwrap_or(cx.viewport().height);
+        let page = ((view / TREE_ROW_H).floor() as usize).max(1);
+
+        // Filhos do último nó aberto entrando (consulta barata depois que termina).
+        let enter = st.entering.and_then(|e| {
+            let p = cx.presence(node_key(id, "enter", e.serial), true, ENTER)?;
+            if p >= 1.0 {
+                return None;
+            }
+            let pi = index_of(&rows, e.parent)?;
+            let d = rows[pi].depth;
+            let end = (pi + 1..n).find(|&k| rows[k].depth <= d).unwrap_or(n);
+            Some((pi + 1, end, p))
+        });
+
+        let drop_over = cx.drag().and_then(|d| {
+            d.payload::<TreeDrag>().filter(|p| p.tree == id)?;
+            Some((d.over?, DropPosition::from_fraction(d.fraction()?.y)))
+        });
+        let drag_sel = self.draggable.is_some().then(|| st.selected.iter().copied().collect::<Rc<[NodeId]>>());
+
+        let c = Ctx {
+            id,
+            rows: rows.clone(),
+            lens: self.lens.clone(),
+            filter: st.filter().to_owned(),
+            enter,
+            drag_sel,
+            drop_over,
+            on_toggle: self.on_toggle.clone(),
+            on_activate: self.on_activate.clone(),
+            on_select: self.on_select.clone(),
+            on_menu: self.on_context_menu.clone(),
+            on_retry: self.on_retry.clone(),
+            on_load_more: self.on_load_more.clone(),
+            on_drop: self.on_drop.clone(),
+        };
+
+        let body = if n == 0 {
+            let msg = self.empty.take().unwrap_or_else(|| text(if st.filter().is_empty() { "Vazio" } else { "Nada encontrado" }).text_color(t.muted_foreground));
+            div().size_full().items_center().justify_center().child(msg)
+        } else {
+            VirtualList::uniform(list_id, n, TREE_ROW_H).overscan(0.25).render(cx, |i, cx| self.row(cx, &c, i))
+        };
+
+        // ---- teclado ----
+        let (lk, rk) = (self.lens.clone(), rows.clone());
+        let (on_toggle, on_activate, on_select) = (self.on_toggle.clone(), self.on_activate.clone(), self.on_select.clone());
+        div()
+            .track_focus(id)
+            .size_full()
+            .flex_col()
+            .overflow_hidden()
+            .text_size(t.typography.sm)
+            .on_key_down(move |v: &mut V, ev, cx| {
+                match lk(v).key(ev, &rk, page) {
+                    TreeKey::Ignored => return,
+                    TreeKey::Moved(i) => {
+                        if let Some(to) = scroll_target(i, off, view) {
+                            cx.scroll_to(list_id, to);
+                        }
+                        notify_select(v, &lk, &on_select, cx);
+                    }
+                    TreeKey::SelectAll => notify_select(v, &lk, &on_select, cx),
+                    TreeKey::Expanded(n) | TreeKey::Collapsed(n) => {
+                        if let Some(f) = &on_toggle {
+                            let open = lk(v).is_expanded(n);
+                            f(v, n, open, cx);
+                        }
+                    }
+                    TreeKey::Activate(n) => {
+                        if let Some(f) = &on_activate {
+                            f(v, n, cx);
+                        }
+                    }
+                }
+                cx.stop_propagation();
+                cx.notify();
+            })
+            .child(body)
+    }
+}
+
+/// Rolagem que deixa a linha `i` inteira à vista, ou `None` se já está.
+pub fn scroll_target(i: usize, off: f32, view: f32) -> Option<f32> {
+    let (y0, y1) = (i as f32 * TREE_ROW_H, (i + 1) as f32 * TREE_ROW_H);
+    if y0 < off {
+        Some(y0)
+    } else if y1 > off + view {
+        Some((y1 - view).max(0.0))
+    } else {
+        None
+    }
+}
+
+/// Rótulo com o trecho do filtro destacado.
+fn label_el<V>(label: &str, filter: &str, t: &Theme) -> Element<V> {
+    match match_span(label, filter) {
+        None => text(label.to_owned()).line_clamp(1).min_w(0.0),
+        Some(r) => div()
+            .flex_row()
+            .min_w(0.0)
+            .overflow_hidden()
+            .child(text(label[..r.start].to_owned()))
+            .child(text(label[r.clone()].to_owned()).font_weight(600).text_color(t.foreground).bg(t.warning.alpha(0.28)).rounded(2.0))
+            .child(text(label[r.end..].to_owned()).line_clamp(1).min_w(0.0)),
+    }
+}
+
+impl<V: 'static> TreeView<'_, V> {
+    fn row(&self, cx: &mut RenderCx<'_, V>, c: &Ctx<V>, i: usize) -> Element<V> {
+        let t = cx.theme();
+        let row = c.rows[i];
+        let pad = 6.0 + row.depth as f32 * INDENT;
+        let mut el = div().relative().h(TREE_ROW_H).w_full().flex_row().items_center().gap(6.0).pl(pad).pr(8.0).rounded(t.radius - 2.0).overflow_hidden();
+        if let Some((s, e, p)) = c.enter
+            && (s..e).contains(&i)
+        {
+            el = el.opacity(p).translate_y(ENTER_DY * (1.0 - p));
+        }
+        match row.kind {
+            RowKind::Node { expandable, expanded, .. } => self.node_row(cx, c, el, row, expandable, expanded),
+            RowKind::Loading => {
+                let sk = Skeleton::new(node_key(c.id, "loading", row.id)).w(120.0).h(10.0).render(cx);
+                el.pl(pad + 22.0).child(sk).child(text("Carregando…").text_size(t.typography.xs).text_color(t.muted_foreground))
+            }
+            RowKind::Error => {
+                let msg = match (self.children)(row.id) {
+                    Children::Error(m) if !m.is_empty() => m.to_owned(),
+                    _ => "Falha ao carregar".to_owned(),
+                };
+                let (f, node) = (c.on_retry.clone(), row.id);
+                let retry = text("Tentar de novo").text_color(t.link).cursor_pointer().on_click(move |v: &mut V, _, cx| {
+                    if let Some(f) = &f {
+                        f(v, node, cx);
+                        cx.notify();
+                    }
+                });
+                el.pl(pad + 22.0)
+                    .child(icon("circle-alert").size(14.0).text_color(t.destructive))
+                    .child(text(msg).text_color(t.destructive).line_clamp(1).min_w(0.0))
+                    .child(retry)
+            }
+            RowKind::LoadMore(more) => {
+                let (f, node) = (c.on_load_more.clone(), row.id);
+                el.pl(pad + 22.0).cursor_pointer().text_color(t.link).hover({
+                    let h = t.list_hover;
+                    move |s| s.bg(h)
+                })
+                .on_click(move |v: &mut V, _, cx| {
+                    if let Some(f) = &f {
+                        f(v, node, cx);
+                        cx.notify();
+                    }
+                })
+                .child(icon("ellipsis").size(14.0))
+                .child(text(format!("Carregar mais ({more})")))
+            }
+        }
+    }
+
+    fn node_row(&self, cx: &mut RenderCx<'_, V>, c: &Ctx<V>, el: Element<V>, row: FlatRow, expandable: bool, expanded: bool) -> Element<V> {
+        let t = cx.theme();
+        let (id, node) = (c.id, row.id);
+        let rid = node_key(id, "row", node);
+        let selected = self.state.is_selected(node);
+        let focused = self.state.focus == Some(node) && cx.is_focused(id);
+        let mut el = el.id(rid).cursor_pointer();
+        el = if selected {
+            el.bg(if focused { t.list_active } else { t.list_active.alpha(0.6) })
+        } else {
+            let h = t.list_hover;
+            el.hover(move |s| s.bg(h))
+        };
+        if focused && cx.focus().visible {
+            el = el.border(1.0, t.ring);
+        }
+
+        // Chevron girando 90°.
+        let chev = if expandable {
+            let turns = cx.animate(node_key(id, "chev", node), if expanded { 0.25 } else { 0.0 }, CHEVRON_TURN);
+            let (l, f) = (c.lens.clone(), c.on_toggle.clone());
+            div().w(16.0).h(16.0).flex_shrink_0().items_center().justify_center().text_color(t.muted_foreground).child(icon("chevron-right").size(14.0).rotate(turns)).on_mouse_down(move |v: &mut V, ev, cx| {
+                if ev.button != MouseButton::Left {
+                    return;
+                }
+                let open = l(v).toggle(node);
+                if let Some(f) = &f {
+                    f(v, node, open, cx);
+                }
+                cx.stop_propagation();
+                cx.notify();
+            })
+        } else {
+            div().w(16.0).h(16.0).flex_shrink_0()
+        };
+        el = el.child(chev);
+
+        // Ponto de status: pulsa enquanto conecta e vai à cor final por mola.
+        if let Some(s) = self.status.as_ref().and_then(|f| f(node)) {
+            let color = cx.animate_value(node_key(id, "dot", node), status_color(s, t), STATUS_SPRING);
+            let alpha = if s == NodeStatus::Connecting { 0.35 + 0.65 * cx.animate_loop(node_key(id, "pulse", node), PULSE) } else { 1.0 };
+            el = el.child(div().w(8.0).h(8.0).flex_shrink_0().rounded(4.0).bg(color.alpha(alpha)));
+        }
+        if let Some(name) = self.icon.as_ref().and_then(|f| f(node)) {
+            el = el.child(icon(name).size(14.0).text_color(t.muted_foreground).flex_shrink_0());
+        }
+        let label = (self.label)(node);
+        el = el.child(label_el(&label, &c.filter, t));
+
+        // Indicador de soltura.
+        if let Some((over, pos)) = c.drop_over
+            && over == rid
+        {
+            el = match pos {
+                DropPosition::Inside => el.bg(t.primary.alpha(0.18)).border(1.0, t.primary),
+                DropPosition::Before => el.child(div().absolute().left(pad_of(row)).right(0.0).top(0.0).h(2.0).bg(t.primary)),
+                DropPosition::After => el.child(div().absolute().left(pad_of(row)).right(0.0).bottom(0.0).h(2.0).bg(t.primary)),
+            };
+        }
+
+        // ---- ponteiro ----
+        let (l1, l2) = (c.lens.clone(), c.lens.clone());
+        let (rows, on_select, on_menu) = (c.rows.clone(), c.on_select.clone(), c.on_menu.clone());
+        el = el.on_mouse_down(move |v: &mut V, ev, cx| {
+            cx.focus(id);
+            let s = l1(v);
+            match ev.button {
+                MouseButton::Right => {
+                    if !s.is_selected(node) {
+                        s.click(node, Mode::Replace, &rows);
+                        notify_select(v, &l1, &on_select, cx);
+                    }
+                    if let Some(f) = &on_menu {
+                        f(v, node, ev.position, cx);
+                    }
+                }
+                MouseButton::Left => {
+                    // Clique simples num nó já escolhido não desfaz a seleção (pode ser o
+                    // começo de um arraste dela).
+                    let mode = Mode::from_modifiers(ev.mods);
+                    if mode == Mode::Replace && s.is_selected(node) && s.selected.len() > 1 {
+                        s.focus = Some(node);
+                    } else {
+                        s.click(node, mode, &rows);
+                        notify_select(v, &l1, &on_select, cx);
+                    }
+                }
+                _ => return,
+            }
+            cx.notify();
+        });
+        let (ft, fa) = (c.on_toggle.clone(), c.on_activate.clone());
+        el = el.on_double_click(move |v: &mut V, _, cx| {
+            if expandable {
+                let open = l2(v).toggle(node);
+                if let Some(f) = &ft {
+                    f(v, node, open, cx);
+                }
+            }
+            if let Some(f) = &fa {
+                f(v, node, cx);
+            }
+            cx.notify();
+        });
+
+        // ---- arrastar e soltar ----
+        if self.draggable.as_ref().is_some_and(|f| f(node)) {
+            let ids: Rc<[NodeId]> = match &c.drag_sel {
+                Some(sel) if self.state.is_selected(node) => sel.clone(),
+                _ => Rc::from([node]),
+            };
+            el = el.draggable(move |_: &V| TreeDrag { tree: id, ids: ids.clone() });
+        }
+        if let Some(f) = c.on_drop.clone() {
+            el = el.on_drop::<TreeDrag>(move |v: &mut V, d, ev, cx| {
+                if d.tree != id || d.ids.contains(&node) {
+                    return;
+                }
+                f(v, &d.ids, node, DropPosition::from_fraction(ev.fraction().y), cx);
+                cx.notify();
+            });
+        }
+        el
+    }
+}
+
+fn pad_of(row: FlatRow) -> f32 {
+    6.0 + row.depth as f32 * INDENT
+}
