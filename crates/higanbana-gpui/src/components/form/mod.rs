@@ -5,6 +5,7 @@
 //! callbacks (`on_change`). Todos viram `Element<V>` via `Component::render(cx)`.
 mod checkbox;
 mod file_field;
+#[allow(clippy::module_inception)]
 mod form;
 mod input;
 mod key_value_list;

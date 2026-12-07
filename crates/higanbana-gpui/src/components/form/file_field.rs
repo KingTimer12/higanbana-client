@@ -11,6 +11,9 @@ use crate::text_input::TextInputState;
 use std::borrow::Cow;
 use std::rc::Rc;
 
+type BrowseFn<V> = Rc<dyn Fn(&mut V, &mut EventCx)>;
+type EditFn<V> = Rc<dyn Fn(&mut V, &str, &mut EventCx)>;
+
 /// `FileField::new("cert", &v.cert, |v: &mut App| &mut v.cert).on_browse(|v, cx| v.escolher(cx))`.
 pub struct FileField<'a, V, L> {
     id: ElementId,
@@ -21,8 +24,8 @@ pub struct FileField<'a, V, L> {
     width: Length,
     disabled: bool,
     invalid: bool,
-    on_browse: Option<Rc<dyn Fn(&mut V, &mut EventCx)>>,
-    on_change: Option<Rc<dyn Fn(&mut V, &str, &mut EventCx)>>,
+    on_browse: Option<BrowseFn<V>>,
+    on_change: Option<EditFn<V>>,
 }
 
 impl<'a, V: 'static, L> FileField<'a, V, L>

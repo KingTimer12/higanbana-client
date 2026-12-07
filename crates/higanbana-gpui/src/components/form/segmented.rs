@@ -12,6 +12,8 @@ use crate::style::Styled;
 use std::borrow::Cow;
 use std::rc::Rc;
 
+type ChangeFn<V> = Rc<dyn Fn(&mut V, usize, &mut EventCx)>;
+
 /// Mola do indicador.
 pub const SEGMENT_SPRING: Transition = Transition::spring(380.0, 30.0);
 
@@ -48,7 +50,7 @@ pub struct SegmentedControl<V> {
     items: Vec<Segment>,
     disabled: bool,
     full_width: bool,
-    on_change: Option<Rc<dyn Fn(&mut V, usize, &mut EventCx)>>,
+    on_change: Option<ChangeFn<V>>,
 }
 
 impl<V: 'static> SegmentedControl<V> {

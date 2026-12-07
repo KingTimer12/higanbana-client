@@ -19,6 +19,7 @@ use std::rc::Rc;
 type Lens<V> = Rc<dyn Fn(&mut V) -> &mut ComboboxState>;
 type TextFn<V> = Rc<dyn Fn(&mut V, &str, &mut EventCx)>;
 type ValueFn<V> = Rc<dyn Fn(&mut V, usize, &mut EventCx)>;
+type LabelFn = Rc<dyn Fn(&str) -> String>;
 
 /// Item da lista: `value` identifica o item no app (sobrevive ao filtro).
 #[derive(Debug, Clone)]
@@ -61,7 +62,7 @@ pub struct Combobox<'a, V> {
     max_height: f32,
     disabled: bool,
     trigger: Option<Element<V>>,
-    create: Option<Rc<dyn Fn(&str) -> String>>,
+    create: Option<LabelFn>,
     on_create: Option<TextFn<V>>,
     on_query: Option<TextFn<V>>,
     on_change: Option<ValueFn<V>>,

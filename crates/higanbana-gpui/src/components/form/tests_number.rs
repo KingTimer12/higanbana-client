@@ -16,7 +16,7 @@ fn clamp_limits_and_rounds_to_decimals() {
     let r = NumberRange { min: 0.0, max: 10.0, step: 0.5, decimals: 1 };
     assert_eq!(r.clamp(-4.0), 0.0);
     assert_eq!(r.clamp(99.0), 10.0);
-    assert_eq!(r.clamp(3.14159), 3.1);
+    assert_eq!(r.clamp(4.26), 4.3);
     assert_eq!(r.parse("12"), Some(10.0), "fora da faixa vira o limite");
     assert_eq!(r.parse("x"), None);
     let inverted = NumberRange { min: 5.0, max: 1.0, ..r };

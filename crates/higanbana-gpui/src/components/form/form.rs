@@ -152,6 +152,7 @@ impl<V: 'static> Component<V> for Field<V> {
 }
 
 type ToggleFn<V> = Rc<dyn Fn(&mut V, bool, &mut EventCx)>;
+type SubmitFn<V> = Rc<dyn Fn(&mut V, &mut EventCx)>;
 
 /// Peça de um formulário ou seção.
 enum Item<V> {
@@ -292,7 +293,7 @@ pub struct Form<'a, V> {
     lens: Rc<dyn Fn(&mut V) -> &mut FormState>,
     items: Vec<Item<V>>,
     layout: Layout,
-    on_submit: Option<Rc<dyn Fn(&mut V, &mut EventCx)>>,
+    on_submit: Option<SubmitFn<V>>,
 }
 
 impl<'a, V: 'static> Form<'a, V> {
