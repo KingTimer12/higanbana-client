@@ -4,6 +4,8 @@
 //! callbacks (`on_change`). Todos viram `Element<V>` via `Component::render(cx)`.
 mod checkbox;
 mod input;
+mod number_input;
+mod number_value;
 pub(crate) mod input_keys;
 pub(crate) mod password;
 mod password_input;
@@ -20,6 +22,8 @@ pub(crate) mod test_util;
 #[cfg(test)]
 mod tests_input;
 #[cfg(test)]
+mod tests_number;
+#[cfg(test)]
 mod tests_password;
 #[cfg(test)]
 mod tests_slider;
@@ -30,6 +34,8 @@ mod tests_radio;
 
 pub use checkbox::{CheckState, Checkbox};
 pub use input::Input;
+pub use number_input::{NumberInput, NumberState};
+pub use number_value::{parse_number, NumberRange};
 pub use password_input::{PasswordInput, SAVED_PLACEHOLDER};
 pub use password_state::{shake_offset, PasswordState, Strength, SHAKE_DURATION};
 pub use radio::RadioGroup;

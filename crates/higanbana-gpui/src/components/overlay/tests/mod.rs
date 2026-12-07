@@ -3,6 +3,7 @@ mod command;
 mod context_menu;
 mod dialog;
 mod notifier;
+mod number;
 mod overlay_focus;
 mod popover;
 mod select;

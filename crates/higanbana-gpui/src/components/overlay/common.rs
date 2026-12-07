@@ -18,7 +18,7 @@ pub(crate) fn sub(id: ElementId, part: &str) -> ElementId {
 }
 
 /// Id filho indexado (`gatilho 3`, `item 7`...).
-pub(super) fn sub_i(id: ElementId, part: &str, i: usize) -> ElementId {
+pub(crate) fn sub_i(id: ElementId, part: &str, i: usize) -> ElementId {
     ElementId(id.0.rotate_left(17) ^ ElementId::from((part, i)).0)
 }
 
