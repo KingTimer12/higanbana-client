@@ -175,3 +175,33 @@ fn item_menor_que_a_altura_declarada_nao_desloca() {
         assert!((r.origin.y - (i as f32 * 100.0 - off)).abs() < 0.5, "passo {passo}: item {i} em {} esperado {}", r.origin.y, i as f32 * 100.0 - off);
     }
 }
+
+/// A roda do mouse (`Tree::wheel`, sem `on_wheel`) rola a `VirtualList` sob o ponteiro.
+#[test]
+fn roda_rola_a_lista_virtual() {
+    use crate::anim::Animator;
+    use crate::cx::RenderCx;
+    use crate::gfx::BackendKind;
+    use crate::layout::FakeMeasurer;
+    use crate::{size, TextStyle, Tree};
+    let heights: Arc<[f32]> = vec![36.0; 1000].into();
+    let theme = Theme::dark();
+    let mut anim = Animator::default();
+    let mut tree: Tree<V> = Tree::default();
+    let mut frame = |tree: &mut Tree<V>, anim: &mut Animator| {
+        anim.begin();
+        let mut cx = RenderCx::new(&theme, BackendKind::Auto, &[], Default::default(), anim);
+        cx.viewport = size(800.0, 600.0);
+        (cx.scroll, cx.scroll_view, cx.scroll_xy) = tree.scroll_info();
+        let lista = VirtualList::new("lista", heights.clone()).render(&mut cx, |i, _| div().id(("it", i)).h(36.0));
+        let root = div().w(320.0).h(280.0).child(lista);
+        anim.end();
+        tree.rebuild(root, &TextStyle::default(), size(800.0, 600.0), &mut FakeMeasurer);
+    };
+    frame(&mut tree, &mut anim);
+    frame(&mut tree, &mut anim);
+    tree.mouse_move(crate::point(20.0, 20.0));
+    let (mut v, mut cx) = (V::default(), EventCx::default());
+    assert!(tree.wheel(0.0, -3.0, crate::Modifiers::default(), &mut v, &mut cx));
+    assert!(tree.scroll_offset("lista") > 0.0, "a lista virtual rolou");
+}

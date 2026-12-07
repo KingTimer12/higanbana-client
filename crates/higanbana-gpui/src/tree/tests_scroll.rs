@@ -214,3 +214,24 @@ fn on_wheel_runs_before_scroll_and_can_consume_it() {
         assert_eq!(rolled, !v.1, "consumida não rola; senão rola");
     }
 }
+
+/// Sem `on_wheel` em lugar nenhum, `wheel` rola como antes (`scroll_by`): o contêiner
+/// rolável mais interno sob o mouse, e o externo quando o mouse está fora do interno.
+#[test]
+fn wheel_sem_handler_rola_o_mais_interno() {
+    let inner_items = (0..10).map(|i| div().id(("dentro", i)).h(30.0).flex_shrink_0());
+    let inner = scroll("interna").w(100.0).h(60.0).flex_shrink_0().children(inner_items);
+    let outer_items = (0..10).map(|i| div().id(("fora", i)).h(30.0).flex_shrink_0());
+    let root = div().child(scroll("externa").w(100.0).h(100.0).child(inner).children(outer_items));
+    let mut t = build::<V>(root, 300.0, 300.0);
+    let (mut v, mut cx) = (V, crate::cx::EventCx::default());
+    let m = crate::Modifiers::default();
+    t.mouse_move(point(10.0, 10.0));
+    assert!(t.wheel(0.0, -1.0, m, &mut v, &mut cx), "rola sem handler");
+    assert_eq!(t.scroll_offset("interna"), SCROLL_STEP, "a interna rola");
+    assert_eq!(t.scroll_offset("externa"), 0.0, "a externa fica parada");
+    t.mouse_move(point(10.0, 80.0));
+    assert!(t.wheel(0.0, -1.0, m, &mut v, &mut cx));
+    assert_eq!(t.scroll_offset("externa"), SCROLL_STEP, "fora da interna rola a externa");
+    assert_eq!(t.scroll_offset("interna"), SCROLL_STEP);
+}
