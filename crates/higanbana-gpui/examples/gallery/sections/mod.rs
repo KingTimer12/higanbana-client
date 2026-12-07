@@ -2,6 +2,7 @@
 pub mod anim;
 pub mod basic;
 pub mod command;
+pub mod data;
 pub mod form;
 pub mod glass;
 pub mod icons;
@@ -57,6 +58,7 @@ pub const SECTIONS: &[Section] = &[
     s("Sobreposição", "Command", "Paleta de busca com grupos e navegação por setas.", command::command),
     s("Sobreposição", "Tooltip", "Dica curta que aparece ao parar o mouse em cima.", overlay::tooltip),
     s("Sobreposição", "Toast", "Aviso temporário no canto da tela.", overlay::toast),
+    s("Dados", "DataGrid", "Grade virtualizada (10 mil linhas): seleção estilo DBeaver, teclado, larguras arrastáveis, ordenação, edição inline e tons de linha.", data::data_grid),
     s("Layout", "Splitter", "Painéis redimensionáveis com alça arrastável; duplo clique recolhe.", splitter::splitter),
     s("Navegação", "Sidebar", "Menu lateral com grupos; recolhe para só ícones.", sidebar::sidebar),
     s("Movimento", "Animações", "Presença, molas, repetição e cores animadas.", anim::anim),

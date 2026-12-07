@@ -61,6 +61,11 @@ pub struct Gallery {
     pub split: SplitterState,
     pub split_v: SplitterState,
     pub split_sizes: Vec<f32>,
+    pub grid: DataGridState,
+    pub grid_empty: DataGridState,
+    pub grid_loading: DataGridState,
+    pub grid_edits: std::collections::HashMap<(usize, usize), String>,
+    pub grid_note: String,
 }
 
 impl View for Gallery {
@@ -186,6 +191,11 @@ fn main() {
         split: SplitterState::default(),
         split_v: SplitterState::default(),
         split_sizes: Vec::new(),
+        grid: DataGridState::default(),
+        grid_empty: DataGridState::default(),
+        grid_loading: DataGridState::default(),
+        grid_edits: Default::default(),
+        grid_note: String::new(),
     };
     view.tip.visible = state == "tooltip";
     if state == "toast" {
