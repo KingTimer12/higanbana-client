@@ -1,8 +1,10 @@
-//! Seção da DataGrid: grade com dados, linhas coloridas e edição; vazia; carregando.
+//! Seções do grupo Dados: a DataGrid (dados, vazia, carregando) e a TreeView (normal,
+//! filtrada, linhas de carregando/erro/carregar mais, vazia).
 use super::preview;
 use crate::Gallery;
 use higanbana_gpui::components::*;
 use higanbana_gpui::prelude::*;
+use std::collections::HashMap;
 
 const ROWS: usize = 10_000;
 const NAMES: [&str; 6] = ["Frieren", "Himmel", "Fern", "Stark", "Heiter", "Eisen"];
@@ -80,5 +82,156 @@ pub fn data_grid(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gal
         preview(cx, "10 mil linhas, tons de linha e edição", div().flex_col().gap(8.0).child(frame(cx, grid, 360.0)).child(text(note).text_size(12.0).text_color(muted))),
         preview(cx, "Vazia", frame(cx, empty, 160.0)),
         preview(cx, "Carregando", frame(cx, loading, 220.0)),
+    ]
+}
+
+// ---- TreeView ----
+
+const CONNS: [&str; 3] = ["produção", "homologação", "local"];
+const SCHEMAS: [&str; 3] = ["public", "auth", "billing"];
+const TABLES: [&str; 8] = ["users", "orders", "order_items", "invoices", "sessions", "tokens", "audit_log", "products"];
+
+/// Árvore de exemplo: conexões → schemas → tabelas, e o estado das quatro demos.
+pub struct TreeDemo {
+    roots: Vec<NodeId>,
+    kids: HashMap<NodeId, Vec<NodeId>>,
+    names: HashMap<NodeId, String>,
+    status: HashMap<NodeId, NodeStatus>,
+    generation: u64,
+    pub normal: TreeState,
+    pub filtered: TreeState,
+    pub states: TreeState,
+    pub empty: TreeState,
+    pub note: String,
+}
+
+impl TreeDemo {
+    pub fn new() -> Self {
+        let (mut kids, mut names) = (HashMap::new(), HashMap::new());
+        let mut roots = Vec::new();
+        for (c, conn) in CONNS.iter().enumerate() {
+            let r = c as NodeId + 1;
+            roots.push(r);
+            names.insert(r, (*conn).to_owned());
+            let schemas: Vec<NodeId> = (0..SCHEMAS.len()).map(|k| r * 100 + k as NodeId).collect();
+            for (k, &s) in schemas.iter().enumerate() {
+                names.insert(s, SCHEMAS[k].to_owned());
+                let tables: Vec<NodeId> = (0..TABLES.len()).map(|j| s * 100 + j as NodeId).collect();
+                for (j, &t) in tables.iter().enumerate() {
+                    names.insert(t, TABLES[j].to_owned());
+                }
+                kids.insert(s, tables);
+            }
+            kids.insert(r, schemas);
+        }
+        let status = HashMap::from([(1, NodeStatus::Connected), (2, NodeStatus::Idle), (3, NodeStatus::Error)]);
+        let mut normal = TreeState::new();
+        normal.set_expanded([1, 100]);
+        let mut filtered = TreeState::new();
+        filtered.set_filter("ord");
+        let mut states = TreeState::new();
+        states.set_expanded([1, 2, 3]);
+        Self { roots, kids, names, status, generation: 0, normal, filtered, states, empty: TreeState::new(), note: String::new() }
+    }
+
+    fn children(&self, id: NodeId) -> Children<'_> {
+        self.kids.get(&id).map_or(Children::Leaf, |k| Children::Nodes(k))
+    }
+
+    /// Para a demo de estados: a 1ª conexão carregando, a 2ª com erro e a 3ª com mais.
+    fn children_states(&self, id: NodeId) -> Children<'_> {
+        match id {
+            1 => Children::Loading,
+            2 => Children::Error("conexão recusada (5432)"),
+            3 => Children::Partial(&self.kids[&3][..2], 120),
+            _ => self.children(id),
+        }
+    }
+
+    fn label(&self, id: NodeId) -> std::borrow::Cow<'_, str> {
+        self.names.get(&id).map_or("?".into(), |s| s.as_str().into())
+    }
+
+    fn icon(id: NodeId) -> Option<&'static str> {
+        Some(match id {
+            0..100 => "layout-list",
+            100..10_000 => "folder",
+            _ => "list",
+        })
+    }
+
+    /// Move `ids` para antes/dentro/depois de `target` (só entre irmãos ou para dentro
+    /// de um schema), subindo a geração.
+    fn drop(&mut self, ids: &[NodeId], target: NodeId, pos: DropPosition) {
+        for &id in ids {
+            for list in self.kids.values_mut() {
+                list.retain(|&k| k != id);
+            }
+            self.roots.retain(|&k| k != id);
+        }
+        let parent = self.kids.iter().find(|(_, l)| l.contains(&target)).map(|(p, _)| *p);
+        match (pos, self.kids.get_mut(&target)) {
+            (DropPosition::Inside, Some(list)) => list.extend_from_slice(ids),
+            _ => {
+                let list = match parent {
+                    Some(p) => self.kids.get_mut(&p).expect("pai"),
+                    None => &mut self.roots,
+                };
+                let at = list.iter().position(|&k| k == target).map_or(list.len(), |i| if pos == DropPosition::Before { i } else { i + 1 });
+                for (k, &id) in ids.iter().enumerate() {
+                    list.insert(at + k, id);
+                }
+            }
+        }
+        self.generation += 1;
+    }
+}
+
+fn tree_frame(cx: &RenderCx<'_, Gallery>, body: Element<Gallery>, h: f32) -> Element<Gallery> {
+    let t = cx.theme();
+    div().w(420.0).h(h).p(4.0).rounded(t.radius).border(1.0, t.border).overflow_hidden().child(body)
+}
+
+pub fn tree_view(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gallery>> {
+    let d = &v.tree_demo;
+    let muted = cx.theme().muted_foreground;
+    let normal = TreeView::new("tv", &d.normal, |v: &mut Gallery| &mut v.tree_demo.normal, &d.roots, |n| d.children(n), |n| d.label(n))
+        .generation(d.generation)
+        .icon(TreeDemo::icon)
+        .status(|n| d.status.get(&n).copied())
+        .draggable(|n| n >= 100)
+        .on_drop(|v: &mut Gallery, ids, target, pos, _| {
+            v.tree_demo.drop(ids, target, pos);
+            v.tree_demo.note = format!("Soltou {} nó(s) {pos:?} de {target}", ids.len());
+        })
+        .on_activate(|v: &mut Gallery, n, _| {
+            // Conexão: alterna conectando ↔ conectada (o ponto pulsa e vai à cor por mola).
+            if let Some(s) = v.tree_demo.status.get_mut(&n) {
+                *s = if *s == NodeStatus::Connecting { NodeStatus::Connected } else { NodeStatus::Connecting };
+            }
+            v.tree_demo.note = format!("Ativou {n}");
+        })
+        .on_context_menu(|v: &mut Gallery, n, p, _| v.tree_demo.note = format!("Menu de {n} em ({:.0}, {:.0})", p.x, p.y))
+        .on_select(|v: &mut Gallery, sel, _| v.tree_demo.note = format!("{} escolhido(s)", sel.len()))
+        .render(cx);
+    let filtered = TreeView::new("tv-filtro", &d.filtered, |v: &mut Gallery| &mut v.tree_demo.filtered, &d.roots, |n| d.children(n), |n| d.label(n))
+        .generation(d.generation)
+        .icon(TreeDemo::icon)
+        .render(cx);
+    let states = TreeView::new("tv-estados", &d.states, |v: &mut Gallery| &mut v.tree_demo.states, &d.roots, |n| d.children_states(n), |n| d.label(n))
+        .icon(TreeDemo::icon)
+        .status(|n| (n == 1).then_some(NodeStatus::Connecting))
+        .on_retry(|v: &mut Gallery, n, _| v.tree_demo.note = format!("Tentar de novo em {n}"))
+        .on_load_more(|v: &mut Gallery, n, _| v.tree_demo.note = format!("Carregar mais de {n}"))
+        .render(cx);
+    let empty = TreeView::new("tv-vazia", &d.empty, |v: &mut Gallery| &mut v.tree_demo.empty, &[], |_| Children::Leaf, |_| "".into())
+        .empty(text("Nenhuma conexão").text_color(muted))
+        .render(cx);
+    let note = if d.note.is_empty() { "Setas, Enter, letras (type-ahead), ⌘/Ctrl e Shift escolhem; arraste tabelas e schemas; duplo clique numa conexão alterna o status.".to_owned() } else { d.note.clone() };
+    vec![
+        preview(cx, "Normal", div().flex_col().gap(8.0).child(tree_frame(cx, normal, 320.0)).child(text(note).text_size(12.0).text_color(muted))),
+        preview(cx, "Filtrada por \"ord\" (ancestrais abertos, trecho destacado)", tree_frame(cx, filtered, 260.0)),
+        preview(cx, "Carregando, erro e carregar mais", tree_frame(cx, states, 200.0)),
+        preview(cx, "Vazia", tree_frame(cx, empty, 100.0)),
     ]
 }

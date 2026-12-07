@@ -59,6 +59,7 @@ pub const SECTIONS: &[Section] = &[
     s("Sobreposição", "Tooltip", "Dica curta que aparece ao parar o mouse em cima.", overlay::tooltip),
     s("Sobreposição", "Toast", "Aviso temporário no canto da tela.", overlay::toast),
     s("Dados", "DataGrid", "Grade virtualizada (10 mil linhas): seleção estilo DBeaver, teclado, larguras arrastáveis, ordenação, edição inline e tons de linha.", data::data_grid),
+    s("Dados", "TreeView", "Árvore virtualizada: filtro com destaque, teclado, seleção com Ctrl/Shift, arrastar e soltar, linhas de carregando, erro e carregar mais.", data::tree_view),
     s("Layout", "Splitter", "Painéis redimensionáveis com alça arrastável; duplo clique recolhe.", splitter::splitter),
     s("Navegação", "Sidebar", "Menu lateral com grupos; recolhe para só ícones.", sidebar::sidebar),
     s("Movimento", "Animações", "Presença, molas, repetição e cores animadas.", anim::anim),
