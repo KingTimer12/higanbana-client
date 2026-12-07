@@ -190,3 +190,27 @@ fn scrollbar_xy_horizontal_drag() {
     t.pointer_move(point(500.0, 97.0), m, &mut v, &mut cx);
     assert_eq!(t.scroll_offset_xy("grade"), point(400.0, 0.0));
 }
+
+#[test]
+fn on_wheel_runs_before_scroll_and_can_consume_it() {
+    struct W(f32, bool);
+    let list = |consume: bool| {
+        let items = (0..10).map(|i| div().id(("item", i)).h(30.0).flex_shrink_0());
+        let inner = div().id("roda").w(100.0).h(30.0).flex_shrink_0().on_wheel(move |v: &mut W, d, _, cx| {
+            v.0 += d.y;
+            if consume {
+                cx.stop_propagation();
+            }
+        });
+        div().child(scroll("lista").w(100.0).h(100.0).child(inner).children(items))
+    };
+    for consume in [true, false] {
+        let mut t = build::<W>(list(consume), 300.0, 300.0);
+        let (mut v, mut cx) = (W(0.0, consume), crate::cx::EventCx::default());
+        t.mouse_move(point(10.0, 10.0));
+        assert!(t.wheel(0.0, -1.0, crate::Modifiers::default(), &mut v, &mut cx));
+        assert_eq!(v.0, -1.0);
+        let rolled = t.scroll_offset("lista") > 0.0;
+        assert_eq!(rolled, !v.1, "consumida não rola; senão rola");
+    }
+}

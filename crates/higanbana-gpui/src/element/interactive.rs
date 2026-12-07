@@ -94,6 +94,13 @@ impl<V> Element<V> {
         self
     }
 
+    /// Roda do mouse sobre o elemento (ou um filho), antes de rolar o contêiner.
+    /// Chame `cx.stop_propagation()` para consumir a roda (nada rola).
+    pub fn on_wheel(mut self, f: impl Fn(&mut V, crate::geometry::Point, crate::gfx::Modifiers, &mut EventCx) + 'static) -> Self {
+        self.interact().on_wheel = Some(Box::new(f));
+        self
+    }
+
     /// Segundo clique no mesmo elemento em até 500 ms e 4 px. O `on_click` dispara nos dois.
     pub fn on_double_click(mut self, f: impl Fn(&mut V, &super::handlers::MouseEvent, &mut EventCx) + 'static) -> Self {
         self.interact().on_double_click = Some(Box::new(f));

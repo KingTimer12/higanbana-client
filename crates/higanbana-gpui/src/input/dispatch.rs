@@ -169,6 +169,23 @@ impl<V> Tree<V> {
         }
     }
 
+    /// Roda do mouse completa: primeiro o `on_wheel` mais próximo sob o mouse; se ele
+    /// não chamar `stop_propagation`, rola como `scroll_by`. Devolve `true` se algo mudou
+    /// (handler consumiu a roda ou um contêiner rolou).
+    pub fn wheel(&mut self, dx: f32, dy: f32, mods: Modifiers, view: &mut V, cx: &mut EventCx) -> bool {
+        let hit = self.mouse.and_then(|p| self.hit_test(p));
+        let target = hit.and_then(|i| self.nearest(i, |n| !n.disabled && n.interact.as_ref().is_some_and(|x| x.on_wheel.is_some())));
+        if let Some(t) = target
+            && let Some(h) = self.nodes[t].interact.as_ref().and_then(|x| x.on_wheel.as_ref())
+        {
+            h(view, point(dx, dy), mods, cx);
+            if cx.propagation_stopped() {
+                return true;
+            }
+        }
+        self.scroll_by(dx, dy, mods.shift)
+    }
+
     /// Rola o contêiner de rolagem mais próximo sob o mouse.
     /// `delta_y` em entalhes (positivo = roda para cima). Devolve `true` se mudou.
     pub fn scroll(&mut self, delta_y: f32) -> bool {

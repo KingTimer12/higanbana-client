@@ -37,7 +37,7 @@ impl<V: View> Runner<'_, V> {
                 self.tree.mouse_up(position, button, mods, &mut self.view, &mut cx);
             }
             Event::Scroll { delta, mods } => {
-                if self.tree.scroll_by(delta.x, delta.y, mods.shift) {
+                if self.tree.wheel(delta.x, delta.y, mods, &mut self.view, &mut cx) {
                     let d = if self.tree.take_scroll_rerender() { Dirty::Rebuild } else { Dirty::Repaint };
                     self.mark(d);
                 }
