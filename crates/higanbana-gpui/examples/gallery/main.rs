@@ -54,6 +54,9 @@ pub struct Gallery {
     pub glass_tint: f32,
     pub glass_pos: Point,
     pub glass_grab: Point,
+    pub split: SplitterState,
+    pub split_v: SplitterState,
+    pub split_sizes: Vec<f32>,
 }
 
 impl View for Gallery {
@@ -166,6 +169,9 @@ fn main() {
         glass_tint: 0.08,
         glass_pos: point(70.0, 60.0),
         glass_grab: Point::default(),
+        split: SplitterState::default(),
+        split_v: SplitterState::default(),
+        split_sizes: Vec::new(),
     };
     view.tip.visible = state == "tooltip";
     if state == "toast" {

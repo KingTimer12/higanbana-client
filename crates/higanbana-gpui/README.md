@@ -694,6 +694,12 @@ The mouse:
 | --- | --- | --- |
 | `VirtualList` | `new(id, heights: Arc<[f32]>)`, `.gap`, `.render(cx, \|index, cx\| element)`. Helpers: `visible_range`, `item_offset` and `Range`. | `VirtualList::new("rows", self.heights.clone()).gap(4.0).render(cx, \|i, _\| row(i))` |
 
+### `layout`
+
+| Component | Constructor and main methods | Example |
+| --- | --- | --- |
+| `Splitter<V>`, `Panel<V>`, `SplitterState` | `Splitter::horizontal(id, &state, lens)` / `vertical`, `.panel(Panel::new(el).size(PanelSize::Px(n) \| Fraction(f)).min.max.flex.collapsible)`, `.on_resize(\|v, &[f32], cx\|)`; `SplitterState::toggle(i, &specs)`. Handle: 8 px hit, 1 px line lit with `ring`, double click collapses/restores with a spring. Pure logic: `layout(total, specs, sizes, open)`, `drag(sizes, specs, collapsed, handle, delta)` | `Splitter::horizontal("main", &self.split, \|v: &mut F\| &mut v.split).panel(Panel::new(side).size(PanelSize::Px(240.0)).min(160.0).collapsible()).panel(Panel::new(body).flex()).render(cx)` |
+
 ### `carousel`
 
 | Component | Constructor and main methods | Example |

@@ -6,6 +6,7 @@
 //! - `code`: CodeEditor (editor de código com realce e autocompletar).
 //! - `overlay`: Dialog, Tabs, Select, Tooltip, Toast.
 //! - `list`: VirtualList.
+//! - `layout`: Splitter.
 //! - `nav`: Sidebar.
 //! - `window`: TitleBar (barra customizada).
 //! - `video` (feature `video`): VideoPlayer.
@@ -13,6 +14,7 @@ pub mod basic;
 pub mod carousel;
 pub mod code;
 pub mod form;
+pub mod layout;
 pub mod list;
 pub mod nav;
 pub mod overlay;
@@ -28,6 +30,7 @@ pub use basic::*;
 pub use carousel::{Carousel, CarouselState};
 pub use code::{CodeEditor, CodeEditorColors, KindColors};
 pub use form::*;
+pub use layout::{Panel, PanelSize, Splitter, SplitterState};
 pub use list::*;
 pub use nav::*;
 pub use overlay::*;

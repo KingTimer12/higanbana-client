@@ -11,6 +11,7 @@ pub mod popover;
 pub mod progress;
 pub mod radio;
 pub mod sidebar;
+pub mod splitter;
 
 use crate::Gallery;
 use higanbana_gpui::prelude::*;
@@ -54,6 +55,7 @@ pub const SECTIONS: &[Section] = &[
     s("Sobreposição", "Command", "Paleta de busca com grupos e navegação por setas.", command::command),
     s("Sobreposição", "Tooltip", "Dica curta que aparece ao parar o mouse em cima.", overlay::tooltip),
     s("Sobreposição", "Toast", "Aviso temporário no canto da tela.", overlay::toast),
+    s("Layout", "Splitter", "Painéis redimensionáveis com alça arrastável; duplo clique recolhe.", splitter::splitter),
     s("Navegação", "Sidebar", "Menu lateral com grupos; recolhe para só ícones.", sidebar::sidebar),
     s("Movimento", "Animações", "Presença, molas, repetição e cores animadas.", anim::anim),
     s("Movimento", "Vidro líquido", "Shader WGSL com backdrop: refração na borda, desfoque, tinta e reflexo animado.", glass::glass),
