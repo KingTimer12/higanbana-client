@@ -40,7 +40,11 @@ pub struct Gallery {
     pub popover: PopoverState,
     pub banner: CarouselState,
     pub fileira: CarouselState,
-    pub menu: PopoverState,
+    pub menu: MenuState,
+    pub ctx_menu: MenuState,
+    pub ctx_grid: bool,
+    pub ctx_zoom: usize,
+    pub ctx_last: &'static str,
     pub ordem: usize,
     pub aba: usize,
     pub subtitle: Option<usize>,
@@ -155,7 +159,17 @@ fn main() {
         popover: PopoverState { open: state == "popover" },
         banner: CarouselState::new(4).looping(true).auto_advance(std::time::Duration::from_secs(4)),
         fileira: CarouselState::new(12),
-        menu: PopoverState::default(),
+        menu: MenuState::default(),
+        ctx_menu: {
+            let mut m = MenuState::default();
+            if state == "context-menu" {
+                m.open_at(point(260.0, 300.0));
+            }
+            m
+        },
+        ctx_grid: true,
+        ctx_zoom: 1,
+        ctx_last: "nada",
         ordem: 0,
         aba: 0,
         subtitle: Some(1),

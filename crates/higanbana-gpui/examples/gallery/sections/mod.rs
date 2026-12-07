@@ -6,6 +6,7 @@ pub mod form;
 pub mod glass;
 pub mod icons;
 pub mod liquid_glass;
+pub mod menu;
 pub mod overlay;
 pub mod popover;
 pub mod progress;
@@ -52,6 +53,7 @@ pub const SECTIONS: &[Section] = &[
     s("Sobreposição", "Tabs", "Alterna entre painéis de conteúdo relacionados.", overlay::tabs),
     s("Sobreposição", "Select", "Lista suspensa para escolher uma opção.", overlay::select),
     s("Sobreposição", "Popover", "Painel preso a um botão; fecha com Escape ou clique fora.", popover::popover),
+    s("Sobreposição", "ContextMenu", "Menu no botão direito com submenus, atalhos, ✓ e ●; o DropdownMenu é o mesmo menu preso a um botão.", menu::menu),
     s("Sobreposição", "Command", "Paleta de busca com grupos e navegação por setas.", command::command),
     s("Sobreposição", "Tooltip", "Dica curta que aparece ao parar o mouse em cima.", overlay::tooltip),
     s("Sobreposição", "Toast", "Aviso temporário no canto da tela.", overlay::toast),

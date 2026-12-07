@@ -1,4 +1,4 @@
-//! Componentes do grupo `overlay`: Dialog, Tabs, Select, Tooltip e Toast.
+//! Componentes do grupo `overlay`: Dialog, Tabs, Select, Tooltip, Toast e menus.
 //!
 //! Todos seguem o mesmo padrão: `Comp::new(id, ...)` + métodos encadeados +
 //! `.render(cx)` devolvendo `Element<V>`. O estado (aberto, seleção, fila) mora
@@ -6,8 +6,10 @@
 mod command;
 mod command_state;
 mod common;
+mod context_menu;
 mod dialog;
 mod dropdown_menu;
+mod menu_state;
 mod notifier;
 mod popover;
 mod select;
@@ -23,8 +25,10 @@ pub(crate) mod tests;
 
 pub use command::{Command, CommandGroup, CommandItem};
 pub use command_state::CommandState;
+pub use context_menu::ContextMenu;
 pub use dialog::Dialog;
 pub use dropdown_menu::DropdownMenu;
+pub use menu_state::{MenuItem, MenuKind, MenuState, SafeZone, SAFE_ZONE_TIMEOUT, SUBMENU_DELAY};
 pub use popover::{Popover, PopoverAnchor, PopoverState};
 pub use select::Select;
 pub use select_state::SelectState;

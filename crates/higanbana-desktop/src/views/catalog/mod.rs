@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use higanbana_core::anilist::MediaType;
 use higanbana_core::anime_index::{letter_of, IndexEntry, LETTERS};
 use higanbana_core::catalog_filter::{Filters, Sort};
-use higanbana_gpui::components::{PopoverState, VirtualList};
+use higanbana_gpui::components::{MenuState, PopoverState, VirtualList};
 use higanbana_gpui::prelude::*;
 
 use filters::logic::{empty_notice, filtered_works, franchise_results, year_fields_text, EmptyNotice, Work};
@@ -59,8 +59,8 @@ pub struct Menus {
     pub genre: PopoverState,
     pub year: PopoverState,
     pub season: PopoverState,
-    pub sort: PopoverState,
-    pub collections: PopoverState,
+    pub sort: MenuState,
+    pub collections: MenuState,
 }
 
 /// O que define a grade única: igual, a lista em cache vale.

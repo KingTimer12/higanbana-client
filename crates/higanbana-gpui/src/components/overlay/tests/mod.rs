@@ -1,5 +1,6 @@
 //! Testes dos overlays sem GPU: render com relógio controlado + árvore + eventos.
 mod command;
+mod context_menu;
 mod dialog;
 mod notifier;
 mod overlay_focus;
@@ -44,6 +45,7 @@ impl Harness {
             .with_focus(FocusInfo { focused: tree.focused(), visible: false });
         cx.now = self.now;
         cx.viewport = size(800.0, 600.0);
+        cx.bounds = tree.tracked_bounds();
         let root = f(&mut cx);
         self.wake = cx.wake;
         self.anim.end();

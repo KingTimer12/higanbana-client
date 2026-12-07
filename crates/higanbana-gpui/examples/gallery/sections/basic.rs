@@ -191,7 +191,7 @@ pub fn kit_extras(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Ga
     let gatilho = Button::new("galeria-ordenar", ORDENS[v.ordem]).variant(Variant::Outline).render(cx);
     let mut menu = DropdownMenu::new("galeria-menu", &v.menu, |g: &mut Gallery| &mut g.menu, gatilho);
     for (i, o) in ORDENS.iter().enumerate() {
-        menu = menu.item(*o, i == v.ordem, move |g: &mut Gallery, _| g.ordem = i);
+        menu = menu.item(MenuItem::radio(*o, i == v.ordem, move |g: &mut Gallery, _| g.ordem = i));
     }
     let menu = menu.render(cx);
     let sub = TabBar::new("galeria-abas", v.aba, |g: &mut Gallery, i, _| g.aba = i).underline().tab("Sobre").tab("Episódios 12").tab("Relacionados").render(cx);
