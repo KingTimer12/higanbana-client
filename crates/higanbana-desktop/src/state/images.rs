@@ -2,6 +2,8 @@
 //! guardadas num LRU com teto de memória. Soltar o `ImageSource` libera a textura.
 
 use higanbana_gpui::{ImageData, ImageSource};
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use super::AppState;
 use crate::image_cache::{decode, Decoded, ImageCache, IMAGE_BUDGET, LANDSCAPE_MAX, PORTRAIT_MAX};
@@ -15,11 +17,17 @@ pub enum Img {
 
 pub(super) struct Images {
     cache: ImageCache<Img>,
+    /// Quando cada imagem ficou pronta, só enquanto o fade de chegada pode estar rodando.
+    /// Sem isso, uma capa que sai da faixa de uma `VirtualList` e volta repetia o fade.
+    arrived: HashMap<String, Instant>,
 }
+
+/// Quanto tempo uma chegada fica registrada (mais que qualquer fade de entrada).
+const ARRIVAL_WINDOW: Duration = Duration::from_secs(1);
 
 impl Default for Images {
     fn default() -> Self {
-        Images { cache: ImageCache::new(IMAGE_BUDGET) }
+        Images { cache: ImageCache::new(IMAGE_BUDGET), arrived: HashMap::new() }
     }
 }
 
@@ -68,6 +76,9 @@ impl AppState {
                 Some((d, weight)) => (Img::Ready(to_source(d)), weight),
                 None => (Img::Failed, 0),
             };
+            let now = Instant::now();
+            s.images.arrived.retain(|_, t| now.duration_since(*t) < ARRIVAL_WINDOW);
+            s.images.arrived.insert(key.clone(), now);
             s.images.cache.insert(key, img, weight);
             tracing::trace!(total_mb = s.images.cache.total_mb(), n = s.images.cache.len(), "cache de imagens");
         });
@@ -76,6 +87,11 @@ impl AppState {
 
     pub fn cached_image(&self, key: &str) -> Option<Img> {
         self.images.cache.get(key)
+    }
+
+    /// Quando a imagem `key` ficou pronta, se foi há menos de um segundo (fade de chegada).
+    pub fn image_arrived(&self, key: &str) -> Option<Instant> {
+        self.images.arrived.get(key).copied().filter(|t| t.elapsed() < ARRIVAL_WINDOW)
     }
 
     /// Solta as imagens da interface (ao abrir o player, por exemplo).

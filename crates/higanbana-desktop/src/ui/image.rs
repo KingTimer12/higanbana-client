@@ -43,7 +43,10 @@ pub fn remote_image(v: &Higanbana, cx: &mut RenderCx<'_, Higanbana>, url: Option
     let Some(url) = url else { return div().size_full() };
     match look(v.state.cached_image(url)) {
         Look::Show(src) => {
-            let t = cx.animate_from(("img-in", url), 0.0, 1.0, transition(QUICK));
+            // Fade só logo depois de chegar. Imagem que já estava no cache (rolou para fora
+            // de uma lista virtual e voltou, trocou de tela) aparece direto, sem piscar.
+            let fresh = v.state.image_arrived(url).is_some_and(|t| t.elapsed() < QUICK);
+            let t = if fresh { cx.animate_from(("img-in", url), 0.0, 1.0, transition(QUICK)) } else { 1.0 };
             img(src).size_full().object_fit(ObjectFit::Cover).rounded(radius).opacity(t)
         }
         Look::Wait | Look::Neutral => div().size_full(),
