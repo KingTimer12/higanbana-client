@@ -64,6 +64,11 @@ pub struct Gallery {
     pub split: SplitterState,
     pub split_v: SplitterState,
     pub split_sizes: Vec<f32>,
+    pub doc_tabs: DocTabsState,
+    pub doc_titles: std::collections::HashMap<u64, String>,
+    pub doc_few: DocTabsState,
+    pub doc_empty: DocTabsState,
+    pub doc_next: u64,
     pub grid: DataGridState,
     pub grid_empty: DataGridState,
     pub grid_loading: DataGridState,
@@ -201,6 +206,15 @@ fn main() {
         split: SplitterState::default(),
         split_v: SplitterState::default(),
         split_sizes: Vec::new(),
+        doc_tabs: {
+            let mut s = DocTabsState::with_tabs(1..=14);
+            s.set_pinned(1, true);
+            s
+        },
+        doc_titles: std::collections::HashMap::new(),
+        doc_few: DocTabsState::with_tabs(101..=103),
+        doc_empty: DocTabsState::new(),
+        doc_next: 200,
         grid: DataGridState::default(),
         grid_empty: DataGridState::default(),
         grid_loading: DataGridState::default(),
