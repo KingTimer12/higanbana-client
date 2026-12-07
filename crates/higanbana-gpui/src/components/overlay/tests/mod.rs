@@ -6,6 +6,7 @@ mod notifier;
 mod number;
 mod overlay_focus;
 mod popover;
+mod segmented;
 mod select;
 mod tabs;
 mod toast;
