@@ -19,6 +19,11 @@ impl<V> Tree<V> {
         self.focused == Some(id.into())
     }
 
+    /// O foco está num campo de texto secreto (senha)?
+    pub(crate) fn focused_secret_field(&self) -> bool {
+        self.focused_index().is_some_and(|i| matches!(&self.nodes[i].kind, crate::tree::node::NodeKind::TextField(f) if f.data.secret))
+    }
+
     /// Índice do nó focado, se está na árvore atual.
     pub(crate) fn focused_index(&self) -> Option<usize> {
         self.focused.and_then(|id| self.find(id))

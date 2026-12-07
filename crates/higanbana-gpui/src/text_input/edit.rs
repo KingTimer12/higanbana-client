@@ -60,8 +60,9 @@ impl TextInputState {
     /// Substitui a seleção (ou insere no cursor) por `s`. Quebras de linha viram espaço.
     pub fn insert(&mut self, s: &str) {
         let r = self.selection();
+        self.reserve_secret(s.len());
         if s.contains(['\n', '\r']) {
-            let clean = s.replace("\r\n", " ").replace(['\n', '\r'], " ");
+            let clean = zeroize::Zeroizing::new(s.replace("\r\n", " ").replace(['\n', '\r'], " "));
             self.text.replace_range(r.clone(), &clean);
             self.caret = r.start + clean.len();
         } else {
@@ -135,6 +136,7 @@ impl TextInputState {
     pub fn paste(&mut self, clip: &mut dyn Clipboard) -> bool {
         match clip.get_text() {
             Some(t) if !t.is_empty() => {
+                let t = zeroize::Zeroizing::new(t);
                 self.insert(&t);
                 true
             }

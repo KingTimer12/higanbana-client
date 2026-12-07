@@ -171,6 +171,18 @@ impl<'c> Window<'c> {
         Ok(Event::from_raw(&ev).or_else(|| self.poll_event()))
     }
 
+    /// Modo secreto de entrada de texto (campo de senha focado): sem IME no Win32,
+    /// `EnableSecureEventInput` no macOS. Destruir a janela sempre volta ao normal.
+    pub fn set_text_input_secret(&self, secret: bool) {
+        let mode = if secret { sys::hg_text_input_HG_TEXT_INPUT_SECRET } else { sys::hg_text_input_HG_TEXT_INPUT_NORMAL };
+        unsafe { sys::hg_window_set_text_input(self.raw.as_ptr(), mode) };
+    }
+
+    /// O modo secreto está ligado?
+    pub fn text_input_secret(&self) -> bool {
+        unsafe { sys::hg_window_text_input(self.raw.as_ptr()) == sys::hg_text_input_HG_TEXT_INPUT_SECRET }
+    }
+
     /// Cursor do mouse sobre a área cliente.
     pub fn set_cursor(&self, cursor: super::cursor::CursorStyle) {
         unsafe { sys::hg_window_set_cursor(self.raw.as_ptr(), cursor.raw()) };
@@ -220,6 +232,8 @@ impl<'c> Window<'c> {
 impl Drop for Window<'_> {
     fn drop(&mut self) {
         self.wake_target.clear();
+        // O destroy já desliga; explícito aqui para não depender só do core.
+        self.set_text_input_secret(false);
         unsafe { sys::hg_window_destroy(self.raw.as_ptr()) };
     }
 }

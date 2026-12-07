@@ -10,4 +10,4 @@ mod tests;
 
 pub use edit::{Clipboard, ClipboardItem, SystemClipboard};
 pub use keys::InputOutcome;
-pub use state::TextInputState;
+pub use state::{TextInputState, SECRET_CAPACITY};

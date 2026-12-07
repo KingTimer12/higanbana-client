@@ -62,6 +62,8 @@ pub(super) struct Runner<'c, V> {
     pub window_state: WindowState,
     /// Últimas regiões publicadas (só republica se mudarem).
     pub regions: Vec<HitRegion>,
+    /// Último modo secreto enviado à janela (`sync_text_input`).
+    pub text_secret: bool,
 }
 
 pub(super) fn run<V: View>(mut app: App, options: WindowOptions, view: V) -> Result<()> {
@@ -108,6 +110,7 @@ pub(super) fn run<V: View>(mut app: App, options: WindowOptions, view: V) -> Res
         repaint: None,
         window_state: WindowState::default(),
         regions: Vec::new(),
+        text_secret: false,
     };
     r.window_state = r.win.state();
     r.animator.set_reduce_motion(app.reduce_motion);
@@ -179,6 +182,16 @@ impl<V: View> Runner<'_, V> {
         }
     }
 
+    /// Liga o modo secreto da janela (sem IME / entrada segura) só enquanto o foco está
+    /// num campo de senha; o core ignora chamadas repetidas.
+    fn sync_text_input(&mut self) {
+        let secret = self.tree.focused_secret_field();
+        if secret != self.text_secret {
+            self.text_secret = secret;
+            self.win.set_text_input_secret(secret);
+        }
+    }
+
     /// Publica as regiões da barra customizada se mudaram desde o último layout.
     fn publish_regions(&mut self) {
         let mut fresh = Vec::with_capacity(self.regions.len());
@@ -224,6 +237,7 @@ impl<V: View> Runner<'_, V> {
             }
             self.apply(cx);
         }
+        self.sync_text_input();
         self.blink = self.tree.next_blink(now);
         self.tree.resolve_icons(self.scale);
         self.images.prepare(&self.tree);

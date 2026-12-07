@@ -183,6 +183,17 @@ typedef enum hg_cursor {
 hg_result hg_window_set_cursor(hg_window* win, hg_cursor cursor);
 hg_cursor hg_window_cursor(const hg_window* win);
 
+/* Modo de entrada de texto da janela (o runner troca quando o foco muda). */
+typedef enum hg_text_input {
+    HG_TEXT_INPUT_NORMAL = 0,
+    HG_TEXT_INPUT_SECRET  /* campo de senha: sem IME (Win32) e com entrada segura (macOS) */
+} hg_text_input;
+
+/* SECRET desliga o IME (Win32 `ImmAssociateContextEx`) ou liga `EnableSecureEventInput`
+ * (macOS, só enquanto a janela é a principal). Destruir a janela volta ao normal. */
+hg_result hg_window_set_text_input(hg_window* win, hg_text_input mode);
+hg_text_input hg_window_text_input(const hg_window* win);
+
 /* Tamanho mínimo da área cliente em pixels lógicos (0, 0 = sem limite). */
 hg_result hg_window_set_min_size(hg_window* win, float width, float height);
 

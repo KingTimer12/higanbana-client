@@ -6,9 +6,9 @@
 
 use std::path::{Path, PathBuf};
 
-const WINDOWS_LIBS: &[&str] = &["user32", "gdi32", "dxguid", "shell32"];
+const WINDOWS_LIBS: &[&str] = &["user32", "gdi32", "dxguid", "shell32", "imm32"];
 const MACOS_FRAMEWORKS: &[&str] =
-    &["Cocoa", "QuartzCore", "Metal", "CoreText", "CoreGraphics", "CoreFoundation"];
+    &["Cocoa", "QuartzCore", "Metal", "CoreText", "CoreGraphics", "CoreFoundation", "Carbon"];
 
 /// Só macOS compila estas pastas.
 const MACOS_ONLY: &[&str] = &["platform/macos", "backends/metal"];

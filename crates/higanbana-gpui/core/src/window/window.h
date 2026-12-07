@@ -35,10 +35,13 @@ struct hg_window {
     WINDOWPLACEMENT saved_place;  /* antes do fullscreen */
     LONG_PTR       saved_style;
     float          min_w, min_h;  /* tamanho mínimo lógico da área cliente (0 = sem) */
+    hg_text_input  text_input;    /* calloc = HG_TEXT_INPUT_NORMAL */
 };
 
 /* Converte uma mensagem Win32 em evento; 1 se tratou. */
 int  hg__window_translate(hg_window* win, UINT msg, WPARAM wp, LPARAM lp);
+/* Reaplica o IME conforme win->text_input (depois de recriar a HWND). */
+void hg__window_apply_text_input(hg_window* win);
 /* WM_SETCURSOR: aplica o cursor da janela na área cliente; 1 se tratou. */
 int  hg__window_on_setcursor(hg_window* win, LPARAM lp);
 /* Troca a HWND por uma idêntica (antes de prender o OpenGL depois de outro backend). */
@@ -78,6 +81,8 @@ struct hg_window {
     int            fullscreen;
     int            active;
     float          min_w, min_h;
+    hg_text_input  text_input;    /* calloc = HG_TEXT_INPUT_NORMAL */
+    int            secure_on;     /* EnableSecureEventInput pendente (contador global do SO) */
     int            cursor_hidden; /* [NSCursor hide] pendente (HG_CURSOR_NONE) */
     atomic_int     wake_pending;  /* hg_window_wake de outra thread */
 };

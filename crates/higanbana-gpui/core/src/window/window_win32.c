@@ -158,6 +158,7 @@ hg_result hg__window_recreate_hwnd(hg_window* win) {
     SetWindowLongPtrW(fresh, GWLP_USERDATA, (LONG_PTR)win);
     SetWindowLongPtrW(old, GWLP_USERDATA, 0);
     win->hwnd = fresh;
+    if (win->text_input != HG_TEXT_INPUT_NORMAL) hg__window_apply_text_input(win);
     win->nc_tracking = win->nc_hover = 0;
     DestroyWindow(old);
     win->active = GetForegroundWindow() == fresh;
@@ -168,6 +169,7 @@ hg_result hg__window_recreate_hwnd(hg_window* win) {
 void hg_window_destroy(hg_window* win) {
     if (!win) return;
     SetWindowLongPtrW(win->hwnd, GWLP_USERDATA, 0);
+    hg_window_set_text_input(win, HG_TEXT_INPUT_NORMAL);
     for (hg_window** p = &win->ctx->windows; *p; p = &(*p)->next)
         if (*p == win) { *p = win->next; break; }
     win->ctx->backend->detach(win->ctx, win);

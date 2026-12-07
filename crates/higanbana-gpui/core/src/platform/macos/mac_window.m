@@ -7,6 +7,7 @@
  * pontos (= pixels lógicos); width/height da janela em pixels físicos (pontos * backingScale). */
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/CAMetalLayer.h>
+#import <Carbon/Carbon.h> /* EnableSecureEventInput */
 #include "window.h"
 #include "error.h"
 #include "hgui_internal.h"
@@ -32,6 +33,25 @@ static uint32_t mods_from(NSEventModifierFlags f) {
     if (f & NSEventModifierFlagCapsLock) m |= HG_MOD_CAPS;
     return m;
 }
+
+/* Entrada segura só com campo secreto focado E janela principal: o contador do SO é
+ * global, então cada janela liga/desliga uma vez só (secure_on). */
+static void sync_secure(hg_window* win) {
+    int want = win->text_input == HG_TEXT_INPUT_SECRET && win->active;
+    if (want == win->secure_on) return;
+    if (want) EnableSecureEventInput();
+    else DisableSecureEventInput();
+    win->secure_on = want;
+}
+
+hg_result hg_window_set_text_input(hg_window* win, hg_text_input mode) {
+    if (!win || (unsigned)mode > HG_TEXT_INPUT_SECRET) return hg__fail(HG_ERR_INVALID, "hg_window_set_text_input: argumento inválido");
+    win->text_input = mode;
+    sync_secure(win);
+    return HG_OK;
+}
+
+hg_text_input hg_window_text_input(const hg_window* win) { return win ? win->text_input : HG_TEXT_INPUT_NORMAL; }
 
 int hg_keyboard_caps_lock(void) {
     return ([NSEvent modifierFlags] & NSEventModifierFlagCapsLock) != 0;
@@ -375,6 +395,7 @@ static NSString* plain(id s) { return [s isKindOfClass:[NSAttributedString class
 - (void)focusChanged:(BOOL)active {
     if (!self.hg) return;
     self.hg->active = active;
+    sync_secure(self.hg);
     update_state(self.hg);
 }
 - (void)windowDidBecomeKey:(NSNotification*)n { [self focusChanged:YES]; }
@@ -519,6 +540,8 @@ void hg_window_destroy(hg_window* win) {
     if (!win) return;
     @autoreleasepool {
         HGWindow* w = (__bridge HGWindow*)win->nswindow;
+        win->text_input = HG_TEXT_INPUT_NORMAL;
+        sync_secure(win); /* nunca deixar a entrada segura ligada depois de fechar */
         w.hg = NULL;
         view_of(win).hg = NULL;
         for (hg_window** p = &win->ctx->windows; *p; p = &(*p)->next)

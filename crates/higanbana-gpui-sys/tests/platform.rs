@@ -65,3 +65,14 @@ fn caps_lock_query_is_boolean() {
     let v = unsafe { hg_keyboard_caps_lock() };
     assert!(v == 0 || v == 1, "{v}");
 }
+
+#[test]
+fn text_input_mode_round_trip() {
+    let f = Fixture::new();
+    assert_eq!(unsafe { hg_window_text_input(f.win) }, hg_text_input_HG_TEXT_INPUT_NORMAL);
+    assert_eq!(unsafe { hg_window_set_text_input(f.win, hg_text_input_HG_TEXT_INPUT_SECRET) }, OK);
+    assert_eq!(unsafe { hg_window_text_input(f.win) }, hg_text_input_HG_TEXT_INPUT_SECRET);
+    assert_eq!(unsafe { hg_window_set_text_input(f.win, hg_text_input_HG_TEXT_INPUT_NORMAL) }, OK);
+    assert_eq!(unsafe { hg_window_text_input(f.win) }, hg_text_input_HG_TEXT_INPUT_NORMAL);
+    assert_eq!(unsafe { hg_window_set_text_input(f.win, 7) }, HG_ERR_INVALID as i32);
+}

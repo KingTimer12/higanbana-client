@@ -1308,6 +1308,7 @@ dependencies = [
  "serde_json",
  "taffy",
  "unicode-segmentation",
+ "zeroize",
 ]
 
 [[package]]

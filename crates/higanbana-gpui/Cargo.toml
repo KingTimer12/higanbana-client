@@ -23,6 +23,8 @@ unicode-segmentation = "1.13.3"
 resvg = { version = "0.45", default-features = false }
 libloading = { workspace = true, optional = true }
 serde_json.workspace = true
+# Buffer de senha zerado ao soltar/crescer (`TextInputState::secret`).
+zeroize = "1"
 # Mesma versão do build do -sys (=30.0.1): WGSL -> HLSL/GLSL/SPIR-V/MSL dos shaders do usuário.
 naga = { version = "=30.0.1", optional = true, default-features = false, features = ["wgsl-in", "hlsl-out", "glsl-out", "spv-out", "msl-out"] }
 

@@ -1,6 +1,7 @@
 /* cursor.c — cursor do mouse por janela, aplicado em WM_SETCURSOR. */
 #include "window.h"
 #include "error.h"
+#include <imm.h>
 
 /* NULL = sem cursor (HG_CURSOR_NONE). */
 static HCURSOR load(hg_cursor c);
@@ -42,3 +43,20 @@ int hg__window_on_setcursor(hg_window* win, LPARAM lp) {
     SetCursor(load(win->cursor));
     return 1;
 }
+
+/* ---- Modo de entrada de texto (IME) ------------------------------------ */
+
+void hg__window_apply_text_input(hg_window* win) {
+    /* NULL + 0 desassocia o IME da janela; IACE_DEFAULT devolve o contexto padrão. */
+    ImmAssociateContextEx(win->hwnd, NULL, win->text_input == HG_TEXT_INPUT_SECRET ? 0 : IACE_DEFAULT);
+}
+
+hg_result hg_window_set_text_input(hg_window* win, hg_text_input mode) {
+    if (!win || (unsigned)mode > HG_TEXT_INPUT_SECRET) return hg__fail(HG_ERR_INVALID, "hg_window_set_text_input: argumento inválido");
+    if (win->text_input == mode) return HG_OK;
+    win->text_input = mode;
+    hg__window_apply_text_input(win);
+    return HG_OK;
+}
+
+hg_text_input hg_window_text_input(const hg_window* win) { return win ? win->text_input : HG_TEXT_INPUT_NORMAL; }
