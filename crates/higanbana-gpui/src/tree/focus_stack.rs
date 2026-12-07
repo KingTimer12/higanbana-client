@@ -54,12 +54,22 @@ impl<V> Tree<V> {
                 continue;
             }
             let e = self.overlay_focus.remove(i);
-            let lost = self.focused.is_none_or(|f| f == e.key || self.find(f).is_none());
+            let lost = self.focused.is_none_or(|f| f == e.key || self.find(f).is_none() || self.in_closing(f, e.key));
             if e.modal && lost && self.focused != e.prev {
                 self.focused = e.prev;
                 self.focus_moved = true;
             }
         }
+    }
+
+    /// `focused` está dentro do mesmo overlay que `key` (o que está saindo e ainda anima)?
+    /// Cobre o foco num campo do modal que fecha, não só no seu `autofocus`.
+    fn in_closing(&self, focused: ElementId, key: ElementId) -> bool {
+        let (Some(f), Some(k)) = (self.find(focused), self.find(key)) else { return false };
+        self.overlays.iter().any(|o| {
+            let r = o.root as usize..self.nodes[o.root as usize].end as usize;
+            r.contains(&f) && r.contains(&k)
+        })
     }
 
     /// A última reconstrução mudou o foco (e zera o aviso).
