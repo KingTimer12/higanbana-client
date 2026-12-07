@@ -3,6 +3,7 @@ pub(super) const LUCIDE: &[(&str, &[u8])] = &[
     ("align-center", include_bytes!("../../icons/lucide/align-center.svg")),
     ("align-left", include_bytes!("../../icons/lucide/align-left.svg")),
     ("align-right", include_bytes!("../../icons/lucide/align-right.svg")),
+    ("arrow-big-up", include_bytes!("../../icons/lucide/arrow-big-up.svg")),
     ("arrow-down", include_bytes!("../../icons/lucide/arrow-down.svg")),
     ("arrow-left", include_bytes!("../../icons/lucide/arrow-left.svg")),
     ("arrow-right", include_bytes!("../../icons/lucide/arrow-right.svg")),

@@ -32,6 +32,8 @@ pub struct Input<'a, V, L> {
     prefix: Option<&'static str>,
     kit: bool,
     cbs: Callbacks<V>,
+    /// Recuo à direita (espaço para botões sobrepostos, como no `PasswordInput`).
+    pad_right: f32,
 }
 
 impl<'a, V: 'static, L> Input<'a, V, L>
@@ -51,7 +53,8 @@ where
             height: 36.0,
             prefix: None,
             kit: false,
-            cbs: Callbacks { change: None, submit: None },
+            cbs: Callbacks { change: None, submit: None, key: None },
+            pad_right: 12.0,
         }
     }
 
@@ -103,6 +106,18 @@ where
         self
     }
 
+    /// Recuo interno à direita (padrão 12).
+    pub(crate) fn pad_right(mut self, px: f32) -> Self {
+        self.pad_right = px;
+        self
+    }
+
+    /// Gancho que vê toda tecla antes da edição.
+    pub(crate) fn on_key_hook(mut self, f: super::input_keys::KeyFn<V>) -> Self {
+        self.cbs.key = Some(f);
+        self
+    }
+
     /// Chamado a cada edição do texto, com o texto novo.
     pub fn on_change(mut self, f: impl Fn(&mut V, &str, &mut EventCx) + 'static) -> Self {
         self.cbs.change = Some(Rc::new(f) as TextFn<V>);
@@ -130,6 +145,7 @@ where
             .w(if prefix.is_some() { pct(100.0) } else { width })
             .h(self.height)
             .px(12.0)
+            .pr(self.pad_right)
             .when(prefix.is_some(), |e| e.pl(32.0))
             .py(4.0)
             .rounded(t.radius - 2.0)

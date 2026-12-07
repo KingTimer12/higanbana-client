@@ -30,7 +30,11 @@ pub(crate) fn patch_field<V>(e: &mut Element<V>, state: &TextInputState, passwor
         f.placeholder = p;
     }
     if password {
-        f.text = mask(&state.text);
+        // A cópia em claro feita pelo `text_field` é zerada antes de virar bolinhas.
+        let masked = mask(&state.text);
+        zeroize::Zeroize::zeroize(&mut f.text);
+        f.text = masked;
+        f.secret = true;
         f.caret = masked_index(&state.text, state.caret);
         f.anchor = masked_index(&state.text, state.anchor);
     }

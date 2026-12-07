@@ -155,7 +155,7 @@ impl<V: 'static> Component<V> for Command<'_, V> {
         let change = self.on_query.clone().map(|f| -> Rc<dyn Fn(&mut V, &str, &mut EventCx)> {
             Rc::new(move |v: &mut V, q: &str, cx: &mut EventCx| f(v, q, cx))
         });
-        let mut field = attach(field, field_lens, false, Callbacks { change, submit: None });
+        let mut field = attach(field, field_lens, false, Callbacks { change, submit: None, key: None });
         // Setas e Enter vão para a lista antes do campo (que usaria Up/Down como Home/End).
         let (lens, confirm) = (self.lens.clone(), self.on_confirm.clone());
         let list_id = Self::list_id(id);

@@ -9,6 +9,7 @@ pub mod icons;
 pub mod liquid_glass;
 pub mod menu;
 pub mod overlay;
+pub mod password;
 pub mod popover;
 pub mod progress;
 pub mod radio;
@@ -46,6 +47,7 @@ pub const SECTIONS: &[Section] = &[
     s("Básicos", "Carousel", "Fileira ou banner com deslize, setas e auto-avanço sem timer.", basic::carousel),
     s("Básicos", "Tag, Link, Breadcrumb, Menu, Abas", "Peças do kit usadas nas telas do acervo.", basic::kit_extras),
     s("Formulário", "Input", "Campo de texto de uma linha, com senha, inválido e desabilitado.", form::input),
+    s("Formulário", "PasswordInput", "Senha com revelar, aviso de Caps Lock, senha salva, barra de força e tremida de erro.", password::password),
     s("Formulário", "Checkbox", "Marca uma opção; aceita estado indeterminado.", form::checkbox),
     s("Formulário", "Switch", "Liga e desliga uma configuração na hora.", form::switch),
     s("Formulário", "RadioGroup", "Escolha única entre poucas opções, empilhadas ou em linha.", radio::radio),

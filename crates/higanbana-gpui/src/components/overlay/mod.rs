@@ -5,7 +5,7 @@
 //! na view do usuário e é alterado por callbacks ou por uma lente `|v| &mut v.campo`.
 mod command;
 mod command_state;
-mod common;
+pub(crate) mod common;
 mod context_menu;
 mod dialog;
 mod dropdown_menu;

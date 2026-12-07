@@ -8,12 +8,12 @@ use crate::theme::Theme;
 use std::rc::Rc;
 
 /// Lente da view para o estado do componente (`|v| &mut v.campo`).
-pub(super) type Lens<V, S> = Rc<dyn Fn(&mut V) -> &mut S>;
+pub(crate) type Lens<V, S> = Rc<dyn Fn(&mut V) -> &mut S>;
 /// Callback de mudança de valor.
 pub(super) type OnChange<V, T> = Rc<dyn Fn(&mut V, T, &mut EventCx)>;
 
 /// Id filho estável derivado de `id` (sem alocar).
-pub(super) fn sub(id: ElementId, part: &str) -> ElementId {
+pub(crate) fn sub(id: ElementId, part: &str) -> ElementId {
     ElementId(id.0.rotate_left(17) ^ ElementId::from(part).0)
 }
 

@@ -1,4 +1,4 @@
-//! Componentes do grupo `form`: Input, Checkbox, Switch e Slider (shadcn/ui new-york).
+//! Componentes do grupo `form`: Input, PasswordInput, Checkbox, Switch e Slider (shadcn/ui new-york).
 //!
 //! O estado mora na view; o componente recebe o valor atual e devolve mudanças por
 //! callbacks (`on_change`). Todos viram `Element<V>` via `Component::render(cx)`.
@@ -6,6 +6,8 @@ mod checkbox;
 mod input;
 pub(crate) mod input_keys;
 pub(crate) mod password;
+mod password_input;
+mod password_state;
 mod radio;
 mod slider;
 mod slider_value;
@@ -18,6 +20,8 @@ pub(crate) mod test_util;
 #[cfg(test)]
 mod tests_input;
 #[cfg(test)]
+mod tests_password;
+#[cfg(test)]
 mod tests_slider;
 #[cfg(test)]
 mod tests_toggle;
@@ -26,6 +30,8 @@ mod tests_radio;
 
 pub use checkbox::{CheckState, Checkbox};
 pub use input::Input;
+pub use password_input::{PasswordInput, SAVED_PLACEHOLDER};
+pub use password_state::{shake_offset, PasswordState, Strength, SHAKE_DURATION};
 pub use radio::RadioGroup;
 pub use slider::Slider;
 pub use switch::Switch;
