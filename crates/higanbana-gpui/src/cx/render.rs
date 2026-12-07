@@ -60,6 +60,19 @@ impl<'a, V: ?Sized> RenderCx<'a, V> {
         self
     }
 
+    /// Carrega de `tree` o que o `App` passa a cada render: rolagem, caixas
+    /// (`track_bounds`), hover e o tamanho da janela. Para renders fora do `App`
+    /// (benches, testes de layout).
+    pub fn load_tree_state(&mut self, tree: &crate::tree::Tree<V>, viewport: crate::geometry::Size)
+    where
+        V: Sized,
+    {
+        (self.scroll, self.scroll_view, self.scroll_xy) = tree.scroll_info();
+        self.bounds = tree.tracked_bounds();
+        self.hovered = tree.hovered_ids();
+        self.viewport = viewport;
+    }
+
     /// Acorda o app de outra thread (ex.: `video::Player` com quadro novo).
     pub fn waker(&self) -> Waker {
         self.waker.clone()
