@@ -108,7 +108,14 @@ impl VirtualList {
         };
         let mut col = div().flex_col().flex_shrink_0().gap(gap).absolute().top(r.top).left(0.0).right(0.0);
         for i in r.start..r.end {
-            col = col.child(item(i, cx).flex_shrink_0());
+            // Cada item ocupa exatamente a altura declarada. Se o conteúdo medisse outra coisa,
+            // a faixa (posicionada pelas alturas declaradas) pularia ao trocar o primeiro item.
+            let h = match &self.items {
+                Items::Heights(hs) => hs[i],
+                Items::Uniform(_, h) => *h,
+                Items::Axis(a) => a.size(i),
+            };
+            col = col.child(div().flex_col().flex_shrink_0().h(h).child(item(i, cx).flex_shrink_0()));
         }
         let body = div().flex_shrink_0().w_full().h(r.total).child(col);
         scroll(self.id).rerender_on_scroll().size_full().child(body)
