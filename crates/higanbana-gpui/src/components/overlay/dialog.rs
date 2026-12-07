@@ -1,10 +1,16 @@
 //! Dialog (shadcn): modal centralizado com fundo escurecido, título, descrição,
 //! conteúdo, rodapé e botão "×". Escape, clique fora e "×" pedem fechamento.
-use crate::components::basic::Component;
+//!
+//! Cabeçalho e rodapé ficam fixos; o corpo rola (`scroll`) quando o painel passa da
+//! altura máxima (a da viewport menos uma margem). Diálogos empilham: o Escape fecha só
+//! o do topo (`dismiss_top`), o foco fica preso no do topo e volta ao de baixo ao fechar.
+//! Entrada: fundo com fade e conteúdo com escala 0,95 → 1 em mola (`reduce_motion` vale).
+use crate::components::basic::{Button, Component, Spinner};
 use super::common::{close_button, nothing, panel, presence, sub, OnChange};
+use crate::anim::Transition;
 use crate::color::rgba;
 use crate::cx::{EventCx, RenderCx};
-use crate::element::{div, overlay, text, Anchor, Element, ElementId};
+use crate::element::{div, overlay, scroll, text, Anchor, Element, ElementId};
 use crate::style::Styled;
 use std::borrow::Cow;
 use std::rc::Rc;
@@ -18,17 +24,61 @@ pub struct Dialog<V> {
     description: Option<Cow<'static, str>>,
     body: Vec<Element<V>>,
     footer: Vec<Element<V>>,
+    cancel: Option<Button<V>>,
+    primary: Option<Button<V>>,
     width: f32,
+    size: Option<DialogSize>,
+    busy: bool,
     kit: bool,
+}
+
+/// Largura do diálogo (shadcn `max-w-*`). `Full` ocupa a janela menos [`DIALOG_MARGIN`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum DialogSize {
+    /// 384 px (`max-w-sm`): confirmações curtas.
+    Sm,
+    /// 512 px (`max-w-lg`): o padrão.
+    #[default]
+    Md,
+    /// 672 px (`max-w-2xl`).
+    Lg,
+    /// 896 px (`max-w-4xl`).
+    Xl,
+    /// Janela inteira menos a margem, em largura e altura.
+    Full,
+}
+
+impl DialogSize {
+    /// Largura em px; `None` para `Full` (depende da viewport).
+    pub fn width(self) -> Option<f32> {
+        match self {
+            DialogSize::Sm => Some(384.0),
+            DialogSize::Md => Some(512.0),
+            DialogSize::Lg => Some(672.0),
+            DialogSize::Xl => Some(896.0),
+            DialogSize::Full => None,
+        }
+    }
 }
 
 /// Folga que o overlay já guarda da borda da janela.
 const OVERLAY_EDGE: f32 = 4.0;
+/// Distância mínima entre o painel e cada borda da janela (altura máxima e `Full`).
+pub const DIALOG_MARGIN: f32 = 16.0;
+/// Mola da escala de entrada do conteúdo (0,95 → 1).
+const SCALE_SPRING: Transition = Transition::spring(300.0, 26.0);
+/// Escala do conteúdo fechado (ponto de partida da entrada).
+const SCALE_FROM: f32 = 0.95;
 
 impl<V: 'static> Dialog<V> {
     pub fn new(id: impl Into<ElementId>, open: bool) -> Self {
         let id = id.into();
-        Self { id, open, on_open_change: None, title: None, description: None, body: Vec::new(), footer: Vec::new(), width: 512.0, kit: false }
+        Self { id, open, on_open_change: None, title: None, description: None, body: Vec::new(), footer: Vec::new(), cancel: None, primary: None, width: 512.0, size: None, busy: false, kit: false }
+    }
+
+    /// Id do corpo rolável (para `scroll_to`/`scroll_offset`).
+    pub fn body_id(id: impl Into<ElementId>) -> ElementId {
+        sub(id.into(), "corpo")
     }
 
     /// Id do botão "×" (recebe o foco quando o diálogo abre; volta ao fechar).
@@ -65,13 +115,38 @@ impl<V: 'static> Dialog<V> {
         self
     }
 
-    /// Largura máxima do painel (padrão 512, `max-w-lg`).
+    /// Botão secundário do rodapé (ex.: "Cancelar"), depois das ações de `footer`.
+    pub fn cancel(mut self, b: Button<V>) -> Self {
+        self.cancel = Some(b);
+        self
+    }
+
+    /// Botão primário do rodapé (o último à direita); ganha spinner com `busy`.
+    pub fn primary(mut self, b: Button<V>) -> Self {
+        self.primary = Some(b);
+        self
+    }
+
+    /// Ocupado (salvando...): desabilita os botões do rodapé e o "×", põe um spinner no
+    /// primário e ignora Escape e clique fora até terminar.
+    pub fn busy(mut self, busy: bool) -> Self {
+        self.busy = busy;
+        self
+    }
+
+    /// Largura por tamanho nomeado (substitui `width`).
+    pub fn size(mut self, s: DialogSize) -> Self {
+        self.size = Some(s);
+        self
+    }
+
     /// Visual do gpui-kit: abre a 1/10 da altura (não no centro), padding 16 e título menor.
     pub fn kit(mut self) -> Self {
         self.kit = true;
         self
     }
 
+    /// Largura do painel em px (padrão 512, `max-w-lg`); prefira [`Dialog::size`].
     pub fn width(mut self, w: f32) -> Self {
         self.width = w;
         self
@@ -91,8 +166,11 @@ impl<V: 'static> Component<V> for Dialog<V> {
         if t <= 0.001 {
             return nothing();
         }
+        let scale = cx.animate_from(sub(self.id, "escala"), SCALE_FROM, if self.open { 1.0 } else { SCALE_FROM }, SCALE_SPRING);
         let theme = cx.theme();
         let ring = cx.focus().visible;
+        let vp = cx.viewport();
+        let busy = self.busy;
         let change = self.on_open_change;
         let close = move |v: &mut V, cx: &mut EventCx| {
             if let Some(f) = &change {
@@ -103,9 +181,11 @@ impl<V: 'static> Component<V> for Dialog<V> {
         let close_id = Self::close_id(self.id);
         let close_btn = {
             let close = close.clone();
-            close_button(Self::close_id(self.id), theme, ring).on_click(move |v, _, cx| close(v, cx))
+            close_button(Self::close_id(self.id), theme, ring)
+                .on_click(move |v, _, cx| close(v, cx))
+                .when(busy, |e| e.opacity(0.5).disabled(true))
         };
-        let mut header = div().flex_col().gap(6.0).pr(24.0);
+        let mut header = div().flex_col().flex_shrink_0().gap(6.0).pr(24.0);
         if let Some(title) = self.title {
             let size = if self.kit { theme.typography.base } else { theme.typography.lg };
             header = header.child(text(title).text_size(size).font_weight(600).text_color(theme.foreground));
@@ -113,24 +193,66 @@ impl<V: 'static> Component<V> for Dialog<V> {
         if let Some(d) = self.description {
             header = header.child(text(d).text_color(theme.muted_foreground));
         }
+        // Altura máxima: viewport menos margens (no kit, menos também o recuo do topo).
+        let top = if self.kit { (vp.height / 10.0 - OVERLAY_EDGE).max(0.0) } else { 0.0 };
+        let max_h = (vp.height - top - 2.0 * DIALOG_MARGIN).max(0.0);
+        let full = self.size == Some(DialogSize::Full);
+        let width = match self.size {
+            Some(DialogSize::Full) => (vp.width - 2.0 * DIALOG_MARGIN).max(0.0),
+            Some(s) => s.width().unwrap_or(self.width).min((vp.width - 2.0 * DIALOG_MARGIN).max(0.0)),
+            None => self.width,
+        };
+        let pad = if self.kit { 16.0 } else { 24.0 };
+        let body = scroll(Self::body_id(self.id)).min_h(0.0).gap(16.0).when(full, |e| e.flex_grow()).children(self.body);
         let mut p = panel(theme)
             .id(self.id)
             .relative()
-            .w(self.width)
-            .p(if self.kit { 16.0 } else { 24.0 })
+            .w(width)
+            .max_h(max_h)
+            .when(full, |e| e.h(max_h))
+            .p(pad)
             .gap(16.0)
             .bg(theme.background)
-            .mt(8.0 * (1.0 - t))
             .opacity(t)
+            .scale(scale)
             .child(header)
-            .children(self.body);
-        if !self.footer.is_empty() {
-            p = p.child(div().justify_end().gap(8.0).children(self.footer));
+            .child(body);
+        let has_footer = !self.footer.is_empty() || self.cancel.is_some() || self.primary.is_some();
+        if has_footer {
+            let custom = (!self.footer.is_empty())
+                .then(|| div().gap(8.0).children(self.footer).when(busy, |e| e.opacity(0.5).disabled(true)));
+            let cancel = self.cancel.map(|b| {
+                let off = busy || b.is_disabled();
+                b.disabled(off).render(cx)
+            });
+            let spinner = busy.then(|| Spinner::new(sub(self.id, "ocupado")).size(14.0).render(cx));
+            let primary = self.primary.map(|b| {
+                let off = busy || b.is_disabled();
+                let b = b.disabled(off);
+                match spinner {
+                    Some(s) => b.icon(s),
+                    None => b,
+                }
+                .render(cx)
+            });
+            p = p.child(div().flex_shrink_0().justify_end().gap(8.0).children(custom).children(cancel).children(primary));
         }
         p = p.child(div().absolute().top(16.0).right(16.0).child(close_btn));
-        let (anchor, p) = if self.kit { (Anchor::window(0.5, 0.0), div().pt((cx.viewport().height / 10.0 - OVERLAY_EDGE).max(0.0)).child(p)) } else { (Anchor::center(), p) };
+        // Embrulhado: a raiz do overlay tem o `max_h` trocado pelo da janela, o painel não.
+        let (anchor, p) = if self.kit { (Anchor::window(0.5, 0.0), div().pt(top).child(p)) } else { (Anchor::center(), div().child(p)) };
         let o = overlay(anchor, p).backdrop(rgba(0x0000_00cc).fade(t));
         // Fechando: sem modal nem dismiss, só a animação de saída.
-        if self.open { o.modal().autofocus(close_id).on_dismiss(close).into() } else { o.into() }
+        if !self.open {
+            return o.into();
+        }
+        // Ocupado: continua modal, mas Escape e clique fora não fecham.
+        o.modal()
+            .autofocus(close_id)
+            .on_dismiss(move |v, cx| {
+                if !busy {
+                    close(v, cx)
+                }
+            })
+            .into()
     }
 }

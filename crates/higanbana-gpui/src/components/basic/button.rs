@@ -64,6 +64,11 @@ impl<V> Button<V> {
         self
     }
 
+    /// Está desabilitado? (o `Dialog` ocupado soma o próprio estado a este.)
+    pub fn is_disabled(&self) -> bool {
+        self.disabled
+    }
+
     /// Ocupa toda a largura do pai.
     pub fn full_width(mut self) -> Self {
         self.full_width = true;
