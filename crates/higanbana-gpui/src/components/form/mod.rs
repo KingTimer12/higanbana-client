@@ -5,6 +5,8 @@
 mod checkbox;
 mod file_field;
 mod input;
+mod key_value_list;
+mod key_value_state;
 mod number_input;
 mod number_value;
 pub(crate) mod input_keys;
@@ -24,6 +26,8 @@ pub(crate) mod test_util;
 #[cfg(test)]
 mod tests_input;
 #[cfg(test)]
+mod tests_key_value;
+#[cfg(test)]
 mod tests_number;
 #[cfg(test)]
 mod tests_segmented;
@@ -39,6 +43,8 @@ mod tests_radio;
 pub use checkbox::{CheckState, Checkbox};
 pub use file_field::FileField;
 pub use input::Input;
+pub use key_value_list::KeyValueList;
+pub use key_value_state::{reorder_index, KeyValueRow, KeyValueState};
 pub use number_input::{NumberInput, NumberState};
 pub use number_value::{parse_number, NumberRange};
 pub use password_input::{PasswordInput, SAVED_PLACEHOLDER};
