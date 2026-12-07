@@ -60,7 +60,7 @@ pub const SECTIONS: &[Section] = &[
     s("Formulário", "SegmentedControl", "Escolha única em segmentos; o indicador desliza com mola.", fields::segmented),
     s("Formulário", "FileField", "Caminho de arquivo com botão Procurar….", fields::file_field),
     s("Formulário", "KeyValueList", "Pares chave e valor com adicionar, remover e reordenar arrastando.", fields::key_value),
-    s("Sobreposição", "Dialog", "Janela modal sobre a página; fecha com Escape ou clique fora.", overlay::dialog_section),
+    s("Sobreposição", "Dialog", "Janela modal: tamanhos, ocupado, pilha, confirmação e corpo longo; fecha com Escape ou clique fora.", overlay::dialog_section),
     s("Sobreposição", "Tabs", "Alterna entre painéis de conteúdo relacionados.", overlay::tabs),
     s("Sobreposição", "Select", "Lista suspensa para escolher uma opção.", overlay::select),
     s("Sobreposição", "Popover", "Painel preso a um botão; fecha com Escape ou clique fora.", popover::popover),

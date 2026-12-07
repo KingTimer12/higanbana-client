@@ -29,6 +29,7 @@ pub struct Gallery {
     pub volume: f32,
     pub opacity: f32,
     pub dialog: bool,
+    pub dlg: sections::overlay::DialogDemo,
     pub tab: usize,
     pub genre: SelectState,
     pub tip: TooltipState,
@@ -81,6 +82,7 @@ impl View for Gallery {
         let footer = shell::footer(cx);
         let page = sections::page(self, cx);
         let dialog = sections::overlay::dialog(self, cx);
+        let dialogs = sections::overlay::dialog_demos(self, cx);
         let toaster = Toaster::new("toaster", &self.toasts, |v: &mut Gallery| &mut v.toasts).render(cx);
         let notifier = Notifier::new("avisos", &self.notes, |v: &mut Gallery| &mut v.notes).render(cx);
         let line = |c| div().h(1.0).flex_shrink_0().bg(c);
@@ -102,6 +104,7 @@ impl View for Gallery {
             .child(line(border))
             .child(footer)
             .child(dialog)
+            .child(dialogs)
             .child(toaster)
             .child(notifier)
     }
@@ -157,6 +160,7 @@ fn main() {
         volume: 40.0,
         opacity: 0.75,
         dialog: state == "dialog",
+        dlg: sections::overlay::DialogDemo::default(),
         tab: 0,
         genre: SelectState { open: state == "select", ..SelectState::with_selected(Some(1)) },
         tip: TooltipState::default(),
