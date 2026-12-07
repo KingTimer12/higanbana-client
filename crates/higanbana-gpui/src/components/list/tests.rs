@@ -188,7 +188,7 @@ fn roda_rola_a_lista_virtual() {
     let theme = Theme::dark();
     let mut anim = Animator::default();
     let mut tree: Tree<V> = Tree::default();
-    let mut frame = |tree: &mut Tree<V>, anim: &mut Animator| {
+    let frame = |tree: &mut Tree<V>, anim: &mut Animator| {
         anim.begin();
         let mut cx = RenderCx::new(&theme, BackendKind::Auto, &[], Default::default(), anim);
         cx.viewport = size(800.0, 600.0);
