@@ -1,4 +1,5 @@
 //! Testes dos overlays sem GPU: render com relógio controlado + árvore + eventos.
+mod combobox;
 mod command;
 mod context_menu;
 mod dialog;

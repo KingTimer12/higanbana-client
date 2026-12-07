@@ -3,6 +3,8 @@
 //! Todos seguem o mesmo padrão: `Comp::new(id, ...)` + métodos encadeados +
 //! `.render(cx)` devolvendo `Element<V>`. O estado (aberto, seleção, fila) mora
 //! na view do usuário e é alterado por callbacks ou por uma lente `|v| &mut v.campo`.
+mod combobox;
+mod combobox_state;
 mod command;
 mod command_state;
 pub(crate) mod common;
@@ -23,6 +25,8 @@ mod tooltip;
 #[cfg(test)]
 pub(crate) mod tests;
 
+pub use combobox::{ComboItem, Combobox};
+pub use combobox_state::{show_create, ComboboxState};
 pub use command::{Command, CommandGroup, CommandItem};
 pub use command_state::CommandState;
 pub use context_menu::ContextMenu;
