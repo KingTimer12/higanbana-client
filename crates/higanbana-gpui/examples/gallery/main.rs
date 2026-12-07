@@ -69,6 +69,7 @@ pub struct Gallery {
     pub grid_edits: std::collections::HashMap<(usize, usize), String>,
     pub grid_note: String,
     pub tree_demo: sections::data::TreeDemo,
+    pub fields: sections::fields::FieldsDemo,
 }
 
 impl View for Gallery {
@@ -202,6 +203,7 @@ fn main() {
         grid_edits: Default::default(),
         grid_note: String::new(),
         tree_demo: sections::data::TreeDemo::new(),
+        fields: sections::fields::FieldsDemo::new(),
     };
     view.tip.visible = state == "tooltip";
     if state == "toast" {

@@ -3,6 +3,7 @@ pub mod anim;
 pub mod basic;
 pub mod command;
 pub mod data;
+pub mod fields;
 pub mod form;
 pub mod glass;
 pub mod icons;
@@ -46,12 +47,19 @@ pub const SECTIONS: &[Section] = &[
     s("Básicos", "VirtualList", "Lista que só constrói os itens visíveis; alturas variáveis.", basic::virtual_list),
     s("Básicos", "Carousel", "Fileira ou banner com deslize, setas e auto-avanço sem timer.", basic::carousel),
     s("Básicos", "Tag, Link, Breadcrumb, Menu, Abas", "Peças do kit usadas nas telas do acervo.", basic::kit_extras),
+    s("Básicos", "Callout", "Aviso em bloco: info, aviso, erro e sucesso, com ação opcional.", fields::callout),
     s("Formulário", "Input", "Campo de texto de uma linha, com senha, inválido e desabilitado.", form::input),
     s("Formulário", "PasswordInput", "Senha com revelar, aviso de Caps Lock, senha salva, barra de força e tremida de erro.", password::password),
     s("Formulário", "Checkbox", "Marca uma opção; aceita estado indeterminado.", form::checkbox),
     s("Formulário", "Switch", "Liga e desliga uma configuração na hora.", form::switch),
     s("Formulário", "RadioGroup", "Escolha única entre poucas opções, empilhadas ou em linha.", radio::radio),
     s("Formulário", "Slider", "Escolhe um valor num intervalo arrastando ou com as setas.", form::slider),
+    s("Formulário", "Form e Field", "Rótulo em cima ou à esquerda, obrigatório, ajuda e erro; seção recolhível; Enter envia e o foco vai ao primeiro erro.", fields::form),
+    s("Formulário", "NumberInput", "Número com setas, Shift×10, roda com foco e botões; texto inválido volta no blur.", fields::number),
+    s("Formulário", "Combobox", "Select com busca no painel; o app filtra; itens com ícone e descrição; criar o que foi digitado.", fields::combobox),
+    s("Formulário", "SegmentedControl", "Escolha única em segmentos; o indicador desliza com mola.", fields::segmented),
+    s("Formulário", "FileField", "Caminho de arquivo com botão Procurar….", fields::file_field),
+    s("Formulário", "KeyValueList", "Pares chave e valor com adicionar, remover e reordenar arrastando.", fields::key_value),
     s("Sobreposição", "Dialog", "Janela modal sobre a página; fecha com Escape ou clique fora.", overlay::dialog_section),
     s("Sobreposição", "Tabs", "Alterna entre painéis de conteúdo relacionados.", overlay::tabs),
     s("Sobreposição", "Select", "Lista suspensa para escolher uma opção.", overlay::select),
