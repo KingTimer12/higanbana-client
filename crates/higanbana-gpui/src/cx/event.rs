@@ -43,6 +43,8 @@ pub struct EventCx {
     pub(crate) scroll_requests: Vec<ScrollRequest>,
     pub(crate) reduce_motion: Option<bool>,
     pub(crate) keymap_ops: Vec<crate::input::KeymapOp>,
+    /// Enter num campo de texto de uma linha sem `on_submit` próprio: o `Form` envia.
+    pub(crate) field_enter: bool,
 }
 
 impl EventCx {

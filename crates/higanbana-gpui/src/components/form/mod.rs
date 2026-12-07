@@ -1,9 +1,11 @@
-//! Componentes do grupo `form`: Input, PasswordInput, Checkbox, Switch e Slider (shadcn/ui new-york).
+//! Componentes do grupo `form`: Form/Field, Input, NumberInput, PasswordInput, FileField,
+//! KeyValueList, SegmentedControl, Checkbox, Switch e Slider (shadcn/ui new-york).
 //!
 //! O estado mora na view; o componente recebe o valor atual e devolve mudanças por
 //! callbacks (`on_change`). Todos viram `Element<V>` via `Component::render(cx)`.
 mod checkbox;
 mod file_field;
+mod form;
 mod input;
 mod key_value_list;
 mod key_value_state;
@@ -24,6 +26,8 @@ mod textarea;
 #[cfg(test)]
 pub(crate) mod test_util;
 #[cfg(test)]
+mod tests_form;
+#[cfg(test)]
 mod tests_input;
 #[cfg(test)]
 mod tests_key_value;
@@ -42,6 +46,7 @@ mod tests_radio;
 
 pub use checkbox::{CheckState, Checkbox};
 pub use file_field::FileField;
+pub use form::{first_invalid, Field, Form, FormSection, FormState, LabelPosition, SECTION_COLLAPSE};
 pub use input::Input;
 pub use key_value_list::KeyValueList;
 pub use key_value_state::{reorder_index, KeyValueRow, KeyValueState};

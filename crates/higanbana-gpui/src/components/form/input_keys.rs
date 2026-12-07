@@ -57,6 +57,9 @@ where
                     f(v, &text, cx);
                     cx.stop_propagation();
                     cx.notify();
+                } else {
+                    // Sobe até um `Form`, que envia com Enter em campo de uma linha.
+                    cx.field_enter = true;
                 }
                 return;
             }

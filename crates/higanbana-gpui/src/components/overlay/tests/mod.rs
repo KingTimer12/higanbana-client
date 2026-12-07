@@ -4,6 +4,7 @@ mod command;
 mod context_menu;
 mod dialog;
 mod file_field;
+mod form;
 mod key_value;
 mod notifier;
 mod number;
