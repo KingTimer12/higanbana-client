@@ -2,6 +2,7 @@
 mod command;
 mod context_menu;
 mod dialog;
+mod file_field;
 mod notifier;
 mod number;
 mod overlay_focus;

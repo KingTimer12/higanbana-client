@@ -3,6 +3,7 @@
 //! O estado mora na view; o componente recebe o valor atual e devolve mudanças por
 //! callbacks (`on_change`). Todos viram `Element<V>` via `Component::render(cx)`.
 mod checkbox;
+mod file_field;
 mod input;
 mod number_input;
 mod number_value;
@@ -36,6 +37,7 @@ mod tests_toggle;
 mod tests_radio;
 
 pub use checkbox::{CheckState, Checkbox};
+pub use file_field::FileField;
 pub use input::Input;
 pub use number_input::{NumberInput, NumberState};
 pub use number_value::{parse_number, NumberRange};
