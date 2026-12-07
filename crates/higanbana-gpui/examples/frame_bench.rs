@@ -14,9 +14,17 @@
 //! `cargo run -r -p higanbana-gpui --example frame_bench -- grid=1000000x50 [frames]`
 //! mede a `DataGrid` com rolagem contínua (desce 37 px e anda 3 px para o lado por
 //! frame): a view é reconstruída todo frame, como na rolagem real (`rerender_on_scroll`).
+//!
+//! `cargo run -r -p higanbana-gpui --example frame_bench -- tree=100000 [frames]`
+//! mede a `TreeView` com ~100 mil nós abertos (raízes de 1000 filhos, com ícone e ponto
+//! de status) descendo 37 px por frame. O achatamento fica em cache: só o primeiro
+//! frame o calcula (o tempo dele sai à parte).
+//!
+//! Nos dois modos o bench confere que o offset mudou em todo frame medido (a rolagem
+//! só vale depois do primeiro layout, que cai no aquecimento).
 use higanbana_gpui::anim::Animator;
 use higanbana_gpui::app::GpuMeasurer;
-use higanbana_gpui::components::{Component, CellContent, DataGrid, DataGridState, GridColumn, RowStyle};
+use higanbana_gpui::components::{CellContent, Children, Component, DataGrid, DataGridState, GridColumn, NodeId, NodeStatus, RowStyle, TreeState, TreeView};
 use higanbana_gpui::paint::{GpuCanvas, ImageCache};
 use higanbana_gpui::prelude::*;
 use higanbana_gpui::{size, Context, Point, DrawList, FontSpec, TextStyle, Tree, Window};
@@ -86,9 +94,15 @@ fn grid_bench(rows: usize, cols: usize, frames: usize) {
     let v = G { grid: DataGridState::new() };
     let body = DataGrid::<G>::body_id("grade");
     let (mut make, mut build, mut paint, mut submit, mut total, mut nodes) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), 0);
+    let (mut moved, mut last) = (0usize, Point::default());
     for f in 0..frames + 10 {
         while win.poll_event().is_some() {}
         tree.scroll_to_xy(body, Point { x: (f * 3) as f32, y: (f * 37) as f32 });
+        let now = tree.scroll_offset_xy(body);
+        if f >= 10 && now != last {
+            moved += 1;
+        }
+        last = now;
         let t0 = Instant::now();
         anim.begin();
         let mut cx = RenderCx::new(&theme, BackendKind::Auto, &[], Default::default(), &mut anim);
@@ -128,8 +142,113 @@ fn grid_bench(rows: usize, cols: usize, frames: usize) {
         t.sort();
         t[t.len() * 95 / 100].as_secs_f64() * 1e3
     };
+    println!("grid: offset final {last:?}, mudou em {moved} de {frames} frames medidos");
     println!(
         "grid {rows}x{cols}, {frames} frames rolando: total {:.3} ms (p95 {p95:.3}; elementos {:.3}, árvore+layout {:.3}, pintura {:.3}, envio {:.3}) mediana, até {nodes} nós",
+        median(&mut total),
+        median(&mut make),
+        median(&mut build),
+        median(&mut paint),
+        median(&mut submit),
+    );
+}
+
+struct T {
+    tree: TreeState,
+    roots: Vec<NodeId>,
+    kids: Vec<Vec<NodeId>>,
+}
+
+const FANOUT: u64 = 1000;
+
+fn tree_view(v: &T, cx: &mut RenderCx<'_, T>) -> Element<T> {
+    let r = v.roots.len() as u64;
+    let t = TreeView::new("arvore", &v.tree, |v: &mut T| &mut v.tree, &v.roots, |n| if n < r { Children::Nodes(&v.kids[n as usize]) } else { Children::Leaf }, |n| {
+        if n < r { format!("schema_{n}").into() } else { format!("{} {}", GRID_WORDS[(n % 6) as usize], n).into() }
+    })
+    .icon(|n| Some(if n < r { "folder" } else { "list" }))
+    .status(|n| (n < r).then_some(NodeStatus::Connected))
+    .draggable(|_| true)
+    .render(cx);
+    div().size_full().child(t)
+}
+
+/// Modo `tree=N`: TreeView com N nós abertos e rolagem contínua.
+fn tree_bench(nodes: usize, frames: usize) {
+    let ctx = Context::new(BackendKind::Auto).expect("contexto");
+    let opts = WindowOptions { title: "frame_bench tree".into(), size: size(1280.0, 800.0), resizable: true, ..Default::default() };
+    let win = Window::new(&ctx, &opts).expect("janela");
+    let theme = Theme::dark();
+    let base = TextStyle { font: FontSpec::new(theme.typography.family, 400, false), size: theme.typography.sm, color: theme.foreground, wrap: true, max_lines: None };
+    let scale = win.scale();
+    let viewport = win.logical_size();
+    let mut tree: Tree<T> = Tree::new();
+    let mut anim = Animator::default();
+    let mut images = ImageCache::new(&ctx);
+    let mut pool = Some(DrawList::new());
+    let n_roots = (nodes as u64).div_ceil(FANOUT + 1).max(1);
+    let roots: Vec<NodeId> = (0..n_roots).collect();
+    let kids = (0..n_roots).map(|r| (0..FANOUT).map(|k| n_roots + r * FANOUT + k).collect()).collect();
+    let mut state = TreeState::new();
+    state.set_expanded(roots.iter().copied());
+    let v = T { tree: state, roots, kids };
+    let list = TreeView::<T>::list_id("arvore");
+    let (mut make, mut build, mut paint, mut submit, mut total, mut max_nodes) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), 0);
+    let (mut moved, mut last, mut first) = (0usize, 0.0f32, Duration::ZERO);
+    for f in 0..frames + 10 {
+        while win.poll_event().is_some() {}
+        tree.scroll_to(list, (f * 37) as f32);
+        let now = tree.scroll_offset(list);
+        if f >= 10 && now != last {
+            moved += 1;
+        }
+        last = now;
+        let t0 = Instant::now();
+        anim.begin();
+        let mut cx = RenderCx::new(&theme, BackendKind::Auto, &[], Default::default(), &mut anim);
+        cx.load_tree_state(&tree, viewport);
+        let root = tree_view(&v, &mut cx);
+        drop(cx);
+        anim.end();
+        let tv = Instant::now();
+        if f == 0 {
+            first = tv - t0;
+        }
+        tree.rebuild(root, &base, viewport, &mut GpuMeasurer { ctx: &ctx, scale });
+        tree.resolve_icons(scale);
+        images.prepare(&tree);
+        let t1 = Instant::now();
+        let mut list = pool.take().unwrap_or_default().recycle();
+        {
+            let mut canvas = GpuCanvas::new(&mut list, &ctx, &images, scale);
+            tree.paint_at(&mut canvas, t0);
+            assert!(canvas.error.is_none(), "{:?}", canvas.error);
+        }
+        let t2 = Instant::now();
+        win.present(theme.background, &list, false).expect("present");
+        let t3 = Instant::now();
+        pool = Some(list.recycle());
+        while t0.elapsed() < Duration::from_micros(16_700) {
+            std::hint::spin_loop();
+        }
+        if f >= 10 {
+            make.push(tv - t0);
+            build.push(t1 - tv);
+            paint.push(t2 - t1);
+            submit.push(t3 - t2);
+            total.push(t3 - t0);
+            max_nodes = max_nodes.max(tree.len());
+        }
+    }
+    let rows = v.tree.cached_rows().map_or(0, |r| r.len());
+    let p95 = {
+        let mut t = total.clone();
+        t.sort();
+        t[t.len() * 95 / 100].as_secs_f64() * 1e3
+    };
+    println!("tree: offset final {last}, mudou em {moved} de {frames} frames medidos; achatamentos {} (primeiro frame com achatamento: {:.3} ms de elementos)", v.tree.flatten_count(), first.as_secs_f64() * 1e3);
+    println!(
+        "tree {rows} linhas, {frames} frames rolando: total {:.3} ms (p95 {p95:.3}; elementos {:.3}, árvore+layout {:.3}, pintura {:.3}, envio {:.3}) mediana, até {max_nodes} nós",
         median(&mut total),
         median(&mut make),
         median(&mut build),
@@ -148,6 +267,11 @@ fn main() {
     if let Some((r, c)) = first.strip_prefix("grid=").and_then(|g| g.split_once('x')) {
         let frames = std::env::args().nth(2).and_then(|a| a.parse().ok()).unwrap_or(300);
         grid_bench(r.parse().expect("linhas"), c.parse().expect("colunas"), frames);
+        return;
+    }
+    if let Some(n) = first.strip_prefix("tree=") {
+        let frames = std::env::args().nth(2).and_then(|a| a.parse().ok()).unwrap_or(300);
+        tree_bench(n.parse().expect("nós"), frames);
         return;
     }
     let mut args = std::env::args().skip(1).map(|a| a.parse::<usize>().ok());
