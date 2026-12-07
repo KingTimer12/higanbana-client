@@ -144,3 +144,23 @@ fn kbd_from_keystroke_uses_display() {
     let k = super::Kbd::keystroke(&ks);
     assert_eq!(k.label.as_deref(), Some(ks.display().as_str()));
 }
+
+#[test]
+fn callout_kinds_have_distinct_icons_and_theme_colors() {
+    let t = Theme::dark();
+    let kinds = [CalloutKind::Info, CalloutKind::Warning, CalloutKind::Error, CalloutKind::Success];
+    let icons: std::collections::HashSet<_> = kinds.iter().map(|k| k.icon()).collect();
+    assert_eq!(icons.len(), 4);
+    assert_eq!(CalloutKind::Error.colors(&t).accent, t.destructive);
+    assert_eq!(CalloutKind::Success.colors(&t).accent, t.success);
+    let c = CalloutKind::Warning.colors(&t);
+    assert!(c.bg.a < c.border.a && c.border.a < 1.0, "fundo e borda translúcidos");
+}
+
+#[test]
+fn callout_renders_title_description_and_action() {
+    let e = render(Callout::new(CalloutKind::Info, "Atualização").description("Reinicie o app.").action(div().id("ok").child(text("OK"))));
+    let t = build(div().w(400.0).child(e), 400.0, 200.0);
+    let ok = t.rect(t.find("ok").expect("ação"));
+    assert!(ok.origin.x > 300.0, "ação à direita");
+}

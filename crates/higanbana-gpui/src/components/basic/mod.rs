@@ -1,4 +1,4 @@
-//! Componentes do grupo `basic`: Button, Badge, Card, Separator, Skeleton, Avatar.
+//! Componentes do grupo `basic`: Button, Badge, Card, Callout, Separator, Skeleton, Avatar.
 //!
 //! # Padrão dos componentes
 //!
@@ -22,6 +22,7 @@
 mod avatar;
 mod badge;
 mod button;
+mod callout;
 mod card;
 mod kbd;
 mod link;
@@ -42,6 +43,7 @@ mod tests_progress;
 pub use avatar::{initials, Avatar};
 pub use badge::Badge;
 pub use button::Button;
+pub use callout::{Callout, CalloutColors, CalloutKind};
 pub use card::{Card, CardHeader};
 pub use kbd::Kbd;
 pub use link::Link;
