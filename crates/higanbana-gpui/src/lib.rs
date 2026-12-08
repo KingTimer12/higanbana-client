@@ -35,7 +35,7 @@ pub use element::{
     MouseEvent, Overlay, PointerEvent, Side,
 };
 pub use icon::{icon, IconSet};
-pub use input::{Command, DragInfo, DragPayload, DropEvent, Key, KeyEvent, Keymap, Keystroke, KeystrokeError, DRAG_THRESHOLD};
+pub use input::{Command, DragInfo, DragPayload, DropEvent, FileDragInfo, FileDropEvent, Key, KeyEvent, Keymap, Keystroke, KeystrokeError, DRAG_THRESHOLD};
 pub use text_input::{InputOutcome, TextInputState};
 pub use code::CodeEditorState;
 pub use rich::{RichTextState, TextAreaState};

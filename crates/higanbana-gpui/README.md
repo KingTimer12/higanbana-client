@@ -464,6 +464,13 @@ repaint.
   `DragInfo { payload, source, start, position, over, over_bounds }`: draw the preview with
   `overlay(Anchor::at(d.position), ..)` and highlight `d.over`. With no drag in progress nothing
   extra runs.
+- **Files from the OS:** `.on_file_drop(|v, &FileDropEvent, cx| ...)` receives files dropped from
+  Explorer/Finder when the element is the innermost file target under the pointer (disabled ones are
+  skipped). `FileDropEvent { paths: Vec<PathBuf>, position, local, bounds }`; paths keep non-ASCII
+  names (UTF-16 on Windows and UTF-8 on macOS, converted by the core). While files hover over the
+  window, `cx.file_drag()` returns `FileDragInfo { paths, position, over, over_bounds }`, and the view
+  rebuilds only when the target under the pointer changes. Windows uses an OLE `IDropTarget`
+  (hover and leave) and falls back to `WM_DROPFILES` (drop only) when OLE can't start on the thread.
 - **Keyboard:** `on_key_down(|v, &KeyEvent, cx| ...)`. The event bubbles from the focused element
   to the root until something calls `cx.stop_propagation()`. `KeyEvent { key, mods, repeat }`.
   `Key` is one of `Tab`, `Enter`, `Escape`, `Backspace`, `Delete`, `Space`, `Left`, `Right`, `Up`,
@@ -664,7 +671,7 @@ Many components have a `.kit()` method that switches to the gpui-kit look.
 | `Form<'a, V>`, `FormState`, `FormSection<V>`, `Field<V>`, `LabelPosition` | `Form::new(id, &FormState, lens)`, `.field(Field)`, `.section(FormSection)`, `.child(el)`, `.label_position(Top \| Left)`, `.label_width`, `.gap`, `.on_submit(\|v, cx\|)` (Enter in a single-line field without its own `on_submit`). `Field::new(label, control)`, `.control_id(id)` (label click focuses it), `.required`, `.description`, `.error(Option<msg>)`, `.label_position`; renders on its own too. `FormSection::new(id, title)`, `.description`, `.field`, `.child`, `.collapsible(open, \|v, open, cx\|)` (height springs between 0 and the measured content; no fixed-height box at rest). `FormState::focus_first_invalid(cx)` (also `Form::focus_first_invalid(&mut state, cx)`) focuses the first field with `error` on the next render, opening its collapsed section first; pure `first_invalid` | `Form::new("conn", &self.form, \|v: &mut App\| &mut v.form).field(Field::new("Host", host).control_id("host").required(true).error(self.host_err)).on_submit(App::save).render(cx)` |
 | `NumberInput<'a, V>`, `NumberState`, `NumberRange`, `parse_number` | `new(id, &NumberState, lens)`, `.range(min, max)`, `.step` (Shift ×10), `.decimals`, `.width`, `.placeholder`, `.invalid`, `.disabled`, `.on_change(\|v, f64, cx\|)`; `NumberState::new(v)`, `.value()`, `.set_value`, `.text()`. Up/Down, wheel only while focused, −/+ buttons (disabled at the ends); invalid or out-of-range text reverts to the last valid value on blur. Pure `parse_number` (comma decimal) and `NumberRange::{clamp, step_by, format, parse}` | `NumberInput::new("port", &self.port, \|v: &mut App\| &mut v.port).range(1.0, 65535.0).render(cx)` |
 | `SegmentedControl<V>` | `new(id, selected)`, `.item`, `.items`, `.icon_item(icon, label)`, `.full_width`, `.disabled`, `.on_change(\|v, usize, cx\|)`. The indicator is a `Rect` animated with `SEGMENT_SPRING` from the options' tracked bounds; Left/Right/Home/End; pure `segment_key` | `SegmentedControl::new("view", self.view).items(["List", "Grid"]).on_change(\|v, i, cx\| { v.view = i; cx.notify() }).render(cx)` |
-| `FileField<'a, V, L>` | `new(id, &TextInputState, lens)`, `.placeholder`, `.button_label` (default `Procurar…`), `.width`, `.invalid`, `.disabled`, `.on_browse(\|v, cx\|)` (open the OS picker and write the path), `.on_change`. OS file drop comes with F3 | `FileField::new("cert", &self.cert, \|v: &mut App\| &mut v.cert).on_browse(App::pick_cert).render(cx)` |
+| `FileField<'a, V, L>` | `new(id, &TextInputState, lens)`, `.placeholder`, `.button_label` (default `Procurar…`), `.width`, `.invalid`, `.disabled`, `.on_browse(\|v, cx\|)` (open the OS picker and write the path), `.on_change`, `.on_drop(\|v, &[PathBuf], cx\|)`. Accepts files dropped from Explorer/Finder: the first path goes into the field (and `on_change`), with a `ring` border while files hover over it (`FileField::drop_id(id)`) | `FileField::new("cert", &self.cert, \|v: &mut App\| &mut v.cert).on_browse(App::pick_cert).render(cx)` |
 | `KeyValueList<'a, V>`, `KeyValueState`, `KeyValueRow` | `new(id, &KeyValueState, lens)`, `.key_placeholder`, `.value_placeholder`, `.add_label`, `.empty(text)`, `.disabled`, `.on_change(\|v, cx\|)`. Rows have stable ids (focus survives reordering); drag the grip to reorder (F0.7 drag and drop, insertion line while dragging); add focuses the new key. `KeyValueState::from_pairs`, `.push`, `.remove`, `.move_row`, `.pairs()` (skips blank rows); pure `reorder_index` | `KeyValueList::new("env", &self.env, \|v: &mut App\| &mut v.env).render(cx)` |
 
 ### `code`
@@ -941,7 +948,8 @@ Most apps never need this level. It is useful for tests, tools and custom render
 - `Window::new(&ctx, &options)` with `poll_event`, `wait_event`, `wait_event_timeout`, `present`,
   `scale`, `logical_size`, `physical_size`, `set_cursor`, `set_title`, `placement`, `set_placement`, `command`, `state`, `waker` and
   `native_handle`. `Event` has the variants `Close`, `Resize`, `MouseMove`, `MouseDown`, `MouseUp`,
-  `Scroll`, `KeyDown`, `KeyUp`, `Char`, `WindowState`, `Wake` and `Appearance`.
+  `Scroll`, `KeyDown`, `KeyUp`, `Char`, `WindowState`, `Wake`, `Appearance` and `FileHover { paths,
+  position }`, `FileDrop { paths, position }`, `FileLeave` (files dragged from the OS).
 - `DrawList` with `quad(&Quad)`, `image`, `text`, `shader(&GpuShader, &ShaderDraw)`, `layer`,
   `clip`, `push_clip` and `pop_clip`. A shader draw closes the current layer: earlier draws stay
   behind it and later draws go on top.

@@ -46,6 +46,7 @@ pub struct RenderCx<'a, V: ?Sized> {
     pub(crate) hovered: Vec<ElementId>,
     /// Arraste de elemento em curso.
     pub(crate) drag: Option<crate::input::DragInfo>,
+    pub(crate) file_drag: Option<crate::input::FileDragInfo>,
     /// Rolagens pedidas no render (aplicadas depois do layout deste frame).
     pub(crate) scroll_requests: Vec<super::ScrollRequest>,
     pub(crate) _view: PhantomData<fn(&mut V)>,
@@ -53,7 +54,7 @@ pub struct RenderCx<'a, V: ?Sized> {
 
 impl<'a, V: ?Sized> RenderCx<'a, V> {
     pub fn new(theme: &'a Theme, backend: BackendKind, backends: &'a [BackendInfo], stats: Stats, animator: &'a mut Animator) -> Self {
-        Self { theme, backend, backends, stats, focus: FocusInfo::default(), now: Instant::now(), system_dark: false, animator, wake: None, window: WindowState::default(), viewport: crate::geometry::Size::default(), scale: 1.0, waker: Waker::noop(), tasks: Vec::new(), scroll_view: Vec::new(), scroll_xy: Vec::new(), bounds: Vec::new(), hovered: Vec::new(), drag: None, scroll_requests: Vec::new(), scroll: Vec::new(), _view: PhantomData }
+        Self { theme, backend, backends, stats, focus: FocusInfo::default(), now: Instant::now(), system_dark: false, animator, wake: None, window: WindowState::default(), viewport: crate::geometry::Size::default(), scale: 1.0, waker: Waker::noop(), tasks: Vec::new(), scroll_view: Vec::new(), scroll_xy: Vec::new(), bounds: Vec::new(), hovered: Vec::new(), drag: None, file_drag: None, scroll_requests: Vec::new(), scroll: Vec::new(), _view: PhantomData }
     }
 
     pub(crate) fn with_focus(mut self, focus: FocusInfo) -> Self {
@@ -117,6 +118,12 @@ impl<'a, V: ?Sized> RenderCx<'a, V> {
     /// e destaque `d.over`. Durante o arraste a view é reconstruída a cada movimento.
     pub fn drag(&self) -> Option<&crate::input::DragInfo> {
         self.drag.as_ref()
+    }
+
+    /// Arquivos do SO sendo arrastados sobre a janela: caminhos, posição e o alvo com
+    /// `on_file_drop` sob o ponteiro (destaque `over == Some(id)`).
+    pub fn file_drag(&self) -> Option<&crate::input::FileDragInfo> {
+        self.file_drag.as_ref()
     }
 
     /// Caixa do elemento `id` (marcado com `track_bounds`) no último layout.

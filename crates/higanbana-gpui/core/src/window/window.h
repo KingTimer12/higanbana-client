@@ -13,8 +13,26 @@ void hg__window_appearance_init(hg_window* win);
 /* Relê tema/movimento do sistema e enfileira HG_EVENT_APPEARANCE se algo mudou. */
 void hg__window_appearance_changed(hg_window* win);
 
+/* Caminhos do último arrasto de arquivos do SO (drop.c): `data` guarda os caminhos UTF-8,
+ * cada um seguido de '\0'; `offs[i]` é o início do i-ésimo (offs[count] = fim). */
+typedef struct hg_drop_paths {
+    char*     data;
+    size_t    len, cap;
+    size_t*   offs;
+    uint32_t  count, offs_cap;
+} hg_drop_paths;
+
+/* Esvazia a lista (começo de um arrasto novo). */
+void      hg__drop_clear(hg_window* win);
+/* Acrescenta um caminho UTF-8 (`len` bytes). */
+hg_result hg__drop_add(hg_window* win, const char* utf8, size_t len);
+/* Enfileira FILE_HOVER/FILE_DROP/FILE_LEAVE com a contagem atual (x/y lógicos). */
+void      hg__drop_push(hg_window* win, hg_event_kind kind, float x, float y);
+void      hg__drop_free(hg_window* win);
+
 #ifdef _WIN32
 #include <windows.h>
+#include <shellapi.h> /* HDROP */
 
 struct hg_window {
     hg_context*    ctx;
@@ -42,6 +60,9 @@ struct hg_window {
     hg_text_input  text_input;    /* calloc = HG_TEXT_INPUT_NORMAL */
     int            sys_dark, sys_reduce_motion; /* últimos valores enviados (appearance.c) */
     HICON          icon;          /* do desc (NULL = padrão); destruído com a janela */
+    hg_drop_paths  drop;          /* drop.c */
+    void*          drop_target;   /* IDropTarget registrado (drop_win32.c) */
+    int            ole_init;      /* OleInitialize deu certo: OleUninitialize no destroy */
 };
 
 /* Converte uma mensagem Win32 em evento; 1 se tratou. */
@@ -63,6 +84,14 @@ void hg__decor_free(hg_window* win);
 hg_result hg__window_apply_placement(HWND hwnd, const hg_window_placement* placement);
 /* Enfileira evento de mouse com coordenadas de cliente em pixels físicos. */
 void hg__window_push_mouse(hg_window* win, hg_event_kind kind, int x, int y, uint32_t button);
+/* Arrastar arquivos (drop_win32.c): DragAcceptFiles + IDropTarget na HWND atual. */
+void hg__drop_register(hg_window* win);
+/* Desfaz o registro na HWND atual (antes de destruí-la ou trocá-la). */
+void hg__drop_revoke(hg_window* win);
+/* Libera o IDropTarget e o OLE (no destroy, depois do revoke). */
+void hg__drop_shutdown(hg_window* win);
+/* WM_DROPFILES (fallback sem OLE): lê o HDROP, enfileira FILE_DROP e libera. */
+void hg__drop_wm_dropfiles(hg_window* win, HDROP drop);
 /* Ativa DPI Per-Monitor V2 uma única vez por processo. */
 void hg__dpi_enable_awareness(void);
 float hg__dpi_scale_for(HWND hwnd);
@@ -98,6 +127,7 @@ struct hg_window {
     double         zoom_target[4];  /* destino do zoom em curso (frames intermediários não são "normais") */
     int            zooming;
     atomic_int     wake_pending;  /* hg_window_wake de outra thread */
+    hg_drop_paths  drop;          /* drop.c */
 };
 #endif
 #endif

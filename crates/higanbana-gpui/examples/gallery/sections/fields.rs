@@ -233,7 +233,7 @@ pub fn file_field(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Ga
     let off = FileField::new("ff-off", &d.cert_off, |v: &mut Gallery| &mut v.fields.cert_off).disabled(true).render(cx);
     let w = |e| div().w(460.0).child(e);
     vec![
-        preview(cx, "Procurar… (o app abre o seletor)", w(normal)),
+        preview(cx, "Procurar… (o app abre o seletor) ou solte um arquivo do Explorer/Finder", w(normal)),
         preview(cx, "Erro", w(bad)),
         preview(cx, "Desabilitado", w(off)),
     ]

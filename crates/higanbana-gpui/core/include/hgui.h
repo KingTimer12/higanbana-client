@@ -121,7 +121,12 @@ typedef enum hg_event_kind {
     HG_EVENT_CHAR,
     HG_EVENT_WINDOW_STATE, /* u.state.flags (HG_WINDOW_*) mudou */
     HG_EVENT_WAKE,         /* hg_window_wake (outra thread pediu para acordar) */
-    HG_EVENT_APPEARANCE    /* tema do sistema ou "reduzir movimento" mudou (u.appearance) */
+    HG_EVENT_APPEARANCE,   /* tema do sistema ou "reduzir movimento" mudou (u.appearance) */
+    /* Arquivos do SO arrastados sobre a janela (u.drop; caminhos em hg_window_dropped_path).
+     * HOVER repete enquanto o ponteiro anda; LEAVE = saiu ou cancelou; DROP = soltou. */
+    HG_EVENT_FILE_HOVER,
+    HG_EVENT_FILE_DROP,
+    HG_EVENT_FILE_LEAVE
 } hg_event_kind;
 
 #define HG_MOD_SHIFT 1u
@@ -141,6 +146,7 @@ typedef struct hg_event {
         struct { uint32_t width, height; float dpi_scale; } resize;
         struct { uint32_t flags; } state;
         struct { int dark; int reduce_motion; } appearance; /* valores novos (1/0) */
+        struct { float x, y; uint32_t count; } drop; /* pixels lógicos; count = nº de caminhos */
     } u;
 } hg_event;
 
@@ -227,6 +233,11 @@ hg_result hg_window_set_title(hg_window* win, const char* title_utf8);
 hg_result hg_window_get_placement(const hg_window* win, hg_window_placement* out);
 /* Restaura uma posição salva (width/height > 0). Em tela cheia só vale ao sair dela. */
 hg_result hg_window_set_placement(hg_window* win, const hg_window_placement* placement);
+
+/* Caminho `index` do último FILE_HOVER/FILE_DROP (UTF-8, sem terminador). Escreve em *out_len
+ * o tamanho; copia para `buf` só se `cap >= *out_len`. Os caminhos valem até o próximo evento de
+ * arquivo (ler logo ao tirar o evento da fila). Índice fora: HG_ERR_INVALID. */
+hg_result hg_window_dropped_path(const hg_window* win, uint32_t index, char* buf, size_t cap, size_t* out_len);
 
 /* ---- Preferências do sistema --------------------------------------------- */
 /* Mudanças de qualquer uma das duas chegam como HG_EVENT_APPEARANCE em cada janela

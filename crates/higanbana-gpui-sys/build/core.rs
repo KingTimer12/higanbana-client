@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-const WINDOWS_LIBS: &[&str] = &["user32", "gdi32", "dxguid", "shell32", "imm32", "advapi32"];
+const WINDOWS_LIBS: &[&str] = &["user32", "gdi32", "dxguid", "shell32", "imm32", "advapi32", "ole32", "uuid"];
 const MACOS_FRAMEWORKS: &[&str] =
     &["Cocoa", "QuartzCore", "Metal", "CoreText", "CoreGraphics", "CoreFoundation", "Carbon"];
 
@@ -30,6 +30,7 @@ const WINDOWS_ONLY: &[&str] = &[
     "text/text_utf.c",
     "window/cursor.c",
     "window/decor.c",
+    "window/drop_win32.c",
     "window/dpi.c",
     "window/input.c",
     "window/system_win32.c",

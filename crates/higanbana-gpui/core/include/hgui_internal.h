@@ -43,6 +43,10 @@ void hg__window_inject_resize(hg_window* win, uint32_t width, uint32_t height);
 void hg__window_request_close(hg_window* win);
 /* Enfileira HG_EVENT_APPEARANCE com estes valores (como se o sistema tivesse mudado). */
 void hg__window_inject_appearance(hg_window* win, int dark, int reduce_motion);
+/* Enfileira FILE_HOVER/FILE_DROP (com `count` caminhos UTF-8 terminados em zero) ou
+ * FILE_LEAVE, como se o SO tivesse arrastado arquivos. x/y em pixels lógicos. */
+hg_result hg__window_inject_file(hg_window* win, hg_event_kind kind, float x, float y,
+                                 const char* const* paths_utf8, uint32_t count);
 /* Troca a HWND por uma idêntica (como na troca para OpenGL). */
 hg_result hg__window_recreate_hwnd(hg_window* win);
 /* Lê um pixel (BGRA8) do backbuffer atual; chamar entre submit e end. */

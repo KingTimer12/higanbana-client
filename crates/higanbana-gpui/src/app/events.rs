@@ -50,6 +50,20 @@ impl<V: View> Runner<'_, V> {
                 self.tree.char_input(c, &mut self.view, &mut cx);
             }
             Event::KeyUp { .. } => {}
+            Event::FileHover { ref paths, position } => {
+                if self.tree.file_hover(position, paths.clone()) {
+                    self.mark(Dirty::Rebuild);
+                }
+            }
+            Event::FileLeave => {
+                if self.tree.file_leave() {
+                    self.mark(Dirty::Rebuild);
+                }
+            }
+            Event::FileDrop { ref paths, position } => {
+                self.tree.file_drop(position, paths.clone(), &mut self.view, &mut cx);
+                self.mark(Dirty::Rebuild);
+            }
             Event::Wake => self.mark(Dirty::Rebuild),
             Event::Appearance { dark, reduce_motion } => self.appearance(dark, reduce_motion),
             Event::WindowState(s) => {

@@ -230,6 +230,7 @@ static void caption_double_click(NSWindow* w) {
 @implementation HGView {
     NSTrackingArea*            _tracking;
     NSMutableAttributedString* _marked;
+    BOOL                       _dragAccepted; /* o arrasto atual traz arquivos */
 }
 
 - (instancetype)initWithFrame:(NSRect)frame {
@@ -296,6 +297,52 @@ static void caption_double_click(NSWindow* w) {
 }
 
 - (NSPoint)pointOf:(NSEvent*)e { return [self convertPoint:e.locationInWindow fromView:nil]; }
+
+/* ---- Arquivos arrastados do Finder -------------------------------------- */
+/* Lê os caminhos (UTF-8) do pasteboard do arrasto para a lista da janela; devolve a contagem. */
+- (uint32_t)readDrag:(id<NSDraggingInfo>)info {
+    hg_window* win = self.hg;
+    hg__drop_clear(win);
+    NSArray<NSURL*>* urls = [info.draggingPasteboard readObjectsForClasses:@[ [NSURL class] ]
+                                                                   options:@{ NSPasteboardURLReadingFileURLsOnlyKey : @YES }];
+    for (NSURL* u in urls) {
+        const char* p = u.path.UTF8String;
+        if (p && p[0]) hg__drop_add(win, p, strlen(p));
+    }
+    return win->drop.count;
+}
+
+- (void)pushDrag:(id<NSDraggingInfo>)info kind:(hg_event_kind)kind {
+    NSPoint p = [self convertPoint:info.draggingLocation fromView:nil];
+    hg__drop_push(self.hg, kind, (float)p.x, (float)p.y);
+}
+
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)info {
+    _dragAccepted = self.hg && [self readDrag:info] > 0;
+    if (!_dragAccepted) return NSDragOperationNone;
+    [self pushDrag:info kind:HG_EVENT_FILE_HOVER];
+    return NSDragOperationCopy;
+}
+
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)info {
+    if (!_dragAccepted || !self.hg) return NSDragOperationNone;
+    [self pushDrag:info kind:HG_EVENT_FILE_HOVER]; /* a fila funde hovers seguidos */
+    return NSDragOperationCopy;
+}
+
+- (void)draggingExited:(id<NSDraggingInfo>)info {
+    if (_dragAccepted && self.hg) hg__drop_push(self.hg, HG_EVENT_FILE_LEAVE, 0, 0);
+    _dragAccepted = NO;
+}
+
+- (BOOL)prepareForDragOperation:(id<NSDraggingInfo>)info { return _dragAccepted; }
+
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)info {
+    _dragAccepted = NO;
+    if (!self.hg || [self readDrag:info] == 0) return NO;
+    [self pushDrag:info kind:HG_EVENT_FILE_DROP];
+    return YES;
+}
 
 - (void)mouse:(NSEvent*)e kind:(hg_event_kind)kind button:(uint32_t)button {
     if (!self.hg) return;
@@ -628,6 +675,7 @@ hg_result hg_window_create(hg_context* ctx, const hg_window_desc* desc, hg_windo
 
         HGView* v = [[HGView alloc] initWithFrame:rect];
         w.contentView = v;
+        [v registerForDraggedTypes:@[ NSPasteboardTypeFileURL ]];
         [w makeFirstResponder:v];
         if (!desc->placement || !desc->placement->width || !desc->placement->height) [w center];
 
@@ -706,6 +754,7 @@ void hg_window_destroy(hg_window* win) {
         CFBridgingRelease(win->nswindow);
     }
     free(win->regions);
+    hg__drop_free(win);
     free(win);
 }
 

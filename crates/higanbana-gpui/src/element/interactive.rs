@@ -132,6 +132,14 @@ impl<V> Element<V> {
         self
     }
 
+    /// Alvo de arquivos arrastados do SO (Explorer/Finder): recebe a soltura quando é o
+    /// alvo mais interno sob o ponto. Destaque durante o arrasto com `cx.file_drag()`
+    /// (`over` traz o `.id` deste elemento).
+    pub fn on_file_drop(mut self, f: impl Fn(&mut V, &crate::input::FileDropEvent, &mut EventCx) + 'static) -> Self {
+        self.interact().on_file_drop = Some(Box::new(f));
+        self
+    }
+
     /// `drop_target` que aceita payloads do tipo `T`.
     pub fn on_drop<T: 'static>(self, f: impl Fn(&mut V, &T, &crate::input::DropEvent, &mut EventCx) + 'static) -> Self {
         self.drop_target(

@@ -128,3 +128,46 @@ fn placement_round_trip_and_invalid() {
     let bad = hg_window_placement { width: 0, ..want };
     assert_eq!(unsafe { hg_window_set_placement(f.win, &bad) }, HG_ERR_INVALID as i32);
 }
+
+fn dropped(win: *mut hg_window, i: u32) -> Option<String> {
+    let mut len = 0usize;
+    if unsafe { hg_window_dropped_path(win, i, std::ptr::null_mut(), 0, &mut len) } != OK {
+        return None;
+    }
+    let mut buf = vec![0u8; len];
+    assert_eq!(unsafe { hg_window_dropped_path(win, i, buf.as_mut_ptr().cast(), buf.len(), &mut len) }, OK);
+    Some(String::from_utf8(buf).unwrap())
+}
+
+#[test]
+fn file_drop_injected_event_and_paths() {
+    let f = Fixture::new();
+    let mut ev: hg_event = unsafe { std::mem::zeroed() };
+    while unsafe { hg_window_poll_event(f.win, &mut ev) } != 0 {}
+    let a = std::ffi::CString::new("C:\\Users\\José\\relatório 日本.txt").unwrap();
+    let b = std::ffi::CString::new("C:\\a,b.csv").unwrap();
+    let paths = [a.as_ptr(), b.as_ptr()];
+    let kind = hg_event_kind_HG_EVENT_FILE_DROP;
+    assert_eq!(unsafe { hg__window_inject_file(f.win, kind, 12.0, 34.0, paths.as_ptr(), 2) }, OK);
+    assert_eq!(unsafe { hg_window_poll_event(f.win, &mut ev) }, 1);
+    assert_eq!(ev.kind, kind);
+    assert_eq!(unsafe { (ev.u.drop.x, ev.u.drop.y, ev.u.drop.count) }, (12.0, 34.0, 2));
+    assert_eq!(dropped(f.win, 0).as_deref(), Some("C:\\Users\\José\\relatório 日本.txt"));
+    assert_eq!(dropped(f.win, 1).as_deref(), Some("C:\\a,b.csv"));
+    assert_eq!(dropped(f.win, 2), None, "índice fora");
+    // Buffer pequeno: só informa o tamanho.
+    let mut len = 0usize;
+    let mut small = [0u8; 2];
+    assert_eq!(unsafe { hg_window_dropped_path(f.win, 1, small.as_mut_ptr().cast(), small.len(), &mut len) }, OK);
+    assert_eq!((len, small), (9, [0, 0]));
+    // Hovers seguidos são fundidos; LEAVE não traz caminhos.
+    let hover = hg_event_kind_HG_EVENT_FILE_HOVER;
+    unsafe { hg__window_inject_file(f.win, hover, 1.0, 1.0, paths.as_ptr(), 1) };
+    unsafe { hg__window_inject_file(f.win, hover, 2.0, 2.0, paths.as_ptr(), 1) };
+    unsafe { hg__window_inject_file(f.win, hg_event_kind_HG_EVENT_FILE_LEAVE, 0.0, 0.0, std::ptr::null(), 0) };
+    assert_eq!(unsafe { hg_window_poll_event(f.win, &mut ev) }, 1);
+    assert_eq!((ev.kind, unsafe { ev.u.drop.x }), (hover, 2.0));
+    assert_eq!(unsafe { hg_window_poll_event(f.win, &mut ev) }, 1);
+    assert_eq!((ev.kind, unsafe { ev.u.drop.count }), (hg_event_kind_HG_EVENT_FILE_LEAVE, 0));
+    assert_eq!(unsafe { hg__window_inject_file(f.win, hg_event_kind_HG_EVENT_CLOSE, 0.0, 0.0, std::ptr::null(), 0) }, HG_ERR_INVALID as i32);
+}

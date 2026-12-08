@@ -278,7 +278,7 @@ impl<'c> Window<'c> {
     pub fn poll_event(&self) -> Option<Event> {
         let mut ev: sys::hg_event = unsafe { std::mem::zeroed() };
         while unsafe { sys::hg_window_poll_event(self.raw.as_ptr(), &mut ev) } != 0 {
-            if let Some(e) = Event::from_raw(&ev) {
+            if let Some(e) = Event::from_raw_in(&ev, self.raw.as_ptr()) {
                 return Some(e);
             }
         }
@@ -290,7 +290,7 @@ impl<'c> Window<'c> {
         loop {
             let mut ev: sys::hg_event = unsafe { std::mem::zeroed() };
             check(unsafe { sys::hg_window_wait_event(self.raw.as_ptr(), &mut ev) })?;
-            if let Some(e) = Event::from_raw(&ev) {
+            if let Some(e) = Event::from_raw_in(&ev, self.raw.as_ptr()) {
                 return Ok(e);
             }
         }
@@ -301,7 +301,7 @@ impl<'c> Window<'c> {
         let ms = timeout.as_millis().min(u32::MAX as u128) as u32;
         let mut ev: sys::hg_event = unsafe { std::mem::zeroed() };
         check(unsafe { sys::hg_window_wait_event_timeout(self.raw.as_ptr(), ms, &mut ev) })?;
-        Ok(Event::from_raw(&ev).or_else(|| self.poll_event()))
+        Ok(Event::from_raw_in(&ev, self.raw.as_ptr()).or_else(|| self.poll_event()))
     }
 
     /// Modo secreto de entrada de texto (campo de senha focado): sem IME no Win32,
@@ -330,6 +330,25 @@ impl<'c> Window<'c> {
     #[doc(hidden)]
     pub fn inject_resize(&self, width: u32, height: u32) {
         unsafe { sys::hg__window_inject_resize(self.raw.as_ptr(), width, height) };
+    }
+
+    /// Gancho de teste: enfileira `Event::FileHover`/`FileDrop`/`FileLeave` (pelo tipo de
+    /// `event`; os campos vêm dele) como se o SO tivesse arrastado arquivos.
+    #[doc(hidden)]
+    pub fn inject_file_event(&self, event: &Event) -> Result<()> {
+        let (kind, paths, p) = match event {
+            Event::FileHover { paths, position } => (sys::hg_event_kind_HG_EVENT_FILE_HOVER, paths.as_slice(), *position),
+            Event::FileDrop { paths, position } => (sys::hg_event_kind_HG_EVENT_FILE_DROP, paths.as_slice(), *position),
+            Event::FileLeave => (sys::hg_event_kind_HG_EVENT_FILE_LEAVE, &[][..], crate::geometry::Point::default()),
+            _ => return Err(crate::error::Error::invalid("inject_file_event: não é evento de arquivo")),
+        };
+        let owned: Vec<std::ffi::CString> = paths
+            .iter()
+            .map(|p| std::ffi::CString::new(p.to_string_lossy().into_owned()))
+            .collect::<std::result::Result<_, _>>()
+            .map_err(|_| crate::error::Error::invalid("inject_file_event: caminho com \\0"))?;
+        let ptrs: Vec<*const std::os::raw::c_char> = owned.iter().map(|c| c.as_ptr()).collect();
+        check(unsafe { sys::hg__window_inject_file(self.raw.as_ptr(), kind, p.x, p.y, ptrs.as_ptr(), ptrs.len() as u32) })
     }
 
     /// Gancho de teste: enfileira `Event::Appearance` como se o sistema tivesse mudado.

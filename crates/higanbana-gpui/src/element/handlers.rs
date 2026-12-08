@@ -78,6 +78,8 @@ pub(crate) struct Interactivity<V> {
     pub drop_target: Option<(crate::input::DropAccept, crate::input::DropHandler<V>)>,
     /// Roda do mouse antes da rolagem; `stop_propagation` impede a rolagem.
     pub on_wheel: Option<WheelHandler<V>>,
+    /// Alvo de arquivos arrastados do SO.
+    pub on_file_drop: Option<crate::input::FileDropHandler<V>>,
 }
 
 impl<V> Default for Interactivity<V> {
@@ -101,6 +103,7 @@ impl<V> Default for Interactivity<V> {
             on_drag_end: None,
             drop_target: None,
             on_wheel: None,
+            on_file_drop: None,
         }
     }
 }

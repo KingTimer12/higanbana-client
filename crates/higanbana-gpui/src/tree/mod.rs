@@ -59,6 +59,8 @@ pub struct Tree<V> {
     pub(crate) captured: Option<NodeKey>,
     /// Arraste de elemento armado ou em curso (`draggable`/`drop_target`).
     pub(crate) drag: Option<crate::input::DragSession>,
+    /// Arrasto de arquivos do SO sobre a janela: caminhos e última posição.
+    pub(crate) file_drag: Option<(Vec<std::path::PathBuf>, Point)>,
     /// Atalhos da janela (`App::bind`, `cx.bind`).
     pub keymap: crate::input::Keymap<V>,
     /// Botão esquerdo está segurado.
@@ -96,6 +98,7 @@ impl<V> Default for Tree<V> {
             pressed: None,
             captured: None,
             drag: None,
+            file_drag: None,
             keymap: crate::input::Keymap::default(),
             button_down: false,
             last_click: None,

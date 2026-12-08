@@ -58,6 +58,9 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if ((lp && lstrcmpW((LPCWSTR)lp, L"ImmersiveColorSet") == 0) || wp == SPI_SETCLIENTAREAANIMATION)
             hg__window_appearance_changed(win);
         return DefWindowProcW(hwnd, msg, wp, lp);
+    case WM_DROPFILES: /* só sem IDropTarget (OLE indisponível) */
+        hg__drop_wm_dropfiles(win, (HDROP)wp);
+        return 0;
     case WM_HG_WAKE: {
         hg_event ev = { .kind = HG_EVENT_WAKE };
         hg_queue_push(&win->events, &ev);
@@ -199,6 +202,7 @@ hg_result hg_window_create(hg_context* ctx, const hg_window_desc* desc, hg_windo
     /* USERDATA só depois do attach: WM_SIZE antes disso não toca no backend. */
     SetWindowLongPtrW(win->hwnd, GWLP_USERDATA, (LONG_PTR)win);
     win->active = GetForegroundWindow() == win->hwnd; /* WM_ACTIVATE do show veio antes */
+    hg__drop_register(win);
     win->next = ctx->windows;
     ctx->windows = win;
     *out = win;
@@ -225,7 +229,9 @@ hg_result hg__window_recreate_hwnd(hg_window* win) {
     /* USERDATA só agora: as mensagens da criação não tocam no backend (que está trocando). */
     SetWindowLongPtrW(fresh, GWLP_USERDATA, (LONG_PTR)win);
     SetWindowLongPtrW(old, GWLP_USERDATA, 0);
+    hg__drop_revoke(win); /* ainda na HWND velha */
     win->hwnd = fresh;
+    hg__drop_register(win); /* DragAcceptFiles e RegisterDragDrop são por HWND */
     if (win->text_input != HG_TEXT_INPUT_NORMAL) hg__window_apply_text_input(win);
     apply_icon(win); /* WM_SETICON é por HWND */
     win->nc_tracking = win->nc_hover = 0;
@@ -242,8 +248,11 @@ void hg_window_destroy(hg_window* win) {
     for (hg_window** p = &win->ctx->windows; *p; p = &(*p)->next)
         if (*p == win) { *p = win->next; break; }
     win->ctx->backend->detach(win->ctx, win);
+    hg__drop_revoke(win);
     DestroyWindow(win->hwnd);
     if (win->icon) DestroyIcon(win->icon); /* depois da HWND, que ainda o usava */
+    hg__drop_shutdown(win);
+    hg__drop_free(win);
     hg__decor_free(win);
     free(win);
 }

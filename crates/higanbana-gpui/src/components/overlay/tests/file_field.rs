@@ -46,3 +46,26 @@ fn disabled_ignores_browse() {
     click(&mut t, &mut v, p);
     assert_eq!(v.browsed, 0);
 }
+
+#[test]
+fn arquivo_solto_vai_para_o_campo() {
+    let (mut h, mut t, mut v) = (Harness::new(), Tree::new(), V::default());
+    frame(&mut h, &mut t, &v, false);
+    let p = center(&t, "cert");
+    let paths = vec![std::path::PathBuf::from("/Users/eu/Área de Trabalho/chave ç.pem"), "/tmp/b.pem".into()];
+    assert!(t.file_hover(p, paths.clone()));
+    let drop_id = FileField::<V, fn(&mut V) -> &mut TextInputState>::drop_id("cert");
+    assert_eq!(t.file_drag_info().unwrap().over, Some(drop_id));
+    assert!(t.file_drop(p, paths, &mut v, &mut EventCx::default()));
+    assert_eq!(v.path.text(), "/Users/eu/Área de Trabalho/chave ç.pem");
+    assert_eq!(v.edits, ["/Users/eu/Área de Trabalho/chave ç.pem"]);
+}
+
+#[test]
+fn desabilitado_recusa_arquivo_solto() {
+    let (mut h, mut t, mut v) = (Harness::new(), Tree::new(), V::default());
+    frame(&mut h, &mut t, &v, true);
+    let p = center(&t, "cert");
+    assert!(!t.file_drop(p, vec!["/tmp/x".into()], &mut v, &mut EventCx::default()));
+    assert_eq!(v.path.text(), "");
+}

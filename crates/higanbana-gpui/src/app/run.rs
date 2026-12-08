@@ -189,6 +189,7 @@ impl<V: View> Runner<'_, V> {
         cx.bounds = self.tree.tracked_bounds();
         cx.hovered = self.tree.hovered_ids();
         cx.drag = self.tree.drag_info();
+        cx.file_drag = self.tree.file_drag_info();
         let root = self.view.render(&mut cx);
         let wake = cx.wake;
         let waker = cx.waker.clone();

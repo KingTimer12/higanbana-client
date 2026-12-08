@@ -126,6 +126,26 @@ mod cases {
         let _ = (higanbana_gpui::system_dark(), higanbana_gpui::system_reduce_motion());
     }
 
+    /// Arquivos arrastados injetados: hover (fundido na fila), saída e soltura com
+    /// caminhos não ASCII, lidos de volta da janela.
+    pub fn arquivos_soltos_viram_evento() {
+        use std::path::PathBuf;
+        let ctx = setup();
+        let win = window(&ctx);
+        while win.poll_event().is_some() {}
+        let paths = vec![PathBuf::from("/tmp/relatório ç 日本 😀.txt"), PathBuf::from("/tmp/a,b c.csv")];
+        let hover = |x: f32, y: f32| Event::FileHover { paths: paths.clone(), position: higanbana_gpui::point(x, y) };
+        win.inject_file_event(&hover(10.0, 20.0)).unwrap();
+        win.inject_file_event(&hover(30.0, 40.0)).unwrap();
+        assert_eq!(win.poll_event(), Some(hover(30.0, 40.0)), "hovers seguidos viram um");
+        win.inject_file_event(&Event::FileLeave).unwrap();
+        assert_eq!(win.poll_event(), Some(Event::FileLeave));
+        let drop = Event::FileDrop { paths: paths.clone(), position: higanbana_gpui::point(5.0, 6.0) };
+        win.inject_file_event(&drop).unwrap();
+        assert_eq!(win.poll_event(), Some(drop));
+        assert!(win.inject_file_event(&Event::Close).is_err());
+    }
+
     /// Ícone e app id na criação; título trocado depois.
     pub fn icone_app_id_e_titulo() {
         let ctx = setup();
@@ -266,6 +286,7 @@ mod cases {
         ("switch_backend_at_runtime_keeps_drawing", switch_backend_at_runtime_keeps_drawing),
         ("janela_tem_handle_nativo_e_aceita_minimo", janela_tem_handle_nativo_e_aceita_minimo),
         ("appearance_injetada_vira_evento", appearance_injetada_vira_evento),
+        ("arquivos_soltos_viram_evento", arquivos_soltos_viram_evento),
         ("icone_app_id_e_titulo", icone_app_id_e_titulo),
         ("placement_ida_e_volta", placement_ida_e_volta),
         ("dynamic_image_update_in_place", dynamic_image_update_in_place),
