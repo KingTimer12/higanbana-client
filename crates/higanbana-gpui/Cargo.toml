@@ -28,6 +28,10 @@ zeroize = "1"
 # Mesma versão do build do -sys (=30.0.1): WGSL -> HLSL/GLSL/SPIR-V/MSL dos shaders do usuário.
 naga = { version = "=30.0.1", optional = true, default-features = false, features = ["wgsl-in", "hlsl-out", "glsl-out", "spv-out", "msl-out"] }
 
+[dev-dependencies]
+# Só a galeria: o seletor de arquivo nativo fica fora do crate (decisão 4 do roadmap).
+rfd = "0.17"
+
 [[test]]
 name = "shader_backends"
 required-features = ["shaders"]
