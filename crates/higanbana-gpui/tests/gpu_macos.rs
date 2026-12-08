@@ -126,6 +126,16 @@ mod cases {
         let _ = (higanbana_gpui::system_dark(), higanbana_gpui::system_reduce_motion());
     }
 
+    /// Ícone e app id na criação; título trocado depois.
+    pub fn icone_app_id_e_titulo() {
+        let ctx = setup();
+        let icon = higanbana_gpui::WindowIcon::from_rgba(16, 16, (0..16 * 16).flat_map(|_| [200u8, 40, 40, 255]).collect()).unwrap();
+        let opts = WindowOptions { title: "ícone".into(), size: size(200.0, 120.0), icon: Some(icon), app_id: Some("Higanbana.Teste".into()), ..Default::default() };
+        let win = Window::new(&ctx, &opts).expect("janela");
+        win.set_title("título novo 日本").expect("set_title");
+        assert!(win.set_title("com\0nul").is_err());
+    }
+
     /// Texto moldado em cache (2º frame) e deslocado: os mesmos pixels do primeiro frame.
     pub fn cached_text_draws_same_pixels() {
         let ctx = setup();
@@ -231,6 +241,7 @@ mod cases {
         ("switch_backend_at_runtime_keeps_drawing", switch_backend_at_runtime_keeps_drawing),
         ("janela_tem_handle_nativo_e_aceita_minimo", janela_tem_handle_nativo_e_aceita_minimo),
         ("appearance_injetada_vira_evento", appearance_injetada_vira_evento),
+        ("icone_app_id_e_titulo", icone_app_id_e_titulo),
         ("dynamic_image_update_in_place", dynamic_image_update_in_place),
         ("dynamic_image_resize_recreates", dynamic_image_resize_recreates),
         ("waker_wakes_window_from_thread", waker_wakes_window_from_thread),

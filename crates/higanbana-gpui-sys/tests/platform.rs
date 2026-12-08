@@ -102,3 +102,11 @@ fn injected_appearance_arrives_as_event() {
     assert_eq!(unsafe { hg_window_poll_event(f.win, &mut ev) }, 1);
     assert_eq!(unsafe { (ev.u.appearance.dark, ev.u.appearance.reduce_motion) }, (0, 1), "normalizado para 0/1");
 }
+
+#[test]
+fn set_title_accepts_utf8_and_rejects_null() {
+    let f = Fixture::new();
+    let t = std::ffi::CString::new("título 日本").unwrap();
+    assert_eq!(unsafe { hg_window_set_title(f.win, t.as_ptr()) }, OK);
+    assert_eq!(unsafe { hg_window_set_title(f.win, std::ptr::null()) }, HG_ERR_INVALID as i32);
+}

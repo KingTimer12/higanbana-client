@@ -21,11 +21,54 @@ pub struct WindowOptions {
     pub decorations: Decorations,
     /// Tamanho mínimo da área cliente em pixels lógicos.
     pub min_size: Option<Size>,
+    /// Ícone da janela (Win32: barra de título e de tarefas; macOS: ícone do app no Dock).
+    pub icon: Option<WindowIcon>,
+    /// Win32: AppUserModelID do processo (agrupa as janelas na barra de tarefas, ex.:
+    /// `"Empresa.App"`). macOS: ignorado (o bundle id vem do Info.plist).
+    pub app_id: Option<String>,
 }
 
 impl Default for WindowOptions {
     fn default() -> Self {
-        Self { title: "higanbana".into(), size: size(960.0, 640.0), resizable: true, decorations: Decorations::Native, min_size: None }
+        Self {
+            title: "higanbana".into(),
+            size: size(960.0, 640.0),
+            resizable: true,
+            decorations: Decorations::Native,
+            min_size: None,
+            icon: None,
+            app_id: None,
+        }
+    }
+}
+
+/// Ícone RGBA8 sem alfa pré-multiplicado, linhas contíguas.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowIcon {
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+}
+
+impl WindowIcon {
+    /// `rgba` tem de ter `width * height * 4` bytes e o tamanho não pode ser zero.
+    pub fn from_rgba(width: u32, height: u32, rgba: Vec<u8>) -> Result<Self> {
+        if width == 0 || height == 0 || rgba.len() as u64 != u64::from(width) * u64::from(height) * 4 {
+            return Err(Error::invalid("ícone: tamanho não bate com os pixels RGBA"));
+        }
+        Ok(Self { width, height, rgba })
+    }
+
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+
+    pub fn height(&self) -> u32 {
+        self.height
+    }
+
+    pub fn rgba(&self) -> &[u8] {
+        &self.rgba
     }
 }
 
@@ -40,11 +83,17 @@ pub struct Window<'c> {
 impl<'c> Window<'c> {
     pub fn new(ctx: &'c Context, options: &WindowOptions) -> Result<Self> {
         let title = CString::new(options.title.as_str()).map_err(|_| Error::invalid("título com NUL"))?;
+        let app_id = options.app_id.as_deref().map(CString::new).transpose().map_err(|_| Error::invalid("app_id com NUL"))?;
+        let icon = options.icon.as_ref();
         let desc = sys::hg_window_desc {
             title_utf8: title.as_ptr(),
             width: options.size.width.max(1.0) as u32,
             height: options.size.height.max(1.0) as u32,
             resizable: options.resizable as i32,
+            icon_rgba: icon.map_or(std::ptr::null(), |i| i.rgba.as_ptr()),
+            icon_width: icon.map_or(0, |i| i.width),
+            icon_height: icon.map_or(0, |i| i.height),
+            app_id: app_id.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()),
         };
         let mut raw = std::ptr::null_mut();
         check(unsafe { sys::hg_window_create(ctx.raw(), &desc, &mut raw) })?;
@@ -64,6 +113,12 @@ impl<'c> Window<'c> {
     /// atributos do DWM. Pode mudar se o backend trocar para OpenGL.
     pub fn native_handle(&self) -> usize {
         unsafe { sys::hg__window_hwnd(self.raw.as_ptr()) as usize }
+    }
+
+    /// Troca o título da janela (barra nativa, barra de tarefas, Exposé).
+    pub fn set_title(&self, title: &str) -> Result<()> {
+        let t = CString::new(title).map_err(|_| Error::invalid("título com NUL"))?;
+        check(unsafe { sys::hg_window_set_title(self.raw.as_ptr(), t.as_ptr()) })
     }
 
     /// Publica as regiões de hit test (arrastar, maximizar, cliente).
@@ -241,5 +296,18 @@ impl Drop for Window<'_> {
         // O destroy já desliga; explícito aqui para não depender só do core.
         self.set_text_input_secret(false);
         unsafe { sys::hg_window_destroy(self.raw.as_ptr()) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn icone_valida_tamanho() {
+        let ok = WindowIcon::from_rgba(2, 3, vec![0; 24]).unwrap();
+        assert_eq!((ok.width(), ok.height(), ok.rgba().len()), (2, 3, 24));
+        assert!(WindowIcon::from_rgba(2, 3, vec![0; 23]).is_err());
+        assert!(WindowIcon::from_rgba(0, 0, Vec::new()).is_err());
     }
 }

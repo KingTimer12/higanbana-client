@@ -41,6 +41,7 @@ struct hg_window {
     float          min_w, min_h;  /* tamanho mínimo lógico da área cliente (0 = sem) */
     hg_text_input  text_input;    /* calloc = HG_TEXT_INPUT_NORMAL */
     int            sys_dark, sys_reduce_motion; /* últimos valores enviados (appearance.c) */
+    HICON          icon;          /* do desc (NULL = padrão); destruído com a janela */
 };
 
 /* Converte uma mensagem Win32 em evento; 1 se tratou. */

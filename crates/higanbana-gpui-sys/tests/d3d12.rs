@@ -24,7 +24,7 @@ impl Fx {
             let mut ctx = ptr::null_mut();
             assert_eq!(hg_context_create(kind, &mut ctx), OK, "{:?}", CStr::from_ptr(hg_last_error()));
             let title = CString::new("d3d12").unwrap();
-            let desc = hg_window_desc { title_utf8: title.as_ptr(), width: 320, height: 240, resizable: 1 };
+            let desc = hg_window_desc { title_utf8: title.as_ptr(), width: 320, height: 240, resizable: 1, ..std::mem::zeroed() };
             let mut win = ptr::null_mut();
             assert_eq!(hg_window_create(ctx, &desc, &mut win), OK, "{:?}", CStr::from_ptr(hg_last_error()));
             Fx { ctx, win, dl: hg_draw_list_create() }

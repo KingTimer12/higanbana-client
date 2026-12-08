@@ -85,6 +85,13 @@ typedef struct hg_window_desc {
     const char* title_utf8;
     uint32_t    width, height; /* em pixels lógicos */
     int         resizable;
+    /* Ícone RGBA8 sem pré-multiplicar, linhas contíguas (width * 4 bytes); NULL ou tamanho
+     * zero = padrão. Win32: WM_SETICON (grande e pequeno); macOS: ícone do app no Dock. */
+    const uint8_t* icon_rgba;
+    uint32_t       icon_width, icon_height;
+    /* Win32: AppUserModelID do processo (agrupa na barra de tarefas, vale para o processo
+     * todo); macOS: ignorado (o bundle id vem do Info.plist). NULL = padrão. */
+    const char* app_id;
 } hg_window_desc;
 
 typedef enum hg_event_kind {
@@ -198,6 +205,9 @@ hg_text_input hg_window_text_input(const hg_window* win);
 
 /* Tamanho mínimo da área cliente em pixels lógicos (0, 0 = sem limite). */
 hg_result hg_window_set_min_size(hg_window* win, float width, float height);
+
+/* Título da janela (UTF-8). */
+hg_result hg_window_set_title(hg_window* win, const char* title_utf8);
 
 /* ---- Preferências do sistema --------------------------------------------- */
 /* Mudanças de qualquer uma das duas chegam como HG_EVENT_APPEARANCE em cada janela

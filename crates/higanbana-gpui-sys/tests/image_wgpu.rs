@@ -29,7 +29,7 @@ impl Fixture {
             let mut ctx = ptr::null_mut();
             assert_eq!(hg_context_create(kind, &mut ctx), OK, "{}", last_error());
             let title = CString::new("wgpu imagens").unwrap();
-            let desc = hg_window_desc { title_utf8: title.as_ptr(), width: 320, height: 240, resizable: 1 };
+            let desc = hg_window_desc { title_utf8: title.as_ptr(), width: 320, height: 240, resizable: 1, ..std::mem::zeroed() };
             let mut win = ptr::null_mut();
             assert_eq!(hg_window_create(ctx, &desc, &mut win), OK, "{}", last_error());
             Fixture { ctx, win, dl: hg_draw_list_create() }

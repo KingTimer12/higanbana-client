@@ -477,6 +477,29 @@ static void ensure_app(void) {
 
 /* ---- API: ciclo de vida -------------------------------------------------- */
 
+/* Ícone do app no Dock (o macOS não tem ícone por janela): RGBA8 sem pré-multiplicar. */
+static void set_app_icon(const uint8_t* rgba, uint32_t w, uint32_t h) {
+    NSBitmapImageRep* rep = [[NSBitmapImageRep alloc]
+        initWithBitmapDataPlanes:NULL pixelsWide:w pixelsHigh:h bitsPerSample:8 samplesPerPixel:4
+                        hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace
+                    bitmapFormat:NSBitmapFormatAlphaNonpremultiplied bytesPerRow:(NSInteger)w * 4 bitsPerPixel:32];
+    if (!rep || !rep.bitmapData) return;
+    memcpy(rep.bitmapData, rgba, (size_t)w * h * 4);
+    NSImage* img = [[NSImage alloc] initWithSize:NSMakeSize(w, h)];
+    [img addRepresentation:rep];
+    NSApp.applicationIconImage = img;
+}
+
+hg_result hg_window_set_title(hg_window* win, const char* title_utf8) {
+    if (!win || !title_utf8) return hg__fail(HG_ERR_INVALID, "hg_window_set_title: argumento nulo");
+    @autoreleasepool {
+        NSString* t = [NSString stringWithUTF8String:title_utf8];
+        if (!t) return hg__fail(HG_ERR_INVALID, "hg_window_set_title: UTF-8 inválido");
+        ns_window(win).title = t;
+    }
+    return HG_OK;
+}
+
 static HGView* view_of(const hg_window* win) { return (__bridge HGView*)win->hwnd; }
 
 hg_result hg_window_create(hg_context* ctx, const hg_window_desc* desc, hg_window** out) {
@@ -497,6 +520,9 @@ hg_result hg_window_create(hg_context* ctx, const hg_window_desc* desc, hg_windo
         NSString* title = desc->title_utf8 ? [NSString stringWithUTF8String:desc->title_utf8] : nil;
         w.title = title ?: @"";
         if (!desc->resizable) [[w standardWindowButton:NSWindowZoomButton] setEnabled:NO];
+        if (desc->icon_rgba && desc->icon_width && desc->icon_height)
+            set_app_icon(desc->icon_rgba, desc->icon_width, desc->icon_height);
+        /* desc->app_id: sem equivalente em tempo de execução (bundle id do Info.plist). */
 
         HGView* v = [[HGView alloc] initWithFrame:rect];
         w.contentView = v;

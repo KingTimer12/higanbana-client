@@ -100,7 +100,7 @@ fn main() {
         println!("usando backend: {}", hg_context_backend(ctx));
 
         let title = CString::new("Higanbana GPUI — hello").unwrap();
-        let desc = hg_window_desc { title_utf8: title.as_ptr(), width: 960, height: 600, resizable: 1 };
+        let desc = hg_window_desc { title_utf8: title.as_ptr(), width: 960, height: 600, resizable: 1, ..std::mem::zeroed() };
         let mut win = ptr::null_mut();
         check(hg_window_create(ctx, &desc, &mut win), "hg_window_create");
 

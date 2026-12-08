@@ -39,6 +39,7 @@ pub struct EventCx {
     pub(crate) timers: Vec<(Duration, TimerId, TimerFn)>,
     pub(crate) cancelled: Vec<TimerId>,
     pub(crate) window_commands: Vec<crate::gfx::WindowCommand>,
+    pub(crate) title: Option<String>,
     pub(crate) tasks: Vec<super::task::TaskReq>,
     pub(crate) cancelled_tasks: Vec<super::task::TaskId>,
     pub(crate) scroll_requests: Vec<ScrollRequest>,
@@ -61,6 +62,11 @@ impl EventCx {
     /// Minimizar, maximizar, fechar, fullscreen (aplicado depois do handler).
     pub fn window_command(&mut self, c: crate::gfx::WindowCommand) {
         self.window_commands.push(c);
+    }
+
+    /// Troca o título da janela (aplicado depois do handler).
+    pub fn set_title(&mut self, title: impl Into<String>) {
+        self.title = Some(title.into());
     }
 
     /// Para a propagação de teclas/caracteres para os ancestrais.

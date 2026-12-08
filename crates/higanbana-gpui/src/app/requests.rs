@@ -59,6 +59,10 @@ impl<V: View> Runner<'_, V> {
         if !cx.keymap_ops.is_empty() {
             self.tree.keymap.apply(std::mem::take(&mut cx.keymap_ops));
         }
+        if let Some(t) = cx.title.take()
+            && let Err(e) = self.win.set_title(&t) {
+                eprintln!("higanbana-gpui: título: {e}");
+            }
         for c in cx.window_commands.drain(..) {
             self.win.command(c);
         }

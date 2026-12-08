@@ -27,4 +27,4 @@ pub use system::{system_dark, system_reduce_motion};
 pub use shader::{GpuShader, Shader, ShaderDraw, ShaderError, ShaderFill, ShaderParams};
 pub use video_target::VideoTarget;
 pub use waker::Waker;
-pub use window::{Window, WindowOptions};
+pub use window::{Window, WindowIcon, WindowOptions};

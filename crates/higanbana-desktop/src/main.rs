@@ -63,6 +63,7 @@ fn main() {
         decorations: Decorations::Custom,
         // Tamanho mínimo em pixels: limite físico da plataforma, não espaçamento da interface.
         min_size: Some(size(960.0, 600.0)),
+        ..Default::default()
     };
     let media = core.clone();
     let app = app.on_window(move |hwnd| {
