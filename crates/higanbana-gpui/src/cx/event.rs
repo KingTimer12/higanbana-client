@@ -124,7 +124,7 @@ impl EventCx {
         super::services::with_clipboard(|c| c.get_text())
     }
 
-    /// Grava um `ClipboardItem` (hoje só texto; formatos ricos depois).
+    /// Grava um `ClipboardItem` com todos os formatos (texto, HTML, TSV) de uma vez.
     pub fn clipboard_write(&mut self, item: &crate::text_input::ClipboardItem) {
         super::services::with_clipboard(|c| c.write(item));
     }

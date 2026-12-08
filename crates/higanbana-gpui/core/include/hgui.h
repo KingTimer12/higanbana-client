@@ -257,6 +257,27 @@ int hg_keyboard_caps_lock(void);
  * Copia para `out` só se `cap >= *out_len` (sem terminador); senão só informa o tamanho. */
 hg_result hg_clipboard_get_text(char* out, size_t cap, size_t* out_len);
 
+/* Formatos da área de transferência rica. */
+typedef enum hg_clipboard_format {
+    HG_CLIPBOARD_TEXT = 0, /* texto puro (Win32 CF_UNICODETEXT; macOS public.utf8-plain-text) */
+    HG_CLIPBOARD_HTML,     /* fragmento HTML (Win32 "HTML Format" com cabeçalho CF_HTML; macOS public.html) */
+    HG_CLIPBOARD_TSV       /* tabela separada por tab (macOS public.utf8-tab-separated-values-text;
+                            * Win32 não tem formato padrão: vira o texto se não houver item TEXT) */
+} hg_clipboard_format;
+
+typedef struct hg_clipboard_item {
+    hg_clipboard_format format;
+    const char*         utf8; /* `len` bytes, sem terminador obrigatório */
+    size_t              len;
+} hg_clipboard_item;
+
+/* Troca o conteúdo da área de transferência por estes itens, de uma vez (um formato de cada;
+ * repetido: vale o último). count 0 só esvazia. */
+hg_result hg_clipboard_set(const hg_clipboard_item* items, uint32_t count);
+/* Como hg_clipboard_get_text, no formato pedido. HTML devolve só o fragmento (no Win32 sem o
+ * cabeçalho CF_HTML). Formato ausente: *out_len = 0 e HG_OK. */
+hg_result hg_clipboard_get(hg_clipboard_format format, char* out, size_t cap, size_t* out_len);
+
 /* ---- Frame ------------------------------------------------------------ */
 hg_result hg_frame_begin(hg_window* win, hg_color clear);
 hg_result hg_frame_submit(hg_window* win, const hg_draw_list* dl);

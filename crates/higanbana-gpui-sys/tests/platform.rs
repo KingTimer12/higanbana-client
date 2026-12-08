@@ -4,6 +4,9 @@ use std::time::Instant;
 mod common;
 use common::{Fixture, OK};
 
+/// A área de transferência é uma só: os testes que mexem nela não rodam juntos.
+static CLIPBOARD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn get_clipboard() -> String {
     let mut len = 0usize;
     assert_eq!(unsafe { hg_clipboard_get_text(std::ptr::null_mut(), 0, &mut len) }, OK);
@@ -14,6 +17,7 @@ fn get_clipboard() -> String {
 
 #[test]
 fn clipboard_round_trip_unicode() {
+    let _g = CLIPBOARD.lock().unwrap_or_else(|e| e.into_inner());
     let text = "copiar 日本語 😀 ok";
     assert_eq!(unsafe { hg_clipboard_set_text(text.as_ptr().cast(), text.len()) }, OK);
     assert_eq!(get_clipboard(), text);
@@ -170,4 +174,80 @@ fn file_drop_injected_event_and_paths() {
     assert_eq!(unsafe { hg_window_poll_event(f.win, &mut ev) }, 1);
     assert_eq!((ev.kind, unsafe { ev.u.drop.count }), (hg_event_kind_HG_EVENT_FILE_LEAVE, 0));
     assert_eq!(unsafe { hg__window_inject_file(f.win, hg_event_kind_HG_EVENT_CLOSE, 0.0, 0.0, std::ptr::null(), 0) }, HG_ERR_INVALID as i32);
+}
+
+fn cf_html(fragment: &str) -> String {
+    let need = unsafe { hg__cf_html_build(fragment.as_ptr().cast(), fragment.len(), std::ptr::null_mut(), 0) };
+    let mut buf = vec![0u8; need + 1];
+    assert_eq!(unsafe { hg__cf_html_build(fragment.as_ptr().cast(), fragment.len(), buf.as_mut_ptr().cast(), buf.len()) }, need);
+    assert_eq!(buf[need], 0, "terminado em zero");
+    buf.truncate(need);
+    String::from_utf8(buf).unwrap()
+}
+
+fn header_field(cf: &str, key: &str) -> usize {
+    let at = cf.find(key).unwrap() + key.len();
+    cf[at..at + 10].parse().unwrap()
+}
+
+#[test]
+fn cf_html_header_offsets_are_byte_exact() {
+    let frag = "<table><tr><td>café 日本 😀</td></tr></table>";
+    let cf = cf_html(frag);
+    assert!(cf.starts_with("Version:0.9\r\nStartHTML:"), "{cf}");
+    let (sh, eh) = (header_field(&cf, "StartHTML:"), header_field(&cf, "EndHTML:"));
+    let (sf, ef) = (header_field(&cf, "StartFragment:"), header_field(&cf, "EndFragment:"));
+    // Offsets em bytes (UTF-8), não em caracteres.
+    assert_eq!(&cf[sf..ef], frag);
+    assert_eq!(eh, cf.len());
+    assert!(cf[sh..].starts_with("<html>"));
+    assert!(cf[..sf].ends_with("<!--StartFragment-->"));
+    assert!(cf[ef..].starts_with("<!--EndFragment-->"));
+    // O parser acha o mesmo intervalo.
+    let (mut s, mut e) = (0usize, 0usize);
+    assert_eq!(unsafe { hg__cf_html_fragment(cf.as_ptr().cast(), cf.len(), &mut s, &mut e) }, 1);
+    assert_eq!((s, e), (sf, ef));
+    // Fragmento vazio e buffer pequeno (só informa o tamanho, sem escrever).
+    let empty = cf_html("");
+    assert_eq!(header_field(&empty, "StartFragment:"), header_field(&empty, "EndFragment:"));
+    let mut small = [7u8; 4];
+    let need = unsafe { hg__cf_html_build(b"x".as_ptr().cast(), 1, small.as_mut_ptr().cast(), small.len()) };
+    assert!(need > 4);
+    assert_eq!(small, [7; 4]);
+    // Cabeçalho quebrado: não acha.
+    let bad = "Version:0.9\r\nStartFragment:abc\r\n<html>";
+    assert_eq!(unsafe { hg__cf_html_fragment(bad.as_ptr().cast(), bad.len(), &mut s, &mut e) }, 0);
+}
+
+fn get_format(fmt: hg_clipboard_format) -> String {
+    let mut len = 0usize;
+    assert_eq!(unsafe { hg_clipboard_get(fmt, std::ptr::null_mut(), 0, &mut len) }, OK);
+    let mut buf = vec![0u8; len];
+    assert_eq!(unsafe { hg_clipboard_get(fmt, buf.as_mut_ptr().cast(), buf.len(), &mut len) }, OK);
+    buf.truncate(len);
+    String::from_utf8(buf).unwrap()
+}
+
+#[test]
+fn clipboard_rich_round_trip() {
+    let _g = CLIPBOARD.lock().unwrap_or_else(|e| e.into_inner());
+    let (text, html, tsv) = ("a\tb\n1\t2", "<table><tr><td>á</td></tr></table>", "a\tb\n1\t2");
+    let item = |format, s: &str| hg_clipboard_item { format, utf8: s.as_ptr().cast(), len: s.len() };
+    let items = [
+        item(hg_clipboard_format_HG_CLIPBOARD_TEXT, text),
+        item(hg_clipboard_format_HG_CLIPBOARD_HTML, html),
+        item(hg_clipboard_format_HG_CLIPBOARD_TSV, tsv),
+    ];
+    assert_eq!(unsafe { hg_clipboard_set(items.as_ptr(), 3) }, OK);
+    assert_eq!(get_format(hg_clipboard_format_HG_CLIPBOARD_TEXT), text);
+    assert_eq!(get_format(hg_clipboard_format_HG_CLIPBOARD_HTML), html);
+    if cfg!(target_os = "macos") {
+        assert_eq!(get_format(hg_clipboard_format_HG_CLIPBOARD_TSV), tsv);
+    }
+    assert_eq!(get_clipboard(), text, "a API só de texto continua valendo");
+    // Só texto: o HTML anterior some.
+    assert_eq!(unsafe { hg_clipboard_set(items.as_ptr(), 1) }, OK);
+    assert_eq!(get_format(hg_clipboard_format_HG_CLIPBOARD_HTML), "");
+    let bad = [hg_clipboard_item { format: 99, utf8: text.as_ptr().cast(), len: 1 }];
+    assert_eq!(unsafe { hg_clipboard_set(bad.as_ptr(), 1) }, HG_ERR_INVALID as i32);
 }

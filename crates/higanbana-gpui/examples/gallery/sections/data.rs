@@ -67,8 +67,10 @@ pub fn data_grid(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gal
         })
         .on_sort(|v: &mut Gallery, s, _| v.grid_note = format!("Ordenar por {s:?}"))
         .on_copy(|v: &mut Gallery, sel, cx| {
+            // TSV como texto e tabela, mais o HTML: o Excel/Numbers cola com células.
             let text = sel.to_delimited('\t', None, |c| raw(v, c));
-            cx.clipboard_set_text(&text);
+            let html = grid_html(sel, None, |c| raw(v, c));
+            cx.clipboard_write(&higanbana_gpui::ClipboardItem::text(text.clone()).tsv(text).html(html));
             v.grid_note = format!("Copiou {} células", sel.len());
         })
         .on_follow(|v: &mut Gallery, cell, _| v.grid_note = format!("Seguiu o link de {cell:?}"))

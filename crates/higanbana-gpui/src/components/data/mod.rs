@@ -28,6 +28,6 @@ pub use cells::{cell_tint, row_tint, CellContent, CellStyle, RowStyle};
 pub use columns::{default_width, fit_width, Align, GridColumn, DRAG_MIN, FIT_MAX, FIT_MIN, FIT_SAMPLE};
 pub use data_grid::{scroll_target, DataGrid, HEADER_H, ROW_H};
 pub use grid_state::{DataGridState, EditState, GridKey, Nav, SortDir, FLASH};
-pub use selection::{rows_to_delimited, Block, CellPos, Mode, Selection};
+pub use selection::{grid_html, rows_to_delimited, Block, CellPos, Mode, Selection};
 pub use tree_state::{flatten, match_span, matches_filter, Children, DropPosition, FlatRow, NodeId, RowKind, TreeKey, TreeState};
 pub use tree_view::{status_color, NodeStatus, TreeDrag, TreeView, TREE_ROW_H};

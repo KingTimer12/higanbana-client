@@ -38,6 +38,14 @@ int hg__detect_dll(const wchar_t* name);
 /* 1 se há adaptador de hardware; escreve o nome em info->adapter (info pode ser NULL). */
 int hg__detect_adapter(hg_backend_info* info);
 
+/* ---- Área de transferência (CF_HTML, puro) ------------------------------ */
+/* Monta o CF_HTML do Windows em volta de `fragment` (UTF-8): cabeçalho "Version:0.9" com
+ * StartHTML/EndHTML/StartFragment/EndFragment em bytes desde o início. Devolve o tamanho
+ * total (sem terminador); escreve em `out` só se `cap` cabe o total + 1 (com '\0'). */
+size_t hg__cf_html_build(const char* fragment, size_t len, char* out, size_t cap);
+/* Acha o fragmento num CF_HTML (StartFragment/EndFragment). 1 = achou, em [*start, *end). */
+int    hg__cf_html_fragment(const char* cf, size_t len, size_t* start, size_t* end);
+
 /* ---- Janela (testes) -------------------------------------------------- */
 void hg__window_inject_resize(hg_window* win, uint32_t width, uint32_t height);
 void hg__window_request_close(hg_window* win);

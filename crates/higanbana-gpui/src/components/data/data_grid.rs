@@ -187,7 +187,8 @@ impl<'a, V: 'static> DataGrid<'a, V> {
         self
     }
 
-    /// Ctrl/⌘+C: use `Selection::to_delimited` e `cx.clipboard_set_text`.
+    /// Ctrl/⌘+C: monte o TSV com `Selection::to_delimited` e o HTML com `grid_html`, e grave
+    /// os dois de uma vez: `cx.clipboard_write(&ClipboardItem::text(tsv.clone()).tsv(tsv).html(html))`.
     pub fn on_copy(mut self, f: impl Fn(&mut V, &Selection, &mut EventCx) + 'static) -> Self {
         self.on_copy = Some(Rc::new(f));
         self

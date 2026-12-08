@@ -36,7 +36,7 @@ pub use element::{
 };
 pub use icon::{icon, IconSet};
 pub use input::{Command, DragInfo, DragPayload, DropEvent, FileDragInfo, FileDropEvent, Key, KeyEvent, Keymap, Keystroke, KeystrokeError, DRAG_THRESHOLD};
-pub use text_input::{InputOutcome, TextInputState};
+pub use text_input::{ClipboardItem, InputOutcome, TextInputState};
 pub use code::CodeEditorState;
 pub use rich::{RichTextState, TextAreaState};
 pub use error::{Error, ErrorKind, Result};

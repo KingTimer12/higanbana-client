@@ -80,4 +80,12 @@ fn clipboard_no_event_cx_usa_o_falso() {
     cx.clipboard_write(&ClipboardItem::text("item"));
     assert_eq!(cx.clipboard_read(), Some(ClipboardItem::text("item")));
     assert_eq!(cx.clipboard_read().unwrap().as_text(), Some("item"));
+    // Item rico no falso: só o texto (ou o TSV, sem texto) vai adiante.
+    cx.clipboard_write(&ClipboardItem::text("t").html("<b>t</b>").tsv("a\tb"));
+    assert_eq!(cx.clipboard_get_text().as_deref(), Some("t"));
+    cx.clipboard_write(&ClipboardItem::default().tsv("a\tb"));
+    assert_eq!(cx.clipboard_get_text().as_deref(), Some("a\tb"));
+    let rich = ClipboardItem::text("t").html("<i>h</i>").tsv("x");
+    assert_eq!((rich.as_text(), rich.as_html(), rich.as_tsv()), (Some("t"), Some("<i>h</i>"), Some("x")));
+    assert!(ClipboardItem::default().is_empty() && !rich.is_empty());
 }

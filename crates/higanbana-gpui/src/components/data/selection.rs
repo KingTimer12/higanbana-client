@@ -388,6 +388,61 @@ pub fn rows_to_delimited<S: AsRef<str>>(rows: &[usize], columns: usize, sep: cha
     out
 }
 
+/// A seleção como tabela HTML (`<table>` com `<thead>` se houver `headers`), para colar com
+/// formatação no Excel/Word/e-mail junto do TSV: `ClipboardItem::text(tsv).html(grid_html(..))`.
+/// Mesmas linhas e colunas de `to_delimited` com nomes: células fora da seleção e `None`
+/// saem vazias. Texto escapado (`& < > " '`); quebras de linha viram `<br>`.
+pub fn grid_html<S: AsRef<str>>(selection: &Selection, headers: Option<&[&str]>, mut cell: impl FnMut(CellPos) -> Option<S>) -> String {
+    let columns = selection.columns();
+    let mut out = String::from("<table>");
+    if let Some(names) = headers {
+        out.push_str("<thead><tr>");
+        for &c in &columns {
+            out.push_str("<th>");
+            escape_html(&mut out, names.get(c).copied().unwrap_or(""));
+            out.push_str("</th>");
+        }
+        out.push_str("</tr></thead>");
+    }
+    out.push_str("<tbody>");
+    for row in selection.rows() {
+        out.push_str("<tr>");
+        for &c in &columns {
+            out.push_str("<td>");
+            if selection.contains((row, c))
+                && let Some(v) = cell((row, c))
+            {
+                escape_html(&mut out, v.as_ref());
+            }
+            out.push_str("</td>");
+        }
+        out.push_str("</tr>");
+    }
+    out.push_str("</tbody></table>");
+    out
+}
+
+fn escape_html(out: &mut String, s: &str) {
+    let mut chars = s.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            '\r' => {
+                if chars.peek() == Some(&'\n') {
+                    chars.next();
+                }
+                out.push_str("<br>");
+            }
+            '\n' => out.push_str("<br>"),
+            c => out.push(c),
+        }
+    }
+}
+
 fn write_row<'a>(out: &mut String, cells: impl Iterator<Item = Option<&'a str>>, sep: char) {
     for (i, value) in cells.enumerate() {
         if i > 0 {
@@ -411,6 +466,27 @@ fn write_field(out: &mut String, value: &str, sep: char) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grid_html_escapa_e_deixa_vazio_fora_da_selecao() {
+        let mut selection = Selection::default();
+        selection.click((0, 0), Mode::Replace);
+        selection.click((1, 1), Mode::Toggle);
+        let cell = |(r, c): CellPos| match (r, c) {
+            (0, 0) => Some("<b>a & \"b\"</b>".to_string()),
+            (1, 1) => Some("O'Neil\r\nçã 日本".to_string()),
+            _ => Some("nunca".to_string()),
+        };
+        let html = grid_html(&selection, Some(&["id", "nome <x>"]), cell);
+        assert_eq!(
+            html,
+            "<table><thead><tr><th>id</th><th>nome &lt;x&gt;</th></tr></thead><tbody>\
+             <tr><td>&lt;b&gt;a &amp; &quot;b&quot;&lt;/b&gt;</td><td></td></tr>\
+             <tr><td></td><td>O&#39;Neil<br>çã 日本</td></tr></tbody></table>"
+        );
+        let plain = grid_html(&selection, None, |_| None::<&str>);
+        assert_eq!(plain, "<table><tbody><tr><td></td><td></td></tr><tr><td></td><td></td></tr></tbody></table>");
+    }
 
     #[test]
     fn a_click_picks_one_cell() {
