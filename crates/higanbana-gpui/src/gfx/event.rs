@@ -49,6 +49,8 @@ pub enum Event {
     WindowState(super::decor::WindowState),
     /// Outra thread chamou `Waker::wake`.
     Wake,
+    /// Tema do sistema ou "reduzir movimento" mudou (valores novos; ver `gfx::system_dark`).
+    Appearance { dark: bool, reduce_motion: bool },
     /// `key` é o virtual key do Windows.
     KeyDown { key: u32, repeat: bool, mods: Modifiers },
     KeyUp { key: u32, mods: Modifiers },
@@ -121,6 +123,10 @@ impl Event {
                 }
                 sys::hg_event_kind_HG_EVENT_KEY_UP => Event::KeyUp { key: u.key.key, mods },
                 sys::hg_event_kind_HG_EVENT_WAKE => Event::Wake,
+                sys::hg_event_kind_HG_EVENT_APPEARANCE => Event::Appearance {
+                    dark: u.appearance.dark != 0,
+                    reduce_motion: u.appearance.reduce_motion != 0,
+                },
                 sys::hg_event_kind_HG_EVENT_WINDOW_STATE => Event::WindowState(super::decor::WindowState::from_flags(u.state.flags)),
                 sys::hg_event_kind_HG_EVENT_CHAR => Event::Char(char::from_u32(u.text.codepoint)?),
                 _ => return None,
@@ -132,6 +138,17 @@ impl Event {
 #[cfg(test)]
 mod mod_tests {
     use super::*;
+
+    #[test]
+    fn appearance_vem_do_evento_cru() {
+        let mut ev: sys::hg_event = unsafe { std::mem::zeroed() };
+        ev.kind = sys::hg_event_kind_HG_EVENT_APPEARANCE;
+        ev.u.appearance.dark = 1;
+        assert_eq!(Event::from_raw(&ev), Some(Event::Appearance { dark: true, reduce_motion: false }));
+        ev.u.appearance.dark = 0;
+        ev.u.appearance.reduce_motion = 1;
+        assert_eq!(Event::from_raw(&ev), Some(Event::Appearance { dark: false, reduce_motion: true }));
+    }
 
     #[test]
     fn modifiers_from_raw_flags() {

@@ -22,6 +22,7 @@ pub struct RenderCx<'a, V: ?Sized> {
     pub(crate) stats: Stats,
     pub(crate) focus: FocusInfo,
     pub(crate) now: Instant,
+    pub(crate) system_dark: bool,
     pub(crate) animator: &'a mut Animator,
     /// Próximo instante em que a view pediu para ser reconstruída.
     pub(crate) wake: Option<Instant>,
@@ -52,7 +53,7 @@ pub struct RenderCx<'a, V: ?Sized> {
 
 impl<'a, V: ?Sized> RenderCx<'a, V> {
     pub fn new(theme: &'a Theme, backend: BackendKind, backends: &'a [BackendInfo], stats: Stats, animator: &'a mut Animator) -> Self {
-        Self { theme, backend, backends, stats, focus: FocusInfo::default(), now: Instant::now(), animator, wake: None, window: WindowState::default(), viewport: crate::geometry::Size::default(), scale: 1.0, waker: Waker::noop(), tasks: Vec::new(), scroll_view: Vec::new(), scroll_xy: Vec::new(), bounds: Vec::new(), hovered: Vec::new(), drag: None, scroll_requests: Vec::new(), scroll: Vec::new(), _view: PhantomData }
+        Self { theme, backend, backends, stats, focus: FocusInfo::default(), now: Instant::now(), system_dark: false, animator, wake: None, window: WindowState::default(), viewport: crate::geometry::Size::default(), scale: 1.0, waker: Waker::noop(), tasks: Vec::new(), scroll_view: Vec::new(), scroll_xy: Vec::new(), bounds: Vec::new(), hovered: Vec::new(), drag: None, scroll_requests: Vec::new(), scroll: Vec::new(), _view: PhantomData }
     }
 
     pub(crate) fn with_focus(mut self, focus: FocusInfo) -> Self {
@@ -174,6 +175,11 @@ impl<'a, V: ?Sized> RenderCx<'a, V> {
 
     pub fn window_state(&self) -> WindowState {
         self.window
+    }
+
+    /// O sistema está no tema escuro (atualizado a cada `Event::Appearance`).
+    pub fn system_dark(&self) -> bool {
+        self.system_dark
     }
 
     pub fn theme(&self) -> &'a Theme {

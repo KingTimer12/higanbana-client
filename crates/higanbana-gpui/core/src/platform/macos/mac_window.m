@@ -197,6 +197,12 @@ static void caption_double_click(NSWindow* w) {
     [self syncSize];
 }
 
+/* Tema claro/escuro do sistema mudou (a view herda a aparência do app). */
+- (void)viewDidChangeEffectiveAppearance {
+    [super viewDidChangeEffectiveAppearance];
+    if (self.hg) hg__window_appearance_changed(self.hg);
+}
+
 - (void)updateTrackingAreas {
     if (_tracking) [self removeTrackingArea:_tracking];
     NSTrackingAreaOptions opts = NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited | NSTrackingCursorUpdate |
@@ -523,6 +529,17 @@ hg_result hg_window_create(hg_context* ctx, const hg_window_desc* desc, hg_windo
         win->events.head = 0; /* o RESIZE da criação não interessa (o app já sabe o tamanho) */
         win->active = w.isKeyWindow;
         win->state = compute_state(win);
+        hg__window_appearance_init(win);
+        /* "Reduzir movimento" não passa pela aparência: notificação própria do NSWorkspace. */
+        __weak HGWindow* weak = w;
+        id obs = [[NSWorkspace sharedWorkspace].notificationCenter
+            addObserverForName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil
+                         queue:nil usingBlock:^(NSNotification* n) {
+                             (void)n;
+                             HGWindow* s = weak;
+                             if (s.hg) hg__window_appearance_changed(s.hg);
+                         }];
+        win->motion_observer = (void*)CFBridgingRetain(obs);
         win->next = ctx->windows;
         ctx->windows = win;
         *out = win;
@@ -542,6 +559,10 @@ void hg_window_destroy(hg_window* win) {
         HGWindow* w = (__bridge HGWindow*)win->nswindow;
         win->text_input = HG_TEXT_INPUT_NORMAL;
         sync_secure(win); /* nunca deixar a entrada segura ligada depois de fechar */
+        if (win->motion_observer) {
+            [[NSWorkspace sharedWorkspace].notificationCenter removeObserver:CFBridgingRelease(win->motion_observer)];
+            win->motion_observer = NULL;
+        }
         w.hg = NULL;
         view_of(win).hg = NULL;
         for (hg_window** p = &win->ctx->windows; *p; p = &(*p)->next)

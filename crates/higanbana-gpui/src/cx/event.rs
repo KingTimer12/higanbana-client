@@ -31,6 +31,7 @@ pub struct EventCx {
     pub(crate) notified: bool,
     pub(crate) switch_to: Option<BackendKind>,
     pub(crate) theme: Option<Theme>,
+    pub(crate) system_theme: Option<(Theme, Theme)>,
     pub(crate) quit: bool,
     pub(crate) stopped: bool,
     pub(crate) focus: Option<FocusRequest>,
@@ -77,10 +78,22 @@ impl EventCx {
         self.notified = true;
     }
 
-    /// Substitui o tema do app.
+    /// Substitui o tema do app por um fixo (deixa de seguir o tema do sistema).
     pub fn set_theme(&mut self, theme: Theme) {
         self.theme = Some(theme);
         self.notified = true;
+    }
+
+    /// Volta a seguir o tema do sistema com este par (cross-fade até o que vale agora);
+    /// ver `App::system_theme`.
+    pub fn set_system_theme(&mut self, light: Theme, dark: Theme) {
+        self.system_theme = Some((light, dark));
+        self.notified = true;
+    }
+
+    /// O sistema está no tema escuro agora (consulta o SO na hora).
+    pub fn system_dark(&self) -> bool {
+        crate::gfx::system_dark()
     }
 
     /// Tamanho de `text` numa linha em `size` px lógicos (peso 400), com o medidor do

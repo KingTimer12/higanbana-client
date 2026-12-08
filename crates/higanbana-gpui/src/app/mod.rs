@@ -5,6 +5,7 @@ mod measurer;
 mod overlay;
 mod requests;
 mod run;
+mod theme_fade;
 
 pub use measurer::GpuMeasurer;
 
@@ -33,13 +34,15 @@ pub struct App {
     pub(crate) font_dirs: Vec<std::path::PathBuf>,
     /// `None` = segue a preferência do sistema (`system_reduce_motion`), também ao vivo.
     pub(crate) reduce_motion: Option<bool>,
+    /// Par (claro, escuro) que acompanha o tema do sistema (`system_theme`).
+    pub(crate) system_theme: Option<(Theme, Theme)>,
     /// Atalhos de `bind`, com o comando de tipo apagado até o `run`.
     pub(crate) keymap_ops: Vec<crate::input::KeymapOp>,
 }
 
 impl App {
     pub fn new() -> Self {
-        Self { backend: BackendKind::Auto, theme: Theme::dark(), show_stats: false, vsync: true, inbox: None, on_window: None, font_dirs: Vec::new(), reduce_motion: None, keymap_ops: Vec::new() }
+        Self { backend: BackendKind::Auto, theme: Theme::dark(), show_stats: false, vsync: true, inbox: None, on_window: None, font_dirs: Vec::new(), reduce_motion: None, system_theme: None, keymap_ops: Vec::new() }
     }
 
     /// Backend preferido (cai para outro se indisponível).
@@ -48,8 +51,20 @@ impl App {
         self
     }
 
+    /// Tema fixo (o app não segue o tema do sistema; ver `system_theme`).
     pub fn theme(mut self, theme: Theme) -> Self {
         self.theme = theme;
+        self.system_theme = None;
+        self
+    }
+
+    /// Segue o tema claro/escuro do sistema: abre com `light` ou `dark` conforme
+    /// `gfx::system_dark()` e, quando o usuário troca no SO, faz um cross-fade de todos os
+    /// tokens (`Theme::lerp`, pelo `Animator`: instantâneo com movimento reduzido, sem
+    /// quadros em repouso). Sem chamar, o tema é fixo. `cx.set_theme` volta a fixar;
+    /// `cx.set_system_theme` volta a seguir.
+    pub fn system_theme(mut self, light: Theme, dark: Theme) -> Self {
+        self.system_theme = Some((light, dark));
         self
     }
 

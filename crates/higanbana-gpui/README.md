@@ -127,7 +127,8 @@ The rules behind that snippet:
 | --- | --- |
 | `App::new()` / `App::default()` | Auto backend, dark theme, vsync on. |
 | `.backend(BackendKind)` | Preferred backend (falls back if unavailable). |
-| `.theme(Theme)` | Initial theme. |
+| `.theme(Theme)` | Fixed theme (does not follow the OS). |
+| `.system_theme(light, dark)` | Follows the OS light/dark setting: opens with the matching theme and cross-fades every token (`Theme::lerp`, 250 ms through the `Animator`, instant with reduced motion, no frames at rest) when the user switches. Opt-in; without it the theme is fixed. |
 | `.fonts_dir(path)` | Folder of `.ttf`/`.otf` files loaded without installing them. Can be called more than once. |
 | `.icons(IconSet)` | Adds the app's SVG icons to the built-in Lucide set. |
 | `.mailbox::<V>()` | Returns a `Mailbox<V>` other threads use to send work to the view. Call before `run`. |
@@ -152,7 +153,7 @@ Each frame does only as much work as needed: **rebuild** (call `View::render`), 
 
 | Group | Methods |
 | --- | --- |
-| Environment | `theme()`, `backend()`, `backends()`, `stats()`, `viewport()`, `scale()`, `window_state()`, `now()`, `waker()` |
+| Environment | `theme()`, `system_dark()`, `backend()`, `backends()`, `stats()`, `viewport()`, `scale()`, `window_state()`, `now()`, `waker()` |
 | Focus and hover | `is_focused(id)`, `focus()` (returns `FocusInfo`), `is_hovered(id)` (the element needs `on_hover`) |
 | Last layout | `bounds(id)` (needs `.track_bounds()`), `scroll_offset(id)`, `scroll_max(id)`, `scroll_view(id)`, `scroll_offset_xy(id)`, `scroll_max_xy(id)`, `scroll_view_size(id)` |
 | Scrolling | `scroll_to(id, offset)`, `scroll_to_xy(id, point)` (applied after this frame's layout) |
@@ -174,7 +175,7 @@ Each frame does only as much work as needed: **rebuild** (call `View::render`), 
 | Scrolling | `scroll_to(id, offset)`, `scroll_to_xy(id, point)`, `scroll_into_view(container, child)` |
 | Timers | `spawn_timer(delay, f) -> TimerId`, `cancel_timer(id)` |
 | Tasks | `spawn(work, done) -> TaskId`, `cancel_task(id)` |
-| App | `switch_backend(kind)`, `set_theme(theme)`, `set_reduce_motion(bool)`, `window_command(WindowCommand)`, `quit()` |
+| App | `switch_backend(kind)`, `set_theme(theme)` (fixed; stops following the OS), `set_system_theme(light, dark)` (follows the OS again), `system_dark()`, `set_reduce_motion(bool)`, `window_command(WindowCommand)`, `quit()` |
 | Frames | `request_animation_frame()` |
 | Text | `measure_text(text, size, family) -> Size` (zero outside a running app) |
 | Clipboard | `clipboard_set_text(&str)`, `clipboard_get_text() -> Option<String>`, `clipboard_write(&ClipboardItem)`, `clipboard_read()` (text only for now; rich formats will be new `ClipboardItem` variants) |
@@ -574,6 +575,17 @@ let t = Theme::from_json(include_str!("theme.json"))?; // gpui-kit theme JSON fo
 `Theme::from_json` reads the first theme in the file, or the one marked `is_default`. Missing keys
 or invalid colors keep the default value for that mode.
 
+**System theme.** `gfx::system_dark()` reads the OS setting (Windows `AppsUseLightTheme`, macOS
+dark appearance); `cx.system_dark()` has the last known value. When it (or the OS "reduce motion"
+setting) changes, every window gets `Event::Appearance { dark, reduce_motion }` and the app
+rebuilds. `App::system_theme(light, dark)` makes the app follow it with a cross-fade;
+`theme.lerp(&other, t)` mixes every color token and the radii (`dark`, spacing and typography flip at
+`t = 0.5`).
+
+```rust
+App::new().system_theme(Theme::light(), Theme::dark());
+```
+
 ## Components
 
 Components are shadcn/ui and gpui-kit style builders in `higanbana_gpui::components`. Each one is
@@ -904,7 +916,7 @@ Most apps never need this level. It is useful for tests, tools and custom render
 - `Window::new(&ctx, &options)` with `poll_event`, `wait_event`, `wait_event_timeout`, `present`,
   `scale`, `logical_size`, `physical_size`, `set_cursor`, `command`, `state`, `waker` and
   `native_handle`. `Event` has the variants `Close`, `Resize`, `MouseMove`, `MouseDown`, `MouseUp`,
-  `Scroll`, `KeyDown`, `KeyUp`, `Char`, `WindowState` and `Wake`.
+  `Scroll`, `KeyDown`, `KeyUp`, `Char`, `WindowState`, `Wake` and `Appearance`.
 - `DrawList` with `quad(&Quad)`, `image`, `text`, `shader(&GpuShader, &ShaderDraw)`, `layer`,
   `clip`, `push_clip` and `pop_clip`. A shader draw closes the current layer: earlier draws stay
   behind it and later draws go on top.

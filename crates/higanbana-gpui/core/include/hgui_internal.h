@@ -41,6 +41,8 @@ int hg__detect_adapter(hg_backend_info* info);
 /* ---- Janela (testes) -------------------------------------------------- */
 void hg__window_inject_resize(hg_window* win, uint32_t width, uint32_t height);
 void hg__window_request_close(hg_window* win);
+/* Enfileira HG_EVENT_APPEARANCE com estes valores (como se o sistema tivesse mudado). */
+void hg__window_inject_appearance(hg_window* win, int dark, int reduce_motion);
 /* Troca a HWND por uma idêntica (como na troca para OpenGL). */
 hg_result hg__window_recreate_hwnd(hg_window* win);
 /* Lê um pixel (BGRA8) do backbuffer atual; chamar entre submit e end. */

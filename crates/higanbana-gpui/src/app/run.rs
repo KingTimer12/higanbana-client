@@ -66,11 +66,26 @@ pub(super) struct Runner<'c, V> {
     pub text_secret: bool,
     /// O movimento reduzido acompanha o sistema (o app não fixou um valor).
     pub motion_follows_system: bool,
+    /// Último tema escuro do sistema conhecido (`cx.system_dark()`).
+    pub system_dark: bool,
+    /// Par (claro, escuro) seguido quando o tema do sistema muda (`App::system_theme`).
+    pub system_theme: Option<(Theme, Theme)>,
+    /// Cross-fade de tema em curso (`start_theme_fade`).
+    pub theme_fade: super::theme_fade::ThemeFader,
 }
 
 pub(super) fn run<V: View>(mut app: App, options: WindowOptions, view: V) -> Result<()> {
     let ctx = std::rc::Rc::new(Context::new(app.backend)?);
+    let system_dark = crate::gfx::system_dark();
+    if let Some((light, dark)) = &app.system_theme {
+        app.theme = if system_dark { dark.clone() } else { light.clone() };
+    }
     super::fonts::install(&ctx, &app.font_dirs, &mut app.theme);
+    if let Some((light, dark)) = app.system_theme.as_mut() {
+        // Mesma reserva de família do tema inicial, já com as fontes do app somadas.
+        light.typography.family = super::fonts::pick_family(light.typography.family, |f| ctx.has_font_family(f));
+        dark.typography.family = super::fonts::pick_family(dark.typography.family, |f| ctx.has_font_family(f));
+    }
     let win = Window::new(&ctx, &options)?;
     if let Some(f) = app.on_window {
         f(win.native_handle());
@@ -114,6 +129,9 @@ pub(super) fn run<V: View>(mut app: App, options: WindowOptions, view: V) -> Res
         regions: Vec::new(),
         text_secret: false,
         motion_follows_system: app.reduce_motion.is_none(),
+        system_dark,
+        system_theme: app.system_theme,
+        theme_fade: Default::default(),
     };
     r.window_state = r.win.state();
     r.animator.set_reduce_motion(app.reduce_motion.unwrap_or_else(crate::gfx::system_reduce_motion));
@@ -148,11 +166,13 @@ impl<V: View> Runner<'_, V> {
 
     /// Chama `View::render` com foco e animações; agenda o próximo frame se algo anima.
     fn render(&mut self, now: Instant, measurer: &mut GpuMeasurer<'_>) {
-        let base = self.base_text();
         self.animator.begin();
+        self.step_theme_fade(now);
+        let base = self.base_text();
         let mut cx = RenderCx::new(&self.theme, self.ctx.backend(), &self.backends, self.ctx.stats(), &mut self.animator)
             .with_focus(self.tree.focus_info());
         cx.now = now;
+        cx.system_dark = self.system_dark;
         cx.window = self.window_state;
         cx.viewport = self.viewport;
         cx.scale = self.scale;
@@ -182,6 +202,21 @@ impl<V: View> Runner<'_, V> {
         }
         if next == Some(std::time::Duration::ZERO) {
             self.request_frame(now);
+        }
+    }
+
+    /// Começa um cross-fade do tema mostrado agora (mesmo no meio de outro fade) até `to`.
+    pub(super) fn start_theme_fade(&mut self, to: Theme) {
+        if self.theme_fade.start(&self.theme, to) {
+            self.mark(Dirty::Rebuild);
+        }
+    }
+
+    /// Avança o fade (entre `Animator::begin` e `end`).
+    fn step_theme_fade(&mut self, now: Instant) {
+        if let Some(theme) = self.theme_fade.step(&mut self.animator, now) {
+            self.services.family.set(theme.typography.family);
+            self.theme = theme;
         }
     }
 

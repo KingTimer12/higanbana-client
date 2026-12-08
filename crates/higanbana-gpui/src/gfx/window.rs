@@ -199,6 +199,12 @@ impl<'c> Window<'c> {
         unsafe { sys::hg__window_inject_resize(self.raw.as_ptr(), width, height) };
     }
 
+    /// Gancho de teste: enfileira `Event::Appearance` como se o sistema tivesse mudado.
+    #[doc(hidden)]
+    pub fn inject_appearance(&self, dark: bool, reduce_motion: bool) {
+        unsafe { sys::hg__window_inject_appearance(self.raw.as_ptr(), dark as i32, reduce_motion as i32) };
+    }
+
     /// Gancho de teste: desenha e lê pixels físicos (0x00RRGGBB) antes de apresentar.
     #[doc(hidden)]
     pub fn present_and_read(&self, clear: Color, list: &DrawList<'_>, points: &[(u32, u32)]) -> Result<Vec<u32>> {

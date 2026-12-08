@@ -29,8 +29,16 @@ impl<V: View> Runner<'_, V> {
         }
         let now = Instant::now();
         if let Some(theme) = cx.theme.take() {
+            // Tema fixo: para de seguir o sistema e corta um fade em curso.
+            self.system_theme = None;
+            self.theme_fade.cancel();
             self.services.family.set(theme.typography.family);
             self.theme = theme;
+        }
+        if let Some((light, dark)) = cx.system_theme.take() {
+            let to = if self.system_dark { dark.clone() } else { light.clone() };
+            self.system_theme = Some((light, dark));
+            self.start_theme_fade(to);
         }
         if let Some(kind) = cx.switch_to {
             match self.ctx.switch_backend(kind) {

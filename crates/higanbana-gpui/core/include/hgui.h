@@ -99,7 +99,8 @@ typedef enum hg_event_kind {
     HG_EVENT_KEY_UP,
     HG_EVENT_CHAR,
     HG_EVENT_WINDOW_STATE, /* u.state.flags (HG_WINDOW_*) mudou */
-    HG_EVENT_WAKE          /* hg_window_wake (outra thread pediu para acordar) */
+    HG_EVENT_WAKE,         /* hg_window_wake (outra thread pediu para acordar) */
+    HG_EVENT_APPEARANCE    /* tema do sistema ou "reduzir movimento" mudou (u.appearance) */
 } hg_event_kind;
 
 #define HG_MOD_SHIFT 1u
@@ -118,6 +119,7 @@ typedef struct hg_event {
         struct { uint32_t codepoint; } text;
         struct { uint32_t width, height; float dpi_scale; } resize;
         struct { uint32_t flags; } state;
+        struct { int dark; int reduce_motion; } appearance; /* valores novos (1/0) */
     } u;
 } hg_event;
 
@@ -198,6 +200,10 @@ hg_text_input hg_window_text_input(const hg_window* win);
 hg_result hg_window_set_min_size(hg_window* win, float width, float height);
 
 /* ---- Preferências do sistema --------------------------------------------- */
+/* Mudanças de qualquer uma das duas chegam como HG_EVENT_APPEARANCE em cada janela
+ * (só quando o valor muda de fato). */
+/* 1 = tema escuro do sistema (Win32: AppsUseLightTheme == 0; macOS: aparência DarkAqua). */
+int hg_system_dark(void);
 /* 1 = o usuário pediu menos movimento (Win32: SPI_GETCLIENTAREAANIMATION desligado;
  * macOS: accessibilityDisplayShouldReduceMotion). */
 int hg_system_reduce_motion(void);

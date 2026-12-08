@@ -8,6 +8,10 @@
 void hg__window_apply_size(hg_window* win, uint32_t width, uint32_t height);
 /* 1 se a janela está minimizada (frame vira no-op). */
 int  hg__window_minimized(const hg_window* win);
+/* Guarda tema/movimento atuais do sistema (na criação), sem evento. */
+void hg__window_appearance_init(hg_window* win);
+/* Relê tema/movimento do sistema e enfileira HG_EVENT_APPEARANCE se algo mudou. */
+void hg__window_appearance_changed(hg_window* win);
 
 #ifdef _WIN32
 #include <windows.h>
@@ -36,6 +40,7 @@ struct hg_window {
     LONG_PTR       saved_style;
     float          min_w, min_h;  /* tamanho mínimo lógico da área cliente (0 = sem) */
     hg_text_input  text_input;    /* calloc = HG_TEXT_INPUT_NORMAL */
+    int            sys_dark, sys_reduce_motion; /* últimos valores enviados (appearance.c) */
 };
 
 /* Converte uma mensagem Win32 em evento; 1 se tratou. */
@@ -83,6 +88,8 @@ struct hg_window {
     float          min_w, min_h;
     hg_text_input  text_input;    /* calloc = HG_TEXT_INPUT_NORMAL */
     int            secure_on;     /* EnableSecureEventInput pendente (contador global do SO) */
+    int            sys_dark, sys_reduce_motion; /* últimos valores enviados (appearance.c) */
+    void*          motion_observer; /* observador de "reduzir movimento" (CFBridgingRetain) */
     int            cursor_hidden; /* [NSCursor hide] pendente (HG_CURSOR_NONE) */
     atomic_int     wake_pending;  /* hg_window_wake de outra thread */
 };

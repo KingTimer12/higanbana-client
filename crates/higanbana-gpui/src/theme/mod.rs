@@ -2,6 +2,7 @@
 mod palette;
 mod scale;
 mod json;
+mod lerp;
 #[cfg(test)]
 mod tests;
 

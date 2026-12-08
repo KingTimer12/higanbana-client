@@ -51,6 +51,11 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_SETCURSOR:
         if (hg__window_on_setcursor(win, lp)) return TRUE;
         return DefWindowProcW(hwnd, msg, wp, lp);
+    case WM_SETTINGCHANGE:
+        /* Tema claro/escuro (lParam "ImmersiveColorSet") ou "Mostrar animações". */
+        if ((lp && lstrcmpW((LPCWSTR)lp, L"ImmersiveColorSet") == 0) || wp == SPI_SETCLIENTAREAANIMATION)
+            hg__window_appearance_changed(win);
+        return DefWindowProcW(hwnd, msg, wp, lp);
     case WM_HG_WAKE: {
         hg_event ev = { .kind = HG_EVENT_WAKE };
         hg_queue_push(&win->events, &ev);
@@ -116,6 +121,7 @@ hg_result hg_window_create(hg_context* ctx, const hg_window_desc* desc, hg_windo
     hg_window* win = calloc(1, sizeof *win);
     if (!win) return hg__fail(HG_ERR_OOM, "hg_window_create: sem memória");
     win->ctx = ctx;
+    hg__window_appearance_init(win);
     win->hwnd = create_hwnd(desc);
     if (!win->hwnd) { free(win); return hg__fail(HG_ERR_DEVICE, "hg_window_create: CreateWindowExW falhou"); }
     win->dpi_scale = hg__dpi_scale_for(win->hwnd);

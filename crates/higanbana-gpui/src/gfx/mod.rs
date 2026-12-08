@@ -23,7 +23,7 @@ pub use draw::{ClipGuard, DrawList, Quad};
 pub use event::{caps_lock, Event, Modifiers, MouseButton, NavDirection};
 pub use font::{font_files_in, Font, FontSpec, TextMetrics};
 pub use image::Image;
-pub use system::system_reduce_motion;
+pub use system::{system_dark, system_reduce_motion};
 pub use shader::{GpuShader, Shader, ShaderDraw, ShaderError, ShaderFill, ShaderParams};
 pub use video_target::VideoTarget;
 pub use waker::Waker;

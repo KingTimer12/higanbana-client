@@ -114,6 +114,18 @@ mod cases {
         assert_ne!(win.native_handle(), 0, "NSView no macOS");
     }
 
+    /// Tema/movimento do sistema injetados chegam como `Event::Appearance`.
+    pub fn appearance_injetada_vira_evento() {
+        let ctx = setup();
+        let win = window(&ctx);
+        while win.poll_event().is_some() {}
+        win.inject_appearance(true, false);
+        assert_eq!(win.poll_event(), Some(Event::Appearance { dark: true, reduce_motion: false }));
+        win.inject_appearance(false, true);
+        assert_eq!(win.poll_event(), Some(Event::Appearance { dark: false, reduce_motion: true }));
+        let _ = (higanbana_gpui::system_dark(), higanbana_gpui::system_reduce_motion());
+    }
+
     /// Texto moldado em cache (2º frame) e deslocado: os mesmos pixels do primeiro frame.
     pub fn cached_text_draws_same_pixels() {
         let ctx = setup();
@@ -218,6 +230,7 @@ mod cases {
         ("cached_text_draws_same_pixels", cached_text_draws_same_pixels),
         ("switch_backend_at_runtime_keeps_drawing", switch_backend_at_runtime_keeps_drawing),
         ("janela_tem_handle_nativo_e_aceita_minimo", janela_tem_handle_nativo_e_aceita_minimo),
+        ("appearance_injetada_vira_evento", appearance_injetada_vira_evento),
         ("dynamic_image_update_in_place", dynamic_image_update_in_place),
         ("dynamic_image_resize_recreates", dynamic_image_resize_recreates),
         ("waker_wakes_window_from_thread", waker_wakes_window_from_thread),

@@ -51,6 +51,7 @@ impl<V: View> Runner<'_, V> {
             }
             Event::KeyUp { .. } => {}
             Event::Wake => self.mark(Dirty::Rebuild),
+            Event::Appearance { dark, reduce_motion } => self.appearance(dark, reduce_motion),
             Event::WindowState(s) => {
                 if s != self.window_state {
                     self.window_state = s;
@@ -66,5 +67,21 @@ impl<V: View> Runner<'_, V> {
             self.mark(Dirty::Rebuild);
         }
         alive
+    }
+
+    /// Tema/movimento do sistema mudou: segue o que o app não fixou e reconstrói
+    /// (quem lê `cx.system_dark()` vê o valor novo).
+    pub(super) fn appearance(&mut self, dark: bool, reduce_motion: bool) {
+        if self.motion_follows_system {
+            self.animator.set_reduce_motion(reduce_motion);
+        }
+        if dark != self.system_dark {
+            self.system_dark = dark;
+            if let Some((light, dark_theme)) = &self.system_theme {
+                let to = if dark { dark_theme.clone() } else { light.clone() };
+                self.start_theme_fade(to);
+            }
+        }
+        self.mark(Dirty::Rebuild);
     }
 }

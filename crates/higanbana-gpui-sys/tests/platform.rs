@@ -82,3 +82,23 @@ fn reduce_motion_query_is_boolean() {
     let v = unsafe { hg_system_reduce_motion() };
     assert!(v == 0 || v == 1, "{v}");
 }
+
+#[test]
+fn system_dark_query_is_boolean() {
+    let v = unsafe { hg_system_dark() };
+    assert!(v == 0 || v == 1, "{v}");
+}
+
+#[test]
+fn injected_appearance_arrives_as_event() {
+    let f = Fixture::new();
+    let mut ev: hg_event = unsafe { std::mem::zeroed() };
+    while unsafe { hg_window_poll_event(f.win, &mut ev) } != 0 {}
+    unsafe { hg__window_inject_appearance(f.win, 1, 0) };
+    assert_eq!(unsafe { hg_window_poll_event(f.win, &mut ev) }, 1);
+    assert_eq!(ev.kind, hg_event_kind_HG_EVENT_APPEARANCE);
+    assert_eq!(unsafe { (ev.u.appearance.dark, ev.u.appearance.reduce_motion) }, (1, 0));
+    unsafe { hg__window_inject_appearance(f.win, 0, 7) };
+    assert_eq!(unsafe { hg_window_poll_event(f.win, &mut ev) }, 1);
+    assert_eq!(unsafe { (ev.u.appearance.dark, ev.u.appearance.reduce_motion) }, (0, 1), "normalizado para 0/1");
+}
