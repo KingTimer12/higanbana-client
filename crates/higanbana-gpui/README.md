@@ -547,8 +547,10 @@ let t = cx.animate_loop("pulse", Transition::ms(1000).easing(Easing::EaseInOut).
 - `Easing::Linear`, `EaseIn`, `EaseOut`, `EaseInOut` or `Custom(fn(f32) -> f32)`.
 - Implement `anim::Animatable` to animate your own types.
 - `cx.request_redraw_in(d)` schedules a rebuild (clocks, carousels) without a timer.
-- Reduced motion: `App::reduce_motion(true)` or `cx.set_reduce_motion(on)` in a handler. The
-  `Animator` handles it centrally, so components need nothing: `animate*` return the target,
+- Reduced motion: by default the app follows the OS setting (`gfx::system_reduce_motion()`:
+  "Show animations in Windows" off, or "Reduce motion" on macOS). `App::reduce_motion(bool)` fixes
+  it instead, and `cx.set_reduce_motion(on)` in a handler overrides it (and stops following the OS).
+  The `Animator` handles it centrally, so components need nothing: `animate*` return the target,
   `presence` is `Some(1.0)`/`None` with no fade and `animate_loop` stays at 1.0 with no frames.
   `cx.reduce_motion()` reads it in render (e.g. to swap a spinner for static text). Free when off.
 

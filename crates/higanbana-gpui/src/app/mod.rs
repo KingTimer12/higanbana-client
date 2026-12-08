@@ -31,14 +31,15 @@ pub struct App {
     pub(crate) on_window: Option<Box<dyn FnOnce(usize)>>,
     /// Pastas com .ttf/.otf somadas ao abrir (`fonts_dir`).
     pub(crate) font_dirs: Vec<std::path::PathBuf>,
-    pub(crate) reduce_motion: bool,
+    /// `None` = segue a preferência do sistema (`system_reduce_motion`), também ao vivo.
+    pub(crate) reduce_motion: Option<bool>,
     /// Atalhos de `bind`, com o comando de tipo apagado até o `run`.
     pub(crate) keymap_ops: Vec<crate::input::KeymapOp>,
 }
 
 impl App {
     pub fn new() -> Self {
-        Self { backend: BackendKind::Auto, theme: Theme::dark(), show_stats: false, vsync: true, inbox: None, on_window: None, font_dirs: Vec::new(), reduce_motion: false, keymap_ops: Vec::new() }
+        Self { backend: BackendKind::Auto, theme: Theme::dark(), show_stats: false, vsync: true, inbox: None, on_window: None, font_dirs: Vec::new(), reduce_motion: None, keymap_ops: Vec::new() }
     }
 
     /// Backend preferido (cai para outro se indisponível).
@@ -85,10 +86,13 @@ impl App {
         self
     }
 
-    /// Movimento reduzido desde o início: toda animação vai direto ao alvo, `presence`
-    /// não faz fade e `animate_loop` fica parado. Muda depois com `cx.set_reduce_motion`.
+    /// Movimento reduzido fixo: toda animação vai direto ao alvo, `presence` não faz fade e
+    /// `animate_loop` fica parado. Sem chamar, o app segue a preferência do sistema
+    /// ("Mostrar animações" no Windows, "Reduzir movimento" no macOS), inclusive quando ela
+    /// muda com o app aberto. Muda depois com `cx.set_reduce_motion` (que também deixa de
+    /// seguir o sistema).
     pub fn reduce_motion(mut self, on: bool) -> Self {
-        self.reduce_motion = on;
+        self.reduce_motion = Some(on);
         self
     }
 

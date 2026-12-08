@@ -64,6 +64,8 @@ pub(super) struct Runner<'c, V> {
     pub regions: Vec<HitRegion>,
     /// Último modo secreto enviado à janela (`sync_text_input`).
     pub text_secret: bool,
+    /// O movimento reduzido acompanha o sistema (o app não fixou um valor).
+    pub motion_follows_system: bool,
 }
 
 pub(super) fn run<V: View>(mut app: App, options: WindowOptions, view: V) -> Result<()> {
@@ -111,9 +113,10 @@ pub(super) fn run<V: View>(mut app: App, options: WindowOptions, view: V) -> Res
         window_state: WindowState::default(),
         regions: Vec::new(),
         text_secret: false,
+        motion_follows_system: app.reduce_motion.is_none(),
     };
     r.window_state = r.win.state();
-    r.animator.set_reduce_motion(app.reduce_motion);
+    r.animator.set_reduce_motion(app.reduce_motion.unwrap_or_else(crate::gfx::system_reduce_motion));
     r.tree.keymap.apply(app.keymap_ops);
     loop {
         r.frame();

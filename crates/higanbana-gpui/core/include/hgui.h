@@ -197,6 +197,11 @@ hg_text_input hg_window_text_input(const hg_window* win);
 /* Tamanho mínimo da área cliente em pixels lógicos (0, 0 = sem limite). */
 hg_result hg_window_set_min_size(hg_window* win, float width, float height);
 
+/* ---- Preferências do sistema --------------------------------------------- */
+/* 1 = o usuário pediu menos movimento (Win32: SPI_GETCLIENTAREAANIMATION desligado;
+ * macOS: accessibilityDisplayShouldReduceMotion). */
+int hg_system_reduce_motion(void);
+
 /* ---- Área de transferência -------------------------------------------- */
 /* Copia `len` bytes UTF-8 como CF_UNICODETEXT. */
 hg_result hg_clipboard_set_text(const char* utf8, size_t len);

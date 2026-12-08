@@ -76,3 +76,9 @@ fn text_input_mode_round_trip() {
     assert_eq!(unsafe { hg_window_text_input(f.win) }, hg_text_input_HG_TEXT_INPUT_NORMAL);
     assert_eq!(unsafe { hg_window_set_text_input(f.win, 7) }, HG_ERR_INVALID as i32);
 }
+
+#[test]
+fn reduce_motion_query_is_boolean() {
+    let v = unsafe { hg_system_reduce_motion() };
+    assert!(v == 0 || v == 1, "{v}");
+}

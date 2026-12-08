@@ -44,6 +44,8 @@ impl<V: View> Runner<'_, V> {
             }
         }
         if let Some(on) = cx.reduce_motion {
+            // Valor explícito do app: deixa de seguir o sistema.
+            self.motion_follows_system = false;
             self.animator.set_reduce_motion(on);
         }
         if !cx.keymap_ops.is_empty() {
