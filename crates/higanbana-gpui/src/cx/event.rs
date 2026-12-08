@@ -64,6 +64,12 @@ impl EventCx {
         self.window_commands.push(c);
     }
 
+    /// Posição atual da janela para salvar (ex.: em `View::on_close`) e devolver em
+    /// `WindowOptions::placement` na próxima sessão. `None` fora do laço do app.
+    pub fn window_placement(&self) -> Option<crate::gfx::WindowPlacement> {
+        super::services::window_placement()
+    }
+
     /// Troca o título da janela (aplicado depois do handler).
     pub fn set_title(&mut self, title: impl Into<String>) {
         self.title = Some(title.into());

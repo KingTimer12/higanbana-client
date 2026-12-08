@@ -110,3 +110,21 @@ fn set_title_accepts_utf8_and_rejects_null() {
     assert_eq!(unsafe { hg_window_set_title(f.win, t.as_ptr()) }, OK);
     assert_eq!(unsafe { hg_window_set_title(f.win, std::ptr::null()) }, HG_ERR_INVALID as i32);
 }
+
+#[test]
+fn placement_round_trip_and_invalid() {
+    let f = Fixture::new();
+    let mut p: hg_window_placement = unsafe { std::mem::zeroed() };
+    assert_eq!(unsafe { hg_window_get_placement(f.win, &mut p) }, OK);
+    assert!(p.width > 0 && p.height > 0 && p.maximized == 0, "{p:?}");
+    let want = hg_window_placement { x: 100, y: 120, width: 500, height: 360, maximized: 0 };
+    assert_eq!(unsafe { hg_window_set_placement(f.win, &want) }, OK);
+    assert_eq!(unsafe { hg_window_get_placement(f.win, &mut p) }, OK);
+    assert_eq!((p.x, p.y, p.width, p.height), (100, 120, 500, 360));
+    let max = hg_window_placement { maximized: 1, ..want };
+    assert_eq!(unsafe { hg_window_set_placement(f.win, &max) }, OK);
+    assert_eq!(unsafe { hg_window_get_placement(f.win, &mut p) }, OK);
+    assert_eq!((p.width, p.height, p.maximized), (500, 360, 1), "maximizada guarda o tamanho normal");
+    let bad = hg_window_placement { width: 0, ..want };
+    assert_eq!(unsafe { hg_window_set_placement(f.win, &bad) }, HG_ERR_INVALID as i32);
+}

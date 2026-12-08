@@ -136,6 +136,31 @@ mod cases {
         assert!(win.set_title("com\0nul").is_err());
     }
 
+    /// Posição salva aplicada na criação, lida de volta, trocada e com zoom.
+    pub fn placement_ida_e_volta() {
+        use higanbana_gpui::WindowPlacement;
+        let ctx = setup();
+        let want = WindowPlacement { x: 60, y: 80, width: 420, height: 300, maximized: false };
+        let opts = WindowOptions { title: "posição".into(), placement: Some(want), ..Default::default() };
+        let win = Window::new(&ctx, &opts).expect("janela");
+        let got = win.placement().expect("placement");
+        assert_eq!((got.width, got.height, got.maximized), (420, 300, false), "{got:?}");
+        assert!((got.x - 60).abs() <= 1 && (got.y - 80).abs() <= 40, "dentro da tela (barra de menus pode empurrar): {got:?}");
+        let moved = WindowPlacement { x: 100, y: 120, width: 500, height: 360, maximized: false };
+        win.set_placement(moved).expect("set");
+        let got = win.placement().unwrap();
+        assert_eq!((got.x, got.width, got.height), (100, 500, 360), "{got:?}");
+        win.set_placement(WindowPlacement { maximized: true, ..moved }).expect("zoom");
+        let z = win.placement().unwrap();
+        assert!(z.maximized, "{z:?}");
+        assert_eq!((z.width, z.height), (500, 360), "o tamanho salvo é o normal, não o do zoom");
+        assert!(win.set_placement(WindowPlacement { width: 0, ..moved }).is_err());
+        // Tela que não existe mais: volta para uma visível.
+        win.set_placement(WindowPlacement { x: -90000, y: -90000, width: 400, height: 300, maximized: false }).unwrap();
+        let back = win.placement().unwrap();
+        assert!(back.x > -10000 && back.y > -10000, "{back:?}");
+    }
+
     /// Texto moldado em cache (2º frame) e deslocado: os mesmos pixels do primeiro frame.
     pub fn cached_text_draws_same_pixels() {
         let ctx = setup();
@@ -242,6 +267,7 @@ mod cases {
         ("janela_tem_handle_nativo_e_aceita_minimo", janela_tem_handle_nativo_e_aceita_minimo),
         ("appearance_injetada_vira_evento", appearance_injetada_vira_evento),
         ("icone_app_id_e_titulo", icone_app_id_e_titulo),
+        ("placement_ida_e_volta", placement_ida_e_volta),
         ("dynamic_image_update_in_place", dynamic_image_update_in_place),
         ("dynamic_image_resize_recreates", dynamic_image_resize_recreates),
         ("waker_wakes_window_from_thread", waker_wakes_window_from_thread),

@@ -11,7 +11,7 @@ impl<V: View> Runner<'_, V> {
         let focus_before = self.tree.focus_info();
         let mut cx = EventCx::default();
         match ev {
-            Event::Close => return false,
+            Event::Close => super::close_requested(&mut self.view, &mut cx),
             Event::Resize { size, scale } => {
                 if scale != self.scale {
                     self.scale = scale;

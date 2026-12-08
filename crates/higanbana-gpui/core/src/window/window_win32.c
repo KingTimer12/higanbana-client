@@ -176,6 +176,12 @@ hg_result hg_window_create(hg_context* ctx, const hg_window_desc* desc, hg_windo
         win->icon = icon_from_rgba(desc->icon_rgba, desc->icon_width, desc->icon_height);
         apply_icon(win);
     }
+    /* Posição salva antes de mostrar (sem pular do lugar padrão para o salvo); a escala
+     * de DPI só depois, porque o monitor pode ser outro. */
+    if (desc->placement && desc->placement->width && desc->placement->height)
+        hg__window_apply_placement(win->hwnd, desc->placement);
+    else
+        ShowWindow(win->hwnd, SW_SHOW);
     win->dpi_scale = hg__dpi_scale_for(win->hwnd);
 
     RECT client;
@@ -183,7 +189,6 @@ hg_result hg_window_create(hg_context* ctx, const hg_window_desc* desc, hg_windo
     win->width = (uint32_t)(client.right - client.left);
     win->height = (uint32_t)(client.bottom - client.top);
 
-    ShowWindow(win->hwnd, SW_SHOW);
     hg_result r = ctx->backend->attach(ctx, win);
     if (r != HG_OK) {
         DestroyWindow(win->hwnd);

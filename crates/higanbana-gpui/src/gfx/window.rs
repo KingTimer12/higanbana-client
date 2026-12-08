@@ -26,6 +26,9 @@ pub struct WindowOptions {
     /// Win32: AppUserModelID do processo (agrupa as janelas na barra de tarefas, ex.:
     /// `"Empresa.App"`). macOS: ignorado (o bundle id vem do Info.plist).
     pub app_id: Option<String>,
+    /// Posição salva de uma sessão anterior (`cx.window_placement()`), aplicada antes de
+    /// mostrar a janela. `None` = posição padrão do sistema.
+    pub placement: Option<WindowPlacement>,
 }
 
 impl Default for WindowOptions {
@@ -38,8 +41,66 @@ impl Default for WindowOptions {
             min_size: None,
             icon: None,
             app_id: None,
+            placement: None,
         }
     }
+}
+
+/// Posição e tamanho da janela para salvar e restaurar entre sessões. As coordenadas são
+/// as nativas da tela (Win32: pixels físicos da área de trabalho; macOS: pontos a partir do
+/// canto superior esquerdo da tela principal): servem para devolver ao mesmo sistema, não
+/// para cálculo de layout. `x/y/width/height` são sempre os da janela restaurada, mesmo
+/// maximizada ou em tela cheia. Se a tela salva sumiu, o SO puxa a janela para uma visível.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WindowPlacement {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    /// Maximizada (Win32) ou com zoom (macOS).
+    pub maximized: bool,
+}
+
+impl WindowPlacement {
+    /// Texto curto para gravar em arquivo/configuração: `"x,y,largura,altura,0|1"`.
+    pub fn encode(&self) -> String {
+        format!("{},{},{},{},{}", self.x, self.y, self.width, self.height, self.maximized as u8)
+    }
+
+    /// Lê o texto de `encode`; `None` se malformado ou com tamanho zero.
+    pub fn decode(s: &str) -> Option<Self> {
+        let mut it = s.trim().split(',');
+        let mut next = || it.next().map(str::trim);
+        let p = WindowPlacement {
+            x: next()?.parse().ok()?,
+            y: next()?.parse().ok()?,
+            width: next()?.parse().ok()?,
+            height: next()?.parse().ok()?,
+            maximized: match next()? {
+                "0" => false,
+                "1" => true,
+                _ => return None,
+            },
+        };
+        (next().is_none() && p.width > 0 && p.height > 0).then_some(p)
+    }
+
+    fn to_raw(self) -> sys::hg_window_placement {
+        sys::hg_window_placement { x: self.x, y: self.y, width: self.width, height: self.height, maximized: self.maximized as i32 }
+    }
+
+    fn from_raw(p: &sys::hg_window_placement) -> Self {
+        Self { x: p.x, y: p.y, width: p.width, height: p.height, maximized: p.maximized != 0 }
+    }
+}
+
+/// Lê a posição de uma janela crua (para `cx.window_placement()` via serviços).
+///
+/// # Safety
+/// `raw` tem de ser uma janela viva do core.
+pub(crate) unsafe fn placement_of(raw: *mut sys::hg_window) -> Option<WindowPlacement> {
+    let mut p: sys::hg_window_placement = unsafe { std::mem::zeroed() };
+    (unsafe { sys::hg_window_get_placement(raw, &mut p) } == sys::HG_OK as i32).then(|| WindowPlacement::from_raw(&p))
 }
 
 /// Ícone RGBA8 sem alfa pré-multiplicado, linhas contíguas.
@@ -85,6 +146,7 @@ impl<'c> Window<'c> {
         let title = CString::new(options.title.as_str()).map_err(|_| Error::invalid("título com NUL"))?;
         let app_id = options.app_id.as_deref().map(CString::new).transpose().map_err(|_| Error::invalid("app_id com NUL"))?;
         let icon = options.icon.as_ref();
+        let placement = options.placement.filter(|p| p.width > 0 && p.height > 0).map(WindowPlacement::to_raw);
         let desc = sys::hg_window_desc {
             title_utf8: title.as_ptr(),
             width: options.size.width.max(1.0) as u32,
@@ -94,6 +156,7 @@ impl<'c> Window<'c> {
             icon_width: icon.map_or(0, |i| i.width),
             icon_height: icon.map_or(0, |i| i.height),
             app_id: app_id.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()),
+            placement: placement.as_ref().map_or(std::ptr::null(), |p| p as *const _),
         };
         let mut raw = std::ptr::null_mut();
         check(unsafe { sys::hg_window_create(ctx.raw(), &desc, &mut raw) })?;
@@ -113,6 +176,21 @@ impl<'c> Window<'c> {
     /// atributos do DWM. Pode mudar se o backend trocar para OpenGL.
     pub fn native_handle(&self) -> usize {
         unsafe { sys::hg__window_hwnd(self.raw.as_ptr()) as usize }
+    }
+
+    /// Posição atual para salvar (ver `WindowPlacement`).
+    pub fn placement(&self) -> Option<WindowPlacement> {
+        unsafe { placement_of(self.raw.as_ptr()) }
+    }
+
+    /// Restaura uma posição salva (em tela cheia, vale ao sair dela).
+    pub fn set_placement(&self, placement: WindowPlacement) -> Result<()> {
+        check(unsafe { sys::hg_window_set_placement(self.raw.as_ptr(), &placement.to_raw()) })
+    }
+
+    /// Ponteiro cru do core (serviços do app).
+    pub(crate) fn raw(&self) -> *mut sys::hg_window {
+        self.raw.as_ptr()
     }
 
     /// Troca o título da janela (barra nativa, barra de tarefas, Exposé).
@@ -302,6 +380,17 @@ impl Drop for Window<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn placement_encode_decode() {
+        let p = WindowPlacement { x: -1200, y: 40, width: 1280, height: 800, maximized: true };
+        assert_eq!(p.encode(), "-1200,40,1280,800,1");
+        assert_eq!(WindowPlacement::decode(&p.encode()), Some(p));
+        assert_eq!(WindowPlacement::decode(" 1, 2, 3, 4, 0\n"), Some(WindowPlacement { x: 1, y: 2, width: 3, height: 4, maximized: false }));
+        for bad in ["", "1,2,3,4", "1,2,3,4,2", "1,2,0,4,0", "1,2,3,4,0,9", "a,2,3,4,0", "1,2,-3,4,0"] {
+            assert_eq!(WindowPlacement::decode(bad), None, "{bad:?}");
+        }
+    }
 
     #[test]
     fn icone_valida_tamanho() {

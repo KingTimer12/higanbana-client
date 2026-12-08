@@ -90,6 +90,89 @@ static void update_state(hg_window* win) {
     push(win, &ev);
 }
 
+/* ---- Posição salva -------------------------------------------------------- */
+
+/* Altura da tela principal: converte entre Cocoa (origem embaixo) e topo-esquerda. */
+static CGFloat primary_height(void) {
+    NSScreen* s = [NSScreen screens].firstObject;
+    return s ? s.frame.size.height : 0;
+}
+
+/* Guarda o frame "normal" (sem zoom, tela cheia ou minimizada) para get_placement. */
+static void remember_normal_frame(hg_window* win) {
+    NSWindow* w = ns_window(win);
+    NSRect f = w.frame;
+    if (win->zooming) {
+        /* Zoom animado: espera chegar ao destino (os quadros do meio não contam). */
+        NSRect t = NSMakeRect(win->zoom_target[0], win->zoom_target[1], win->zoom_target[2], win->zoom_target[3]);
+        if (!NSEqualRects(f, t)) return;
+        win->zooming = 0;
+    }
+    if (w.isZoomed || w.isMiniaturized || (w.styleMask & NSWindowStyleMaskFullScreen)) return;
+    win->normal_frame[0] = f.origin.x;
+    win->normal_frame[1] = f.origin.y;
+    win->normal_frame[2] = f.size.width;
+    win->normal_frame[3] = f.size.height;
+}
+
+/* Frame Cocoa da posição pedida, puxado para uma tela visível se a salva sumiu. */
+static NSRect frame_for(NSWindow* w, const hg_window_placement* p) {
+    NSRect r = NSMakeRect(p->x, primary_height() - p->y - (CGFloat)p->height, p->width, p->height);
+    NSScreen* target = nil;
+    for (NSScreen* s in [NSScreen screens])
+        if (NSIntersectsRect(s.visibleFrame, r)) { target = s; break; }
+    if (!target) {
+        /* Tela desconectada: centraliza na principal mantendo o tamanho (limitado a ela). */
+        target = [NSScreen mainScreen] ?: [NSScreen screens].firstObject;
+        NSRect v = target.visibleFrame;
+        r.size.width = MIN(r.size.width, v.size.width);
+        r.size.height = MIN(r.size.height, v.size.height);
+        r.origin.x = NSMidX(v) - r.size.width / 2;
+        r.origin.y = NSMidY(v) - r.size.height / 2;
+    }
+    return [w constrainFrameRect:r toScreen:target];
+}
+
+static void apply_placement(hg_window* win, const hg_window_placement* p) {
+    NSWindow* w = ns_window(win);
+    if (w.isZoomed) [w zoom:nil]; /* o frame normal vale sem zoom */
+    [w setFrame:frame_for(w, p) display:YES];
+    remember_normal_frame(win);
+    if (p->maximized && !w.isZoomed) [w zoom:nil];
+}
+
+hg_result hg_window_get_placement(const hg_window* win, hg_window_placement* out) {
+    if (!win || !out) return hg__fail(HG_ERR_INVALID, "hg_window_get_placement: argumento nulo");
+    NSWindow* w = ns_window(win);
+    int fullscreen = (w.styleMask & NSWindowStyleMaskFullScreen) != 0;
+    NSRect f = w.frame;
+    if (w.isZoomed || w.isMiniaturized || fullscreen)
+        f = NSMakeRect(win->normal_frame[0], win->normal_frame[1], win->normal_frame[2], win->normal_frame[3]);
+    out->x = (int32_t)lround(f.origin.x);
+    out->y = (int32_t)lround(primary_height() - f.origin.y - f.size.height);
+    out->width = (uint32_t)lround(f.size.width);
+    out->height = (uint32_t)lround(f.size.height);
+    out->maximized = w.isZoomed && !fullscreen;
+    return HG_OK;
+}
+
+hg_result hg_window_set_placement(hg_window* win, const hg_window_placement* p) {
+    if (!win || !p || !p->width || !p->height) return hg__fail(HG_ERR_INVALID, "hg_window_set_placement: argumento inválido");
+    NSWindow* w = ns_window(win);
+    if (w.styleMask & NSWindowStyleMaskFullScreen) {
+        /* Só guarda: o macOS restaura o frame dele ao sair da tela cheia. */
+        NSRect r = frame_for(w, p);
+        win->normal_frame[0] = r.origin.x;
+        win->normal_frame[1] = r.origin.y;
+        win->normal_frame[2] = r.size.width;
+        win->normal_frame[3] = r.size.height;
+        return HG_OK;
+    }
+    @autoreleasepool { apply_placement(win, p); }
+    update_state(win);
+    return HG_OK;
+}
+
 /* ---- Cursor ------------------------------------------------------------- */
 
 static NSCursor* cursor_for(hg_cursor c) {
@@ -411,7 +494,26 @@ static NSString* plain(id s) { return [s isKindOfClass:[NSAttributedString class
 }
 - (void)windowDidMiniaturize:(NSNotification*)n { [self refreshState]; }
 - (void)windowDidDeminiaturize:(NSNotification*)n { [self refreshState]; }
-- (void)windowDidResize:(NSNotification*)n { [self refreshState]; }
+- (void)windowDidResize:(NSNotification*)n {
+    if (self.hg) remember_normal_frame(self.hg);
+    [self refreshState];
+}
+/* Antes de cada zoom (botão verde, duplo clique, [w zoom:]): o frame atual ainda é o normal
+ * se não havia zoom; os resize/move até o destino não o sobrescrevem. */
+- (BOOL)windowShouldZoom:(NSWindow*)window toFrame:(NSRect)frame {
+    hg_window* win = self.hg;
+    if (!win) return YES;
+    remember_normal_frame(win);
+    win->zooming = 1;
+    win->zoom_target[0] = frame.origin.x;
+    win->zoom_target[1] = frame.origin.y;
+    win->zoom_target[2] = frame.size.width;
+    win->zoom_target[3] = frame.size.height;
+    return YES;
+}
+- (void)windowDidMove:(NSNotification*)n {
+    if (self.hg) remember_normal_frame(self.hg);
+}
 - (void)windowDidEnterFullScreen:(NSNotification*)n { [self refreshState]; }
 /* Voltou a aparecer (descoberta, outro Space, mostrada pela 1ª vez): os quadros de quando
  * estava oculta não foram à tela, então pede um novo com um RESIZE do mesmo tamanho. */
@@ -527,7 +629,7 @@ hg_result hg_window_create(hg_context* ctx, const hg_window_desc* desc, hg_windo
         HGView* v = [[HGView alloc] initWithFrame:rect];
         w.contentView = v;
         [w makeFirstResponder:v];
-        [w center];
+        if (!desc->placement || !desc->placement->width || !desc->placement->height) [w center];
 
         hg_window* win = calloc(1, sizeof *win);
         if (!win) return hg__fail(HG_ERR_OOM, "hg_window_create: sem memória");
@@ -538,6 +640,9 @@ hg_result hg_window_create(hg_context* ctx, const hg_window_desc* desc, hg_windo
         v.layer.contentsScale = win->dpi_scale;
         win->width = (uint32_t)lround(v.bounds.size.width * win->dpi_scale);
         win->height = (uint32_t)lround(v.bounds.size.height * win->dpi_scale);
+        remember_normal_frame(win);
+        /* Posição salva antes de mostrar; tamanho e escala reais vêm no syncSize abaixo. */
+        if (desc->placement && desc->placement->width && desc->placement->height) apply_placement(win, desc->placement);
 
         [w makeKeyAndOrderFront:nil];
         hg_result r = ctx->backend->attach(ctx, win);

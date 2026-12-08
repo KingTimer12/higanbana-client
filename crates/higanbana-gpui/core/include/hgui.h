@@ -81,6 +81,17 @@ hg_backend_info hg_context_backend_info(const hg_context* ctx);
 /* ---- Janela e eventos ------------------------------------------------- */
 typedef struct hg_window hg_window;
 
+/* Posição e tamanho da janela para salvar e restaurar entre sessões, em coordenadas de tela
+ * nativas (opacas para o app: servem para devolver a hg_window_set_placement):
+ * Win32 = rcNormalPosition de WINDOWPLACEMENT (pixels físicos, coordenadas da área de trabalho);
+ * macOS = frame externo em pontos, origem no canto superior esquerdo da tela principal.
+ * x, y, width e height são sempre os da janela restaurada, mesmo maximizada ou em tela cheia. */
+typedef struct hg_window_placement {
+    int32_t  x, y;
+    uint32_t width, height;
+    int      maximized; /* maximizada (Win32) / com zoom (macOS) */
+} hg_window_placement;
+
 typedef struct hg_window_desc {
     const char* title_utf8;
     uint32_t    width, height; /* em pixels lógicos */
@@ -92,6 +103,9 @@ typedef struct hg_window_desc {
     /* Win32: AppUserModelID do processo (agrupa na barra de tarefas, vale para o processo
      * todo); macOS: ignorado (o bundle id vem do Info.plist). NULL = padrão. */
     const char* app_id;
+    /* Posição salva (NULL = padrão: centralizada no macOS, CW_USEDEFAULT no Win32).
+     * Aplicada antes de mostrar a janela; o SO a puxa para uma tela visível se ela sumiu. */
+    const hg_window_placement* placement;
 } hg_window_desc;
 
 typedef enum hg_event_kind {
@@ -208,6 +222,11 @@ hg_result hg_window_set_min_size(hg_window* win, float width, float height);
 
 /* Título da janela (UTF-8). */
 hg_result hg_window_set_title(hg_window* win, const char* title_utf8);
+
+/* Posição atual para salvar (ver hg_window_placement). */
+hg_result hg_window_get_placement(const hg_window* win, hg_window_placement* out);
+/* Restaura uma posição salva (width/height > 0). Em tela cheia só vale ao sair dela. */
+hg_result hg_window_set_placement(hg_window* win, const hg_window_placement* placement);
 
 /* ---- Preferências do sistema --------------------------------------------- */
 /* Mudanças de qualquer uma das duas chegam como HG_EVENT_APPEARANCE em cada janela

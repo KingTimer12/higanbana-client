@@ -18,6 +18,24 @@ use crate::theme::Theme;
 /// Estado da aplicação que sabe se descrever como árvore de elementos.
 pub trait View: Sized + 'static {
     fn render(&mut self, cx: &mut RenderCx<'_, Self>) -> Element<Self>;
+
+    /// O usuário pediu para fechar a janela (botão fechar, Alt+F4, Cmd+Q, `WindowCommand::Close`).
+    /// Chance de salvar (`cx.window_placement()`, documentos) ou de vetar: `true` fecha,
+    /// `false` mantém a janela aberta (ex.: para perguntar "salvar alterações?" e depois
+    /// chamar `cx.quit()`). Os pedidos feitos em `cx` valem se o fechamento for vetado;
+    /// fechando, só o que já aconteceu dentro da função (gravar em disco) conta.
+    /// Padrão: fecha. `cx.quit()` encerra sem passar por aqui.
+    fn on_close(&mut self, cx: &mut crate::cx::EventCx) -> bool {
+        let _ = cx;
+        true
+    }
+}
+
+/// Pede ao app para fechar: com o veto de `View::on_close`, só encerra se ele aceitar.
+pub(crate) fn close_requested<V: View>(view: &mut V, cx: &mut crate::cx::EventCx) {
+    if view.on_close(cx) {
+        cx.quit();
+    }
 }
 
 /// Configuração do app; `run` bloqueia até a janela fechar.
@@ -136,5 +154,64 @@ impl App {
 impl Default for App {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests_close {
+    use super::*;
+    use crate::cx::EventCx;
+
+    struct Padrao;
+    impl View for Padrao {
+        fn render(&mut self, _: &mut RenderCx<'_, Self>) -> Element<Self> {
+            crate::element::div()
+        }
+    }
+
+    #[derive(Default)]
+    struct ComVeto {
+        sujo: bool,
+        salvou: bool,
+        perguntou: bool,
+    }
+    impl View for ComVeto {
+        fn render(&mut self, _: &mut RenderCx<'_, Self>) -> Element<Self> {
+            crate::element::div()
+        }
+        fn on_close(&mut self, cx: &mut EventCx) -> bool {
+            self.salvou = true;
+            if self.sujo {
+                self.perguntou = true;
+                cx.notify();
+                return false;
+            }
+            true
+        }
+    }
+
+    #[test]
+    fn sem_on_close_fecha() {
+        let mut cx = EventCx::default();
+        close_requested(&mut Padrao, &mut cx);
+        assert!(cx.quit);
+    }
+
+    #[test]
+    fn on_close_salva_e_pode_vetar() {
+        let mut v = ComVeto { sujo: true, ..Default::default() };
+        let mut cx = EventCx::default();
+        close_requested(&mut v, &mut cx);
+        assert!(!cx.quit, "vetado: a janela fica");
+        assert!(v.salvou && v.perguntou && cx.is_notified());
+        v.sujo = false;
+        let mut cx = EventCx::default();
+        close_requested(&mut v, &mut cx);
+        assert!(cx.quit, "aceito: encerra");
+    }
+
+    #[test]
+    fn window_placement_fora_do_laco_e_none() {
+        assert_eq!(EventCx::default().window_placement(), None);
     }
 }

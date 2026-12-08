@@ -228,3 +228,49 @@ hg_result hg_window_command(hg_window* win, hg_window_cmd cmd) {
 uint32_t hg_window_state(const hg_window* win) {
     return win ? compute_state(win) : 0;
 }
+
+/* ---- Posição salva --------------------------------------------------------- */
+
+hg_result hg_window_get_placement(const hg_window* win, hg_window_placement* out) {
+    if (!win || !out) return hg__fail(HG_ERR_INVALID, "hg_window_get_placement: argumento nulo");
+    WINDOWPLACEMENT p = { sizeof p };
+    if (win->fullscreen) p = win->saved_place; /* a posição de antes da tela cheia */
+    else if (!GetWindowPlacement(win->hwnd, &p)) return hg__fail(HG_ERR_DEVICE, "GetWindowPlacement falhou");
+    RECT r = p.rcNormalPosition;
+    out->x = r.left;
+    out->y = r.top;
+    out->width = (uint32_t)(r.right - r.left);
+    out->height = (uint32_t)(r.bottom - r.top);
+    out->maximized = p.showCmd == SW_SHOWMAXIMIZED ||
+                     (p.showCmd == SW_SHOWMINIMIZED && (p.flags & WPF_RESTORETOMAXIMIZED));
+    return HG_OK;
+}
+
+/* Preenche `p` (vindo de GetWindowPlacement) com a posição pedida. */
+static void fill_placement(WINDOWPLACEMENT* p, const hg_window_placement* pl) {
+    p->rcNormalPosition.left = pl->x;
+    p->rcNormalPosition.top = pl->y;
+    p->rcNormalPosition.right = pl->x + (LONG)pl->width;
+    p->rcNormalPosition.bottom = pl->y + (LONG)pl->height;
+    p->showCmd = pl->maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL;
+    p->flags = 0;
+}
+
+hg_result hg__window_apply_placement(HWND hwnd, const hg_window_placement* pl) {
+    WINDOWPLACEMENT p = { sizeof p };
+    GetWindowPlacement(hwnd, &p);
+    fill_placement(&p, pl);
+    /* SetWindowPlacement puxa a janela para um monitor visível se o salvo sumiu. */
+    return SetWindowPlacement(hwnd, &p) ? HG_OK : hg__fail(HG_ERR_DEVICE, "SetWindowPlacement falhou");
+}
+
+hg_result hg_window_set_placement(hg_window* win, const hg_window_placement* pl) {
+    if (!win || !pl || !pl->width || !pl->height) return hg__fail(HG_ERR_INVALID, "hg_window_set_placement: argumento inválido");
+    if (win->fullscreen) {
+        fill_placement(&win->saved_place, pl); /* aplicada ao sair da tela cheia */
+        return HG_OK;
+    }
+    hg_result r = hg__window_apply_placement(win->hwnd, pl);
+    hg__decor_update_state(win);
+    return r;
+}

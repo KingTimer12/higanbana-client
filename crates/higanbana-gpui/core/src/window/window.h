@@ -59,6 +59,8 @@ void hg__decor_update_state(hg_window* win);
 /* Reaplica o quadro (SWP_FRAMECHANGED) depois de criar/recriar a HWND. */
 void hg__decor_refresh_frame(hg_window* win);
 void hg__decor_free(hg_window* win);
+/* SetWindowPlacement com a posição pedida (também mostra a janela, conforme `maximized`). */
+hg_result hg__window_apply_placement(HWND hwnd, const hg_window_placement* placement);
 /* Enfileira evento de mouse com coordenadas de cliente em pixels físicos. */
 void hg__window_push_mouse(hg_window* win, hg_event_kind kind, int x, int y, uint32_t button);
 /* Ativa DPI Per-Monitor V2 uma única vez por processo. */
@@ -92,6 +94,9 @@ struct hg_window {
     int            sys_dark, sys_reduce_motion; /* últimos valores enviados (appearance.c) */
     void*          motion_observer; /* observador de "reduzir movimento" (CFBridgingRetain) */
     int            cursor_hidden; /* [NSCursor hide] pendente (HG_CURSOR_NONE) */
+    double         normal_frame[4]; /* último frame sem zoom/tela cheia (x, y, w, h; coordenadas Cocoa) */
+    double         zoom_target[4];  /* destino do zoom em curso (frames intermediários não são "normais") */
+    int            zooming;
     atomic_int     wake_pending;  /* hg_window_wake de outra thread */
 };
 #endif

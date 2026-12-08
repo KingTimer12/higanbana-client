@@ -134,6 +134,7 @@ pub(super) fn run<V: View>(mut app: App, options: WindowOptions, view: V) -> Res
         theme_fade: Default::default(),
     };
     r.window_state = r.win.state();
+    r.services.window.set(r.win.raw());
     r.animator.set_reduce_motion(app.reduce_motion.unwrap_or_else(crate::gfx::system_reduce_motion));
     r.tree.keymap.apply(app.keymap_ops);
     loop {
@@ -151,6 +152,13 @@ pub(super) fn run<V: View>(mut app: App, options: WindowOptions, view: V) -> Res
         if !r.tick(Instant::now()) {
             return Ok(());
         }
+    }
+}
+
+impl<V> Drop for Runner<'_, V> {
+    fn drop(&mut self) {
+        // A janela cai logo depois: `cx.window_placement()` passa a devolver `None`.
+        self.services.window.set(std::ptr::null_mut());
     }
 }
 

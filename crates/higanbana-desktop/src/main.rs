@@ -36,6 +36,7 @@ fn main() {
     });
     tracing::info!(version = higanbana_core::version::current(), data = %paths.data.display(), cache = %paths.cache.display(), processo_mb = mem::private_mb(), "higanbana abrindo");
 
+    let placement = root::load_placement(&paths.data);
     let mut app = App::new().theme(theme::load());
     for dir in theme::font_dirs() {
         app = app.fonts_dir(dir);
@@ -63,6 +64,8 @@ fn main() {
         decorations: Decorations::Custom,
         // Tamanho mínimo em pixels: limite físico da plataforma, não espaçamento da interface.
         min_size: Some(size(960.0, 600.0)),
+        // Onde a janela estava ao fechar da última vez (salvo em `View::on_close`).
+        placement,
         ..Default::default()
     };
     let media = core.clone();

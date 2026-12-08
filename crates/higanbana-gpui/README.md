@@ -137,12 +137,33 @@ The rules behind that snippet:
 | `.vsync(bool)` | Presents with or without vsync. |
 | `.run(WindowOptions, view)` | Opens the window and runs the loop. |
 
-`WindowOptions { title, size, resizable, decorations, min_size, icon, app_id }` defaults to a
+`WindowOptions { title, size, resizable, decorations, min_size, icon, app_id, placement }` defaults to a
 960x640 resizable window with `Decorations::Native`. `icon: Some(WindowIcon::from_rgba(w, h, rgba)?)`
 (straight-alpha RGBA8) sets the title bar and taskbar icon on Windows (`WM_SETICON`, big and small)
 and the Dock icon on macOS. `app_id` sets the Windows AppUserModelID of the process (taskbar
 grouping) and is ignored on macOS, where the bundle id comes from `Info.plist`. `cx.set_title(s)`
-changes the title after the handler. `Decorations::Custom` removes the system title bar. You then mark
+changes the title after the handler.
+
+**Saving the window position.** `cx.window_placement()` returns a `WindowPlacement { x, y, width,
+height, maximized }` (native screen coordinates; the size is always the restored one, even when
+maximized or in full screen). `placement.encode()` / `WindowPlacement::decode(&str)` give a short
+text to store, and `WindowOptions.placement` restores it before the window is shown (the OS pulls it
+back onto a visible screen if that monitor is gone).
+
+**Closing.** The close button, Alt+F4, Cmd+Q and `WindowCommand::Close` call `View::on_close(&mut
+self, cx) -> bool` (default `true`). Save there; return `false` to keep the window open (e.g. to ask
+"save changes?") and call `cx.quit()` later. `cx.quit()` never goes through `on_close`.
+
+```rust
+impl View for Editor {
+    fn render(&mut self, cx: &mut RenderCx<'_, Self>) -> Element<Self> { /* ... */ }
+    fn on_close(&mut self, cx: &mut EventCx) -> bool {
+        if let Some(p) = cx.window_placement() { let _ = std::fs::write(&self.place_file, p.encode()); }
+        if self.dirty { self.ask_save = true; cx.notify(); return false; }
+        true
+    }
+}
+``` `Decorations::Custom` removes the system title bar. You then mark
 drag areas with `.window_drag()` and buttons with `.window_control(HitKind::Maximize)` (Windows 11
 snap layouts keep working), or use the [`TitleBar`](#window) component. On macOS the content goes up
 to the top edge, the native title bar turns transparent and its buttons are hidden; resizing, the
@@ -179,7 +200,7 @@ Each frame does only as much work as needed: **rebuild** (call `View::render`), 
 | Scrolling | `scroll_to(id, offset)`, `scroll_to_xy(id, point)`, `scroll_into_view(container, child)` |
 | Timers | `spawn_timer(delay, f) -> TimerId`, `cancel_timer(id)` |
 | Tasks | `spawn(work, done) -> TaskId`, `cancel_task(id)` |
-| App | `switch_backend(kind)`, `set_theme(theme)` (fixed; stops following the OS), `set_system_theme(light, dark)` (follows the OS again), `system_dark()`, `set_reduce_motion(bool)`, `set_title(s)`, `window_command(WindowCommand)`, `quit()` |
+| App | `switch_backend(kind)`, `set_theme(theme)` (fixed; stops following the OS), `set_system_theme(light, dark)` (follows the OS again), `system_dark()`, `set_reduce_motion(bool)`, `set_title(s)`, `window_placement()`, `window_command(WindowCommand)`, `quit()` |
 | Frames | `request_animation_frame()` |
 | Text | `measure_text(text, size, family) -> Size` (zero outside a running app) |
 | Clipboard | `clipboard_set_text(&str)`, `clipboard_get_text() -> Option<String>`, `clipboard_write(&ClipboardItem)`, `clipboard_read()` (text only for now; rich formats will be new `ClipboardItem` variants) |
@@ -918,7 +939,7 @@ Most apps never need this level. It is useful for tests, tools and custom render
   (`Stats { frame_ms, gpu_bytes, arena_bytes, draw_calls, atlas_entries }`). `enumerate()` returns
   `Vec<BackendInfo { kind, name, adapter }>`. `BackendKind::label()` gives a short name.
 - `Window::new(&ctx, &options)` with `poll_event`, `wait_event`, `wait_event_timeout`, `present`,
-  `scale`, `logical_size`, `physical_size`, `set_cursor`, `set_title`, `command`, `state`, `waker` and
+  `scale`, `logical_size`, `physical_size`, `set_cursor`, `set_title`, `placement`, `set_placement`, `command`, `state`, `waker` and
   `native_handle`. `Event` has the variants `Close`, `Resize`, `MouseMove`, `MouseDown`, `MouseUp`,
   `Scroll`, `KeyDown`, `KeyUp`, `Char`, `WindowState`, `Wake` and `Appearance`.
 - `DrawList` with `quad(&Quad)`, `image`, `text`, `shader(&GpuShader, &ShaderDraw)`, `layer`,

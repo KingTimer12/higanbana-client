@@ -19,11 +19,13 @@ pub(crate) struct Services {
     pub family: Cell<&'static str>,
     /// Área de transferência (a do sistema; testes trocam por uma em memória).
     pub clipboard: RefCell<Box<dyn Clipboard>>,
+    /// Janela do app (`cx.window_placement()`); nula fora do laço e depois de fechar.
+    pub window: Cell<*mut higanbana_gpui_sys::hg_window>,
 }
 
 impl Services {
     pub fn new(measurer: impl TextMeasurer + 'static, family: &'static str) -> Self {
-        Self { measurer: RefCell::new(Box::new(measurer)), family: Cell::new(family), clipboard: RefCell::new(Box::new(SystemClipboard)) }
+        Self { measurer: RefCell::new(Box::new(measurer)), family: Cell::new(family), clipboard: RefCell::new(Box::new(SystemClipboard)), window: Cell::new(std::ptr::null_mut()) }
     }
 
     /// Troca a área de transferência (testes).
@@ -76,5 +78,14 @@ pub(crate) fn with_clipboard<R>(f: impl FnOnce(&mut dyn Clipboard) -> R) -> R {
     with(|s| match s.and_then(|s| s.clipboard.try_borrow_mut().ok()) {
         Some(mut c) => f(&mut **c),
         None => f(&mut SystemClipboard),
+    })
+}
+
+/// Posição da janela do app (`None` fora do laço).
+pub(crate) fn window_placement() -> Option<crate::gfx::WindowPlacement> {
+    with(|s| {
+        let raw = s?.window.get();
+        // SAFETY: o laço só guarda a janela enquanto ela vive (zera antes do drop).
+        (!raw.is_null()).then(|| unsafe { crate::gfx::window::placement_of(raw) }).flatten()
     })
 }
