@@ -1283,7 +1283,6 @@ dependencies = [
  "higanbana-gpui",
  "image",
  "libloading",
- "open",
  "rav1d",
  "raw-window-handle",
  "rustc-hash 2.1.3",

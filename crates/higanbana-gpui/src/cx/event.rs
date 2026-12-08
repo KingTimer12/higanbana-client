@@ -70,6 +70,23 @@ impl EventCx {
         super::services::window_placement()
     }
 
+    /// Abre `url` no app padrão (navegador, e-mail...). Erros (URL sem esquema, `file:`,
+    /// SO recusou) vão para o log; use `gfx::open_url` para tratá-los.
+    pub fn open_url(&mut self, url: &str) {
+        if let Err(e) = crate::gfx::open_url(url) {
+            eprintln!("higanbana-gpui: abrir {url:?} falhou: {e}");
+        }
+    }
+
+    /// Mostra `path` selecionado no Explorer/Finder. Erros vão para o log; use
+    /// `gfx::reveal_path` para tratá-los.
+    pub fn reveal_path(&mut self, path: impl AsRef<std::path::Path>) {
+        let path = path.as_ref();
+        if let Err(e) = crate::gfx::reveal_path(path) {
+            eprintln!("higanbana-gpui: mostrar {} falhou: {e}", path.display());
+        }
+    }
+
     /// Troca o título da janela (aplicado depois do handler).
     pub fn set_title(&mut self, title: impl Into<String>) {
         self.title = Some(title.into());

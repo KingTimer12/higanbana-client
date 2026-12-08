@@ -46,6 +46,11 @@ size_t hg__cf_html_build(const char* fragment, size_t len, char* out, size_t cap
 /* Acha o fragmento num CF_HTML (StartFragment/EndFragment). 1 = achou, em [*start, *end). */
 int    hg__cf_html_fragment(const char* cf, size_t len, size_t* start, size_t* end);
 
+/* ---- Shell (puro) ---------------------------------------------------------- */
+/* 1 se `url` começa com um esquema de URL (RFC 3986: letra, depois letras/dígitos/+-. e ':')
+ * de 2 letras ou mais (exclui "C:\\...") e diferente de "file:". */
+int hg__url_has_scheme(const char* url);
+
 /* ---- Janela (testes) -------------------------------------------------- */
 void hg__window_inject_resize(hg_window* win, uint32_t width, uint32_t height);
 void hg__window_request_close(hg_window* win);

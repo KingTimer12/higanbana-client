@@ -104,9 +104,9 @@ impl AppState {
     }
 }
 
-/// Abre `url` no navegador padrão.
+/// Abre `url` no navegador padrão (pelo core do higanbana-gpui: ShellExecuteW / NSWorkspace).
 pub fn open_url(url: &str) {
-    if let Err(e) = open::that_detached(url) {
+    if let Err(e) = higanbana_gpui::open_url(url) {
         tracing::warn!(%e, url, "não foi possível abrir o navegador");
     }
 }

@@ -257,6 +257,16 @@ int hg_keyboard_caps_lock(void);
  * Copia para `out` só se `cap >= *out_len` (sem terminador); senão só informa o tamanho. */
 hg_result hg_clipboard_get_text(char* out, size_t cap, size_t* out_len);
 
+/* ---- Shell: abrir URL e mostrar arquivo ------------------------------------ */
+/* Abre `url_utf8` no app padrão (navegador, cliente de e-mail...). Exige esquema
+ * ("https:", "mailto:"...; letra de unidade "C:" não conta, e "file:" é recusado): caminho
+ * solto dá HG_ERR_INVALID, para nunca abrir nem executar um arquivo local. Win32: ShellExecuteW; macOS: NSWorkspace openURL. */
+hg_result hg_open_url(const char* url_utf8);
+/* Abre a pasta do arquivo com ele selecionado (Explorer/Finder). Caminho inexistente:
+ * HG_ERR_INVALID. Win32: SHOpenFolderAndSelectItems (vírgulas no nome não quebram, ao contrário
+ * de `explorer /select,`); macOS: activateFileViewerSelectingURLs. */
+hg_result hg_reveal_path(const char* path_utf8);
+
 /* Formatos da área de transferência rica. */
 typedef enum hg_clipboard_format {
     HG_CLIPBOARD_TEXT = 0, /* texto puro (Win32 CF_UNICODETEXT; macOS public.utf8-plain-text) */

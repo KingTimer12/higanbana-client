@@ -201,6 +201,7 @@ Each frame does only as much work as needed: **rebuild** (call `View::render`), 
 | Timers | `spawn_timer(delay, f) -> TimerId`, `cancel_timer(id)` |
 | Tasks | `spawn(work, done) -> TaskId`, `cancel_task(id)` |
 | App | `switch_backend(kind)`, `set_theme(theme)` (fixed; stops following the OS), `set_system_theme(light, dark)` (follows the OS again), `system_dark()`, `set_reduce_motion(bool)`, `set_title(s)`, `window_placement()`, `window_command(WindowCommand)`, `quit()` |
+| Shell | `open_url(&str)` (default app; needs a scheme such as `https:`/`mailto:`, `file:` and bare paths are refused), `reveal_path(path)` (Explorer/Finder with the file selected; Windows uses `SHOpenFolderAndSelectItems`, so commas in names work). Errors go to stderr; the free functions `higanbana_gpui::open_url`/`reveal_path` return `Result` |
 | Frames | `request_animation_frame()` |
 | Text | `measure_text(text, size, family) -> Size` (zero outside a running app) |
 | Clipboard | `clipboard_set_text(&str)`, `clipboard_get_text() -> Option<String>`, `clipboard_write(&ClipboardItem)`, `clipboard_read()`. `ClipboardItem::text(t).html(h).tsv(table)` writes every format in one go (Windows: one `OpenClipboard`, `CF_UNICODETEXT` plus "HTML Format" with the CF_HTML header; macOS: string, `public.html` and tab-separated text; Windows has no standard TSV format, so the table becomes the text when there is no text). `as_text`/`as_html`/`as_tsv` read them back |
@@ -958,7 +959,7 @@ Most apps never need this level. It is useful for tests, tools and custom render
 - `paint::Canvas` is the painter's target trait (`quad`, `image`, `text`, `push_clip`, `pop_clip`,
   `layer`, `shader(rect, radius, &ShaderFill, opacity)`). `paint::GpuCanvas` implements it over a
   `DrawList`. `ShaderFill { shader, params }` is what `Styled::shader` stores.
-- `gfx::clipboard::{get_text, set_text, set_rich, get(Format)}`, `Image` (GPU texture) and `VideoTarget` (D3D11/GL
+- `gfx::shell::{open_url, reveal_path}` (also re-exported at the crate root), `gfx::clipboard::{get_text, set_text, set_rich, get(Format)}`, `Image` (GPU texture) and `VideoTarget` (D3D11/GL
   interop for video).
 - `Tree<V>` and `layout::LayoutEngine` are the retained tree and the layout engine, exposed for
   tests.

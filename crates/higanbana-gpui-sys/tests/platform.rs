@@ -251,3 +251,28 @@ fn clipboard_rich_round_trip() {
     let bad = [hg_clipboard_item { format: 99, utf8: text.as_ptr().cast(), len: 1 }];
     assert_eq!(unsafe { hg_clipboard_set(bad.as_ptr(), 1) }, HG_ERR_INVALID as i32);
 }
+
+#[test]
+fn url_scheme_validation_is_pure() {
+    let ok = |s: &str| unsafe { hg__url_has_scheme(std::ffi::CString::new(s).unwrap().as_ptr()) } == 1;
+    for good in ["https://anilist.co/anime/1", "http://x", "mailto:a@b.c", "ms-settings:display", "a+b.c-d:x"] {
+        assert!(ok(good), "{good}");
+    }
+    for bad in ["", "C:\\Windows\\notepad.exe", "c:/x", "/usr/bin/true", "notepad.exe", "1http://x", "ht tp://x", "file:///C:/x.exe", "FILE:x", "semdoispontos"] {
+        assert!(!ok(bad), "{bad}");
+    }
+    assert_eq!(unsafe { hg__url_has_scheme(std::ptr::null()) }, 0);
+}
+
+/// Só os caminhos que falham antes de chamar o SO: nada abre na área de trabalho.
+#[test]
+fn open_url_and_reveal_reject_without_side_effects() {
+    let c = |s: &str| std::ffi::CString::new(s).unwrap();
+    assert_eq!(unsafe { hg_open_url(std::ptr::null()) }, HG_ERR_INVALID as i32);
+    assert_eq!(unsafe { hg_open_url(c("C:\\Windows\\notepad.exe").as_ptr()) }, HG_ERR_INVALID as i32);
+    assert_eq!(unsafe { hg_open_url(c("file:///etc/hosts").as_ptr()) }, HG_ERR_INVALID as i32);
+    assert_eq!(unsafe { hg_reveal_path(std::ptr::null()) }, HG_ERR_INVALID as i32);
+    assert_eq!(unsafe { hg_reveal_path(c("").as_ptr()) }, HG_ERR_INVALID as i32);
+    let missing = std::env::temp_dir().join("higanbana-nao-existe-ç, a.txt");
+    assert_eq!(unsafe { hg_reveal_path(c(missing.to_str().unwrap()).as_ptr()) }, HG_ERR_INVALID as i32);
+}

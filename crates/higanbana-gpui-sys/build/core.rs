@@ -33,6 +33,7 @@ const WINDOWS_ONLY: &[&str] = &[
     "window/drop_win32.c",
     "window/dpi.c",
     "window/input.c",
+    "window/shell_win32.c",
     "window/system_win32.c",
     "window/wait.c",
     "window/window_win32.c",
