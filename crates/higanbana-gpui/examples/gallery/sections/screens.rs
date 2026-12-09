@@ -1,4 +1,4 @@
-//! Peças das telas secundárias (F4): IconButton, EmptyState, Welcome e ShortcutRecorder.
+//! Peças das telas secundárias (F4): IconButton, EmptyState, Welcome, ShortcutRecorder e LogView.
 use super::{preview, row};
 use crate::Gallery;
 use higanbana_gpui::components::*;
@@ -13,6 +13,10 @@ pub struct ScreensDemo {
     pub clicks: u32,
     pub rec: ShortcutRecorderState,
     pub rec_note: String,
+    pub log: LogState,
+    pub log_empty: LogState,
+    pub log_live: bool,
+    pub log_seq: u64,
 }
 
 fn tip(i: usize) -> impl Fn(&mut Gallery) -> &mut TooltipState {
@@ -84,4 +88,82 @@ pub fn shortcut_recorder(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Ele
         .text_size(cx.theme().typography.sm)
         .text_color(cx.theme().muted_foreground);
     vec![preview(cx, "Gravar atalho (Backspace limpa, Escape cancela)", div().flex_col().gap(12.0).items_center().child(row().child(rec)).child(note))]
+}
+
+/// Linha falsa de log, variando o nível pelo número.
+fn fake_line(v: &mut Gallery) {
+    let n = v.screens.log_seq;
+    v.screens.log_seq += 1;
+    let (level, msg) = match n % 11 {
+        3 => (LogLevel::Warn, format!("[{n:05}] requisição lenta: 812 ms em /api/itens")),
+        7 => (LogLevel::Error, format!("[{n:05}] falha ao conectar em 10.0.0.4:5432 (tentativa {})", n % 5 + 1)),
+        5 | 9 => (LogLevel::Debug, format!("[{n:05}] cache: {} entradas, {} expiradas", 100 + n % 37, n % 7)),
+        1 => (LogLevel::Trace, format!("[{n:05}] poll → nada novo")),
+        _ => (LogLevel::Info, format!("[{n:05}] GET /api/itens 200 ({} ms)", 3 + n % 40)),
+    };
+    v.screens.log.push(level, &msg);
+}
+
+fn tick(v: &mut Gallery, cx: &mut EventCx) {
+    if !v.screens.log_live {
+        return;
+    }
+    fake_line(v);
+    cx.spawn_timer(std::time::Duration::from_millis(250), tick);
+    cx.notify();
+}
+
+pub fn log_view(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gallery>> {
+    let d = &v.screens;
+    let btn = |id: &'static str, label: &'static str| Button::new(id, label).size(ComponentSize::Compact).variant(Variant::Outline);
+    let live = Button::new("log-live", if d.log_live { "Pausar" } else { "Ao vivo" })
+        .size(ComponentSize::Compact)
+        .variant(if d.log_live { Variant::Secondary } else { Variant::Outline })
+        .on_click(|v: &mut Gallery, _, cx| {
+            v.screens.log_live ^= true;
+            tick(v, cx);
+            cx.notify();
+        })
+        .render(cx);
+    let one = btn("log-one", "+1 linha")
+        .on_click(|v: &mut Gallery, _, cx| {
+            fake_line(v);
+            cx.notify();
+        })
+        .render(cx);
+    let many = btn("log-many", "+10 000 linhas")
+        .on_click(|v: &mut Gallery, _, cx| {
+            for _ in 0..10_000 {
+                fake_line(v);
+            }
+            cx.notify();
+        })
+        .render(cx);
+    let multi = btn("log-multi", "Pilha (várias linhas)")
+        .on_click(|v: &mut Gallery, _, cx| {
+            v.screens.log.push(LogLevel::Error, "panic: índice fora do limite\n  em itens::buscar (src/itens.rs:42)\n  em api::get (src/api.rs:17)\n");
+            cx.notify();
+        })
+        .render(cx);
+    let clear = btn("log-clear", "Limpar")
+        .on_click(|v: &mut Gallery, _, cx| {
+            v.screens.log.clear();
+            cx.notify();
+        })
+        .render(cx);
+    let t = cx.theme();
+    let frame = |body: Element<Gallery>| div().w(680.0).h(320.0).flex_col().rounded(t.radius).border(1.0, t.border).overflow_hidden().child(body);
+    let log = LogView::new("log-demo", &d.log, |v: &mut Gallery| &mut v.screens.log).empty("Sem registros. Use os botões acima.").render(cx);
+    let hint = text(format!("{} linhas. Clique seleciona (Shift estende); Cmd/Ctrl+C copia, Cmd/Ctrl+A tudo, Cmd/Ctrl+F busca.", d.log.len()))
+        .text_size(t.typography.sm)
+        .text_color(t.muted_foreground);
+    let empty = LogView::new("log-vazio", &d.log_empty, |v: &mut Gallery| &mut v.screens.log_empty).render(cx);
+    vec![
+        preview(
+            cx,
+            "Log que cresce (segue o fim; role para cima e aparece \"↓ ir ao fim\")",
+            div().flex_col().gap(12.0).items_center().child(row().child(live).child(one).child(many).child(multi).child(clear)).child(frame(log)).child(hint),
+        ),
+        preview(cx, "Vazio", frame(empty)),
+    ]
 }

@@ -75,6 +75,7 @@ pub const SECTIONS: &[Section] = &[
     s("Sobreposição", "Toast", "Aviso temporário no canto da tela.", overlay::toast),
     s("Dados", "DataGrid", "Grade virtualizada (10 mil linhas): seleção estilo DBeaver, teclado, larguras arrastáveis, ordenação, edição inline e tons de linha.", data::data_grid),
     s("Dados", "TreeView", "Árvore virtualizada: filtro com destaque, teclado, seleção com Ctrl/Shift, arrastar e soltar, linhas de carregando, erro e carregar mais.", data::tree_view),
+    s("Dados", "LogView", "Log grande em monoespaçada: segue o fim, busca com Ctrl+F e copia linhas selecionadas.", screens::log_view),
     s("Layout", "Splitter", "Painéis redimensionáveis com alça arrastável; duplo clique recolhe.", splitter::splitter),
     s("Navegação", "DocumentTabs", "Abas de documento: fechar, não salvo, carregando, fixadas, renomear, menu, arrastar, transbordo com lista de todas as abas.", doc_tabs::doc_tabs),
     s("Navegação", "Sidebar", "Menu lateral com grupos; recolhe para só ícones.", sidebar::sidebar),
