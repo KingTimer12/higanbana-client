@@ -24,6 +24,7 @@ mod badge;
 mod button;
 mod callout;
 mod card;
+mod icon_button;
 mod kbd;
 mod link;
 mod progress;
@@ -36,6 +37,8 @@ mod variant_style;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_icon_button;
+#[cfg(test)]
 mod tests_layout;
 #[cfg(test)]
 mod tests_progress;
@@ -45,6 +48,7 @@ pub use badge::Badge;
 pub use button::Button;
 pub use callout::{Callout, CalloutColors, CalloutKind};
 pub use card::{Card, CardHeader};
+pub use icon_button::{icon_button_colors, icon_button_metrics, IconButton};
 pub use kbd::Kbd;
 pub use link::Link;
 pub use progress::{Progress, ProgressSize};

@@ -76,6 +76,7 @@ pub struct Gallery {
     pub grid_note: String,
     pub tree_demo: sections::data::TreeDemo,
     pub fields: sections::fields::FieldsDemo,
+    pub screens: sections::screens::ScreensDemo,
 }
 
 impl View for Gallery {
@@ -222,6 +223,7 @@ fn main() {
         grid_note: String::new(),
         tree_demo: sections::data::TreeDemo::new(),
         fields: sections::fields::FieldsDemo::new(),
+        screens: Default::default(),
     };
     view.tip.visible = state == "tooltip";
     if state == "toast" {
