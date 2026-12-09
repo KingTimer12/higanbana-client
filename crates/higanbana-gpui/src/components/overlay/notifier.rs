@@ -36,7 +36,7 @@ impl<'a, V: 'static> Notifier<'a, V> {
     fn card(&self, e: &Entry, cx: &mut RenderCx<'_, V>) -> Element<V> {
         let key = sub_i(self.id, "aviso", e.id.0 as usize);
         let enter = cx.animate_from(key, 0.0, 1.0, ENTER);
-        let exit = ((e.expires - cx.now()).as_secs_f32() / EXIT.as_secs_f32()).min(1.0);
+        let exit = e.deadline.remaining(cx.now()).map_or(1.0, |r| (r.as_secs_f32() / EXIT.as_secs_f32()).min(1.0));
         if exit < 1.0 {
             cx.request_animation_frame();
         }
@@ -73,7 +73,7 @@ impl<'a, V: 'static> Notifier<'a, V> {
 impl<V: 'static> Component<V> for Notifier<'_, V> {
     fn render(self, cx: &mut RenderCx<'_, V>) -> Element<V> {
         let now = cx.now();
-        if let Some(next) = self.toasts.items.iter().filter(|e| e.expires > now).map(|e| e.expires).min() {
+        if let Some(next) = self.toasts.next_wake(now) {
             let left = next - now;
             cx.request_redraw_in(if left > EXIT { left - EXIT } else { left });
         }

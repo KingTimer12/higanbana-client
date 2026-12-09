@@ -56,3 +56,70 @@ fn close_button_dismisses() {
     click(&mut t, &mut v, p);
     assert!(v.toasts.is_empty());
 }
+
+fn card_key(id: crate::components::ToastId) -> crate::ElementId {
+    super::super::common::sub_i("toaster".into(), "toast", id.0 as usize)
+}
+
+fn mv<V>(t: &mut Tree<V>, v: &mut V, p: crate::Point) {
+    t.pointer_move(p, crate::Modifiers::default(), v, &mut crate::cx::EventCx::default());
+}
+
+#[test]
+fn hover_pauses_expiry_and_leave_resumes() {
+    let (mut h, mut t, mut v) = (Harness::new(), Tree::new(), V::default());
+    let id = v.toasts.push_at(Toast::new("x").duration(ms(1000)), h.t0);
+    frame(&mut h, &mut t, &v);
+    let p = center(&t, card_key(id));
+    mv(&mut t, &mut v, p);
+    h.advance(2000);
+    frame(&mut h, &mut t, &v);
+    assert_eq!(t.overlay_count(), 1, "congelado no hover, mesmo vencido");
+    assert_eq!(h.wake, None, "sem vencimento agendado enquanto pausado");
+    mv(&mut t, &mut v, crate::point(5.0, 5.0));
+    // Os handlers usam o relógio real; volta o relógio falso para perto dele.
+    h.now = h.t0 + ms(20);
+    frame(&mut h, &mut t, &v);
+    assert_eq!(t.overlay_count(), 1, "retomou com o prazo restante");
+    assert!(h.wake.is_some());
+    h.advance(1500);
+    frame(&mut h, &mut t, &v);
+    assert_eq!(t.overlay_count(), 0);
+}
+
+#[test]
+fn drag_past_threshold_dismisses() {
+    let (mut h, mut t, mut v) = (Harness::new(), Tree::new(), V::default());
+    let id = v.toasts.push_at(Toast::new("x").duration(ms(4000)), h.t0);
+    frame(&mut h, &mut t, &v);
+    let p = center(&t, card_key(id));
+    let mut cx = crate::cx::EventCx::default();
+    let m = crate::Modifiers::default();
+    t.mouse_down(p, crate::MouseButton::Left, m, &mut v, &mut cx);
+    t.pointer_move(crate::point(p.x + 150.0, p.y), m, &mut v, &mut cx);
+    assert_eq!(v.toasts.drag_offset(id), Some(150.0));
+    frame(&mut h, &mut t, &v);
+    assert_eq!(t.overlay_count(), 1, "arrastando: ainda visível");
+    t.mouse_up(crate::point(p.x + 150.0, p.y), crate::MouseButton::Left, m, &mut v, &mut cx);
+    assert_eq!(v.toasts.drag_offset(id), None);
+    h.advance(250);
+    frame(&mut h, &mut t, &v);
+    assert_eq!(t.overlay_count(), 0, "dispensado sai em instantes, sem esperar os 4 s");
+}
+
+#[test]
+fn short_drag_springs_back_and_keeps_toast() {
+    let (mut h, mut t, mut v) = (Harness::new(), Tree::new(), V::default());
+    let id = v.toasts.push_at(Toast::new("x").duration(ms(4000)), h.t0);
+    frame(&mut h, &mut t, &v);
+    let p = center(&t, card_key(id));
+    let mut cx = crate::cx::EventCx::default();
+    let m = crate::Modifiers::default();
+    t.mouse_down(p, crate::MouseButton::Left, m, &mut v, &mut cx);
+    t.pointer_move(crate::point(p.x + 30.0, p.y), m, &mut v, &mut cx);
+    t.mouse_up(crate::point(p.x + 30.0, p.y), crate::MouseButton::Left, m, &mut v, &mut cx);
+    h.advance(100);
+    frame(&mut h, &mut t, &v);
+    assert_eq!(t.overlay_count(), 1);
+    assert_eq!(v.toasts.visible_ids(h.now), vec![id]);
+}

@@ -267,8 +267,19 @@ pub fn toast(_: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gallery
             cx.notify();
         })
         .render(cx);
+    let pilha = Button::new("toast-pilha", "Empilhar 4 avisos")
+        .variant(Variant::Secondary)
+        .on_click(|v: &mut Gallery, _, cx| {
+            for i in 1..=4 {
+                v.toasts.push(Toast::new(format!("Aviso {i}")).description("Passe o mouse para pausar o prazo; arraste para o lado para dispensar.").duration(std::time::Duration::from_secs(8)));
+            }
+            cx.notify();
+        })
+        .render(cx);
+    let dica = text("Pilha física: os avisos acomodam-se com mola, o prazo congela no hover e no arraste, e arrastar além de ~100 px (ou rápido) dispensa; senão volta elástico.").text_color(cx.theme().muted_foreground);
     vec![
         preview(cx, "Padrão e destrutivo", row().child(ok).child(err)),
+        preview(cx, "Pilha física (hover pausa, arrastar dispensa)", row().gap(12.0).child(pilha).child(dica)),
         preview(cx, "Notificação (topo, com ícone)", row().child(kit_ok).child(kit_err)),
     ]
 }
