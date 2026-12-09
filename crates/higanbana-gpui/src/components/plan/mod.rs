@@ -16,6 +16,6 @@ mod tree_table;
 #[cfg(test)]
 mod tests;
 
-pub use plan::{bar_fraction, compare, flame_layout, Delta, FlameRect, Metric, Plan, PlanNode, Trend, SAME_TOLERANCE};
+pub use plan::{bar_fraction, compare, flame_layout, heat_color, Delta, FlameRect, Metric, Plan, PlanNode, Trend, SAME_TOLERANCE};
 pub use plan_state::PlanState;
 pub use tree_table::{FlameGraph, TreeTable, FLAME_ROW_H, PLAN_ROW_H};

@@ -110,3 +110,24 @@ fn estado_expande_tudo_alterna_e_compara_na_metrica() {
     s.set_plan(None);
     assert!(s.is_empty() && s.rows().is_empty());
 }
+
+#[test]
+fn heat_color_vai_do_barato_ao_caro_pelo_tema() {
+    use crate::theme::Theme;
+    let t = Theme::dark();
+    let (frio, meio, quente) = (heat_color(&t, 0.0), heat_color(&t, 0.5), heat_color(&t, 1.0));
+    let perto = |a: crate::color::Color, b: crate::color::Color| (a.r - b.r).abs() + (a.g - b.g).abs() + (a.b - b.b).abs() < 1e-5;
+    assert!(perto(frio, t.success) && perto(meio, t.warning) && perto(quente, t.destructive));
+    assert!(frio.a < meio.a && meio.a < quente.a, "esquenta e fica mais opaco");
+}
+
+#[test]
+fn heat_color_prende_e_tolera_valores_invalidos() {
+    use crate::theme::Theme;
+    let t = Theme::light();
+    assert_eq!(heat_color(&t, -3.0), heat_color(&t, 0.0));
+    assert_eq!(heat_color(&t, 9.0), heat_color(&t, 1.0));
+    assert_eq!(heat_color(&t, f32::NAN), heat_color(&t, 0.0));
+    let q = heat_color(&t, 0.75);
+    assert!(q.r != t.warning.r || q.g != t.warning.g, "entre o aviso e o destrutivo");
+}

@@ -158,6 +158,15 @@ pub fn bar_fraction(value: f64, max: f64) -> f32 {
     (value / max).clamp(0.0, 1.0) as f32
 }
 
+/// Cor da barra de custo para a intensidade relativa `heat` (0..=1, o valor sobre o maior do plano):
+/// do `success` (barato) ao `warning` e ao `destructive` (o mais caro), interpolada pelo tema, com
+/// opacidade que cresce junto para as barras quentes se destacarem. Função pura.
+pub fn heat_color(theme: &crate::theme::Theme, heat: f32) -> crate::color::Color {
+    let h = if heat.is_finite() { heat.clamp(0.0, 1.0) } else { 0.0 };
+    let c = if h < 0.5 { theme.success.lerp(theme.warning, h * 2.0) } else { theme.warning.lerp(theme.destructive, (h - 0.5) * 2.0) };
+    c.alpha(0.30 + 0.40 * h)
+}
+
 /// Um retângulo do flame graph em frações da largura total.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FlameRect {

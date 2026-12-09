@@ -5,7 +5,7 @@
 //! na célula, na escala do maior total; a métrica ativa usa `primary`, a outra `muted`.
 //! Com plano anterior, a coluna Δ mostra a variação colorida (`success` melhor,
 //! `destructive` pior).
-use super::plan::{bar_fraction, flame_layout, Metric, Trend};
+use super::plan::{bar_fraction, flame_layout, heat_color, Metric, Trend};
 use super::plan_state::PlanState;
 use crate::color::Color;
 use crate::components::basic::{Button, Component};
@@ -38,6 +38,7 @@ pub struct TreeTable<'a, V> {
     state: &'a PlanState,
     lens: Lens<V>,
     toolbar: bool,
+    heatmap: bool,
     empty: Cow<'static, str>,
 }
 
@@ -60,10 +61,17 @@ pub(crate) fn trend_color(t: &Theme, tr: Trend) -> Color {
 
 impl<'a, V: 'static> TreeTable<'a, V> {
     pub fn new(id: impl Into<ElementId>, state: &'a PlanState, lens: impl Fn(&mut V) -> &mut PlanState + 'static) -> Self {
-        Self { id: id.into(), state, lens: Rc::new(lens), toolbar: true, empty: "Sem plano. Rode um EXPLAIN.".into() }
+        Self { id: id.into(), state, lens: Rc::new(lens), toolbar: true, heatmap: false, empty: "Sem plano. Rode um EXPLAIN.".into() }
     }
 
     /// Barra com Custo/Tempo e abrir/fechar tudo (padrão sim).
+    /// Barras da métrica ativa coloridas pela intensidade relativa (`heat_color`: barato em
+    /// `success`, médio em `warning`, o mais caro em `destructive`). Padrão: desligado (`primary`).
+    pub fn heatmap(mut self, on: bool) -> Self {
+        self.heatmap = on;
+        self
+    }
+
     pub fn toolbar(mut self, on: bool) -> Self {
         self.toolbar = on;
         self
@@ -225,6 +233,7 @@ impl<V: 'static> Component<V> for TreeTable<'_, V> {
                 label = label.child(div().text_size(t.typography.xs).text_color(t.muted_foreground).font_weight(400).child(text(n.detail.clone())));
             }
             let tree = div().flex_row().items_center().flex_shrink_0().w(tree_w).pl(8.0 + r.depth as f32 * INDENT).gap(4.0).child(chev).child(label);
+            let (cost_frac, time_frac) = (bar_fraction(n.cost, cost_max), bar_fraction(n.time_ms, time_max));
             let mut line = div()
                 .absolute()
                 .left(0.0)
@@ -235,8 +244,8 @@ impl<V: 'static> Component<V> for TreeTable<'_, V> {
                 .items_center()
                 .hover(move |s| s.bg(hover_bg))
                 .child(tree)
-                .child(bar_cell(bar_fraction(n.cost, cost_max), fmt_num(n.cost), fill_cost, t.foreground))
-                .child(bar_cell(bar_fraction(n.time_ms, time_max), fmt_ms(n.time_ms), fill_time, t.foreground))
+                .child(bar_cell(cost_frac, fmt_num(n.cost), if self.heatmap && m == Metric::Cost { heat_color(t, cost_frac) } else { fill_cost }, t.foreground))
+                .child(bar_cell(time_frac, fmt_ms(n.time_ms), if self.heatmap && m == Metric::Time { heat_color(t, time_frac) } else { fill_time }, t.foreground))
                 .child(div().flex_shrink_0().w(ROWS_W).px(4.0).justify_end().text_color(t.muted_foreground).child(text(n.rows.to_string())));
             if let Some(d) = st.delta(id) {
                 let (s, c) = match d {
