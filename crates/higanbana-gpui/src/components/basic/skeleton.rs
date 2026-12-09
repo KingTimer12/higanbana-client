@@ -102,7 +102,7 @@ impl Skeleton {
 fn pulse_target(now: std::time::Instant) -> f32 {
     let epoch = *EPOCH.get_or_init(std::time::Instant::now);
     let half = now.saturating_duration_since(epoch).as_millis() / PULSE_MS as u128;
-    if half % 2 == 0 { 0.5 } else { 1.0 }
+    if half.is_multiple_of(2) { 0.5 } else { 1.0 }
 }
 
 static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
