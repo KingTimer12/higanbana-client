@@ -12,6 +12,7 @@
 //! - `window`: TitleBar (barra customizada).
 //! - `video` (feature `video`): VideoPlayer.
 pub mod basic;
+pub mod chart;
 pub mod carousel;
 pub mod code;
 pub mod data;
@@ -32,6 +33,7 @@ mod shared;
 mod tests_kit_extras;
 
 pub use basic::*;
+pub use chart::{Sparkline, SparklineState};
 pub use carousel::{Carousel, CarouselState};
 pub use data::*;
 pub use code::{CodeEditor, CodeEditorColors, KindColors};

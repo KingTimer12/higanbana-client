@@ -1,6 +1,7 @@
 //! Seções da galeria: tabela com título/grupo/descrição e a moldura de cada página.
 pub mod anim;
 pub mod basic;
+pub mod charts;
 pub mod command;
 pub mod data;
 pub mod doc_tabs;
@@ -78,6 +79,7 @@ pub const SECTIONS: &[Section] = &[
     s("Dados", "LogView", "Log grande em monoespaçada: segue o fim, busca com Ctrl+F e copia linhas selecionadas.", screens::log_view),
     s("Dados", "DiffView", "Diff de linhas (Myers) com palavras destacadas: unificado ou lado a lado, trechos iguais recolhidos, virtualizado.", screens::diff_view),
     s("Dados", "TreeTable", "Plano de execução (EXPLAIN) em árvore com barras de custo/tempo, flame graph e comparação colorida; virtualizado.", screens::tree_table),
+    s("Gráficos", "Sparkline", "Linha por shader WGSL e área por polygon; desliza ao chegar valor novo e decima séries longas.", charts::sparkline),
     s("Layout", "Splitter", "Painéis redimensionáveis com alça arrastável; duplo clique recolhe.", splitter::splitter),
     s("Navegação", "DocumentTabs", "Abas de documento: fechar, não salvo, carregando, fixadas, renomear, menu, arrastar, transbordo com lista de todas as abas.", doc_tabs::doc_tabs),
     s("Navegação", "Sidebar", "Menu lateral com grupos; recolhe para só ícones.", sidebar::sidebar),
