@@ -41,7 +41,7 @@ fn skeleton_animates_then_idles_when_removed() {
         anim.begin();
         let wake = with_cx(anim, FocusInfo::default(), |cx| {
             if show {
-                let _ = Skeleton::new("sk").w(50.0).h(10.0).render(cx);
+                let _ = Skeleton::new("sk").w(50.0).h(10.0).pulse().render(cx);
             }
             cx.wake
         });
@@ -56,7 +56,7 @@ fn skeleton_animates_then_idles_when_removed() {
 
 #[test]
 fn skeleton_uses_muted_and_pulses_in_range() {
-    let e = render(Skeleton::new("sk").w(10.0).h(10.0));
+    let e = render(Skeleton::new("sk").w(10.0).h(10.0).pulse());
     assert_eq!(e.style.background, Some(Theme::dark().muted));
     assert!((0.5..=1.0).contains(&e.style.opacity));
 }

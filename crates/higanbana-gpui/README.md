@@ -650,7 +650,7 @@ Many components have a `.kit()` method that switches to the gpui-kit look.
 | `Tag` | `Tag::secondary(label)` / `Tag::outline(label)`, `.small`, `.xsmall` | `Tag::outline("1080p").small().render(cx)` |
 | `Card<V>`, `CardHeader` | `Card::new().header(CardHeader::new(t).description(d)).content(el).footer(el)` | `Card::new().header(CardHeader::new("Plan")).content(body).render(cx)` |
 | `Separator` | `Separator::horizontal()` / `vertical()` (`Orientation`) | `Separator::horizontal().render(cx)` |
-| `Skeleton` | `new(id)`, `.w`, `.h`, `.rounded_full` (pulses at `PULSE_MS`) | `Skeleton::new("sk").w(200.0).h(16.0).render(cx)` |
+| `Skeleton` | `new(id)`, `.w`, `.h`, `.rounded_full`, `.pulse()` (brilho por shader WGSL `animated`; sem a feature `shaders` pulsa a opacidade em `PULSE_MS`; parado com `reduce_motion`) | `Skeleton::new("sk").w(200.0).h(16.0).render(cx)` |
 | `Avatar` | `new(name)`, `.image(src)`, `.size(ComponentSize)`. Shows `initials(name)` without an image. | `Avatar::new("Ada Lovelace").render(cx)` |
 | `Progress<V>` | `new(id)`, `.value(0..100)`, `.size(ProgressSize::Small \| Medium \| Large)`, `.color`, `.indeterminate()` (barra deslizante em laço, parada com `reduce_motion`) | `Progress::new("dl").value(42.0).render(cx)` |
 | `Spinner<V>` | `new(id)`, `.size(px)`, `.color`, `.icon(name)` | `Spinner::new("busy").size(20.0).render(cx)` |

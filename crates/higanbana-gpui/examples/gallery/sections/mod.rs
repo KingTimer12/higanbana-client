@@ -42,7 +42,7 @@ pub const SECTIONS: &[Section] = &[
     s("Básicos", "IconButton", "Botão só com ícone: ghost, toggle e dica com o atalho em Kbd.", screens::icon_button),
     s("Básicos", "Card", "Agrupa conteúdo relacionado com cabeçalho, corpo e rodapé.", basic::card),
     s("Básicos", "Separator", "Linha fina que divide conteúdo na horizontal ou vertical.", basic::separator),
-    s("Básicos", "Skeleton", "Placeholder pulsante enquanto o conteúdo carrega.", basic::skeleton),
+    s("Básicos", "Skeleton", "Placeholder com brilho por shader enquanto o conteúdo carrega.", basic::skeleton),
     s("Básicos", "Texto cortado", "line_clamp: limita o texto a N linhas e termina em reticências.", basic::line_clamp),
     s("Básicos", "Formas", "polygon preenchido e imagem cover com zoom e cantos.", basic::shapes),
     s("Básicos", "Avatar", "Imagem do usuário com iniciais como alternativa.", basic::avatar),
