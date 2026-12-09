@@ -29,6 +29,7 @@ mod icon_button;
 mod kbd;
 mod link;
 mod progress;
+mod run_timer;
 mod separator;
 mod skeleton;
 mod spinner;
@@ -45,6 +46,8 @@ mod tests_icon_button;
 mod tests_layout;
 #[cfg(test)]
 mod tests_progress;
+#[cfg(test)]
+mod tests_run_timer;
 
 pub use avatar::{initials, Avatar};
 pub use badge::Badge;
@@ -56,6 +59,7 @@ pub use icon_button::{icon_button_colors, icon_button_metrics, IconButton};
 pub use kbd::Kbd;
 pub use link::Link;
 pub use progress::{indeterminate_span, Progress, ProgressSize, INDETERMINATE_WIDTH};
+pub use run_timer::{format_elapsed, RunTimer, RunTimerState, RUN_TIMER_TICK};
 pub use separator::{Orientation, Separator};
 pub use skeleton::{Skeleton, PULSE_MS};
 pub use spinner::Spinner;
