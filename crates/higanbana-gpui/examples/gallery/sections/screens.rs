@@ -1,4 +1,4 @@
-//! Peças das telas secundárias (F4): IconButton, EmptyState, Welcome, ShortcutRecorder e LogView.
+//! Peças das telas secundárias (F4): IconButton, EmptyState, Welcome, ShortcutRecorder, LogView e DiffView.
 use super::{preview, row};
 use crate::Gallery;
 use higanbana_gpui::components::*;
@@ -17,6 +17,7 @@ pub struct ScreensDemo {
     pub log_empty: LogState,
     pub log_live: bool,
     pub log_seq: u64,
+    pub diff: DiffDemo,
 }
 
 fn tip(i: usize) -> impl Fn(&mut Gallery) -> &mut TooltipState {
@@ -165,5 +166,101 @@ pub fn log_view(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gall
             div().flex_col().gap(12.0).items_center().child(row().child(live).child(one).child(many).child(multi).child(clear)).child(frame(log)).child(hint),
         ),
         preview(cx, "Vazio", frame(empty)),
+    ]
+}
+
+/// Estado da demo do DiffView: exemplo, vazio e sem diferenças.
+pub struct DiffDemo {
+    pub main: DiffState,
+    pub empty: DiffState,
+    pub same: DiffState,
+}
+
+const DIFF_OLD: &str = "-- relatório mensal
+SELECT c.id, c.nome, sum(p.total) AS total
+FROM clientes c
+JOIN pedidos p ON p.cliente_id = c.id
+WHERE p.criado_em >= :inicio
+  AND p.status = 'pago'
+GROUP BY c.id, c.nome
+ORDER BY total DESC
+LIMIT 50;
+
+-- auxiliares
+SELECT count(*) FROM clientes;
+SELECT count(*) FROM pedidos;
+SELECT count(*) FROM itens;
+SELECT count(*) FROM pagamentos;
+SELECT count(*) FROM entregas;
+SELECT count(*) FROM devolucoes;
+SELECT max(criado_em) FROM pedidos;
+SELECT min(criado_em) FROM pedidos;";
+
+const DIFF_NEW: &str = "-- relatório mensal (por região)
+SELECT c.id, c.nome, c.regiao, sum(p.total) AS total
+FROM clientes c
+JOIN pedidos p ON p.cliente_id = c.id
+WHERE p.criado_em >= :inicio
+  AND p.criado_em < :fim
+  AND p.status IN ('pago', 'enviado')
+GROUP BY c.id, c.nome, c.regiao
+ORDER BY total DESC
+LIMIT 100;
+
+-- auxiliares
+SELECT count(*) FROM clientes;
+SELECT count(*) FROM pedidos;
+SELECT count(*) FROM itens;
+SELECT count(*) FROM pagamentos;
+SELECT count(*) FROM entregas;
+SELECT count(*) FROM devolucoes;
+SELECT max(criado_em) FROM pedidos;";
+
+impl Default for DiffDemo {
+    fn default() -> Self {
+        Self { main: DiffState::new(DIFF_OLD, DIFF_NEW), empty: DiffState::default(), same: DiffState::new("SELECT 1;", "SELECT 1;") }
+    }
+}
+
+/// Dois arquivos de `n` linhas com uma mudança a cada ~400.
+fn big_texts(n: usize) -> (String, String) {
+    let old: Vec<String> = (0..n).map(|i| format!("INSERT INTO itens (id, nome, preco) VALUES ({i}, 'item {i}', {}.{:02});", i % 90 + 1, i % 100)).collect();
+    let mut new = old.clone();
+    for i in (0..n).step_by(397) {
+        new[i] = format!("UPDATE itens SET preco = preco * 1.1 WHERE id = {i};");
+    }
+    (old.join("\n"), new.join("\n"))
+}
+
+pub fn diff_view(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gallery>> {
+    let t = cx.theme();
+    let d = &v.screens.diff;
+    let btn = |id: &'static str, label: &'static str| Button::new(id, label).size(ComponentSize::Compact).variant(Variant::Outline);
+    let sample = btn("diff-sample", "Exemplo").on_click(|v: &mut Gallery, _, cx| {
+        v.screens.diff.main.set_texts(DIFF_OLD, DIFF_NEW);
+        cx.notify();
+    });
+    let big = btn("diff-big", "Arquivo grande (20 000 linhas)").on_click(|v: &mut Gallery, _, cx| {
+        let (a, b) = big_texts(20_000);
+        v.screens.diff.main.set_texts(&a, &b);
+        cx.notify();
+    });
+    let swap = btn("diff-mode", "Alternar modo").on_click(|v: &mut Gallery, _, cx| {
+        v.screens.diff.main.toggle_mode();
+        cx.notify();
+    });
+    let (sample, big, swap) = (sample.render(cx), big.render(cx), swap.render(cx));
+    let frame = |body: Element<Gallery>, h: f32| div().w(760.0).h(h).flex_col().rounded(t.radius).border(1.0, t.border).overflow_hidden().child(body);
+    let main = DiffView::new("diff-demo", &d.main, |v: &mut Gallery| &mut v.screens.diff.main).language(higanbana_gpui::code::Language::sql()).render(cx);
+    let empty = DiffView::new("diff-vazio", &d.empty, |v: &mut Gallery| &mut v.screens.diff.empty).render(cx);
+    let same = DiffView::new("diff-igual", &d.same, |v: &mut Gallery| &mut v.screens.diff.same).render(cx);
+    vec![
+        preview(
+            cx,
+            "Unificado ou lado a lado; palavras mudadas destacadas; \"⋯\" expande os trechos iguais",
+            div().flex_col().gap(12.0).items_center().child(row().child(sample).child(big).child(swap)).child(frame(main, 380.0)),
+        ),
+        preview(cx, "Sem diferenças", frame(same, 120.0)),
+        preview(cx, "Vazio", frame(empty, 120.0)),
     ]
 }
