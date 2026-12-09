@@ -106,3 +106,14 @@ fn determinado_nao_anima_em_laco() {
     with_cx(&mut anim, FocusInfo::default(), |cx| Progress::new("p").value(0.0).render(cx));
     assert!(!anim.is_active());
 }
+
+#[test]
+fn spinner_com_reduce_motion_nao_agenda_frames() {
+    // Auditoria de reduce_motion: todo `animate_loop` do crate (Spinner, Progress indeterminado,
+    // pontos do ChatPanel, pulso do TreeView) cai no laço do Animator, que fica parado.
+    let mut anim = Animator::default();
+    anim.set_reduce_motion(true);
+    anim.begin();
+    with_cx(&mut anim, FocusInfo::default(), |cx| Spinner::new("s").render(cx));
+    assert!(!anim.is_active() && anim.next_frame().is_none());
+}
