@@ -12,6 +12,7 @@ mod confirm_dialog;
 mod context_menu;
 mod dialog;
 mod dropdown_menu;
+pub mod frost;
 mod menu_state;
 mod notifier;
 mod popover;

@@ -67,6 +67,7 @@ pub struct Command<'a, V> {
     empty: Option<Element<V>>,
     on_query: Option<QueryFn<V>>,
     on_confirm: Option<ConfirmFn<V>>,
+    blur: bool,
 }
 
 impl<'a, V: 'static> Command<'a, V> {
@@ -82,11 +83,19 @@ impl<'a, V: 'static> Command<'a, V> {
             empty: None,
             on_query: None,
             on_confirm: None,
+            blur: false,
         }
     }
 
     pub fn placeholder(mut self, p: impl Into<Cow<'static, str>>) -> Self {
         self.placeholder = p.into();
+        self
+    }
+
+    /// Fundo desfocado: o que está atrás da paleta aparece borrado sob a tinta `popover` (shader
+    /// com `backdrop_blur`, ver `overlay::frost`). Sem a feature `shaders` fica o fundo sólido.
+    pub fn backdrop_blur(mut self, on: bool) -> Self {
+        self.blur = on;
         self
     }
 
@@ -246,12 +255,7 @@ impl<V: 'static> Component<V> for Command<'_, V> {
             div().w_full().p(4.0).child(div().w_full().justify_center().py(24.0).text_size(sm).text_color(muted).child(empty))
         };
 
-        div()
-            .id(id)
-            .flex_col()
-            .w_full()
-            .overflow_hidden()
-            .bg(t.popover)
+        super::frost::frosted(div().id(id).flex_col().w_full().overflow_hidden().bg(t.popover), t.popover, self.blur)
             .text_color(t.popover_foreground)
             .child(bar)
             .child(div().h(1.0).w_full().flex_shrink_0().bg(border))

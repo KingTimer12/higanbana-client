@@ -30,6 +30,7 @@ pub struct Dialog<V> {
     size: Option<DialogSize>,
     busy: bool,
     kit: bool,
+    blur: bool,
 }
 
 /// Largura do diálogo (shadcn `max-w-*`). `Full` ocupa a janela menos [`DIALOG_MARGIN`].
@@ -73,7 +74,7 @@ const SCALE_FROM: f32 = 0.95;
 impl<V: 'static> Dialog<V> {
     pub fn new(id: impl Into<ElementId>, open: bool) -> Self {
         let id = id.into();
-        Self { id, open, on_open_change: None, title: None, description: None, body: Vec::new(), footer: Vec::new(), cancel: None, primary: None, width: 512.0, size: None, busy: false, kit: false }
+        Self { id, open, on_open_change: None, title: None, description: None, body: Vec::new(), footer: Vec::new(), cancel: None, primary: None, width: 512.0, size: None, busy: false, kit: false, blur: false }
     }
 
     /// Id do corpo rolável (para `scroll_to`/`scroll_offset`).
@@ -137,6 +138,13 @@ impl<V: 'static> Dialog<V> {
     /// Largura por tamanho nomeado (substitui `width`).
     pub fn size(mut self, s: DialogSize) -> Self {
         self.size = Some(s);
+        self
+    }
+
+    /// Painel de fundo desfocado: o que está atrás aparece borrado sob a tinta `background`
+    /// (shader com `backdrop_blur`, ver `overlay::frost`). Sem a feature `shaders` fica o fundo sólido.
+    pub fn backdrop_blur(mut self, on: bool) -> Self {
+        self.blur = on;
         self
     }
 
@@ -217,6 +225,7 @@ impl<V: 'static> Component<V> for Dialog<V> {
             .scale(scale)
             .child(header)
             .child(body);
+        p = super::frost::frosted(p, theme.background, self.blur);
         let has_footer = !self.footer.is_empty() || self.cancel.is_some() || self.primary.is_some();
         if has_footer {
             let custom = (!self.footer.is_empty())

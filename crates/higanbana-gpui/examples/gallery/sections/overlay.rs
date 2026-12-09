@@ -18,6 +18,7 @@ pub fn dialog(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Element<Gallery> {
         })
         .render(cx);
     Dialog::new("dialogo", v.dialog)
+        .backdrop_blur(true)
         .title("Editar perfil")
         .description("Altere seu nome de aventureira. Clique em salvar quando terminar.")
         .width(440.0)
