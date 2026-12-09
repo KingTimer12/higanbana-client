@@ -95,3 +95,16 @@ fn intervalo_da_busca_e_relativo_a_linha() {
     s.close_find();
     assert!(s.find_matches().is_empty());
 }
+
+#[test]
+fn busca_nao_reusa_cache_apos_clear_com_mesmo_tamanho() {
+    let mut s = LogState::new();
+    s.push(LogLevel::Info, "abc");
+    s.open_find();
+    s.find.query.set_text("abc");
+    assert_eq!(s.find_matches().len(), 1);
+    s.clear();
+    s.push(LogLevel::Info, "xyz");
+    assert_eq!(s.text().len(), 3);
+    assert!(s.find_matches().is_empty());
+}

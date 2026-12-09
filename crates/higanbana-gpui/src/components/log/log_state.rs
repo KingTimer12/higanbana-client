@@ -38,8 +38,8 @@ pub fn follows_end(offset: f32, max: f32) -> bool {
 /// Ocorrência: linha e faixa em bytes dentro dela.
 pub type LogMatch = (usize, Range<usize>);
 
-/// (tamanho do texto, busca, maiúsculas) → ocorrências.
-type FindCache = (usize, String, bool, Rc<[LogMatch]>);
+/// (versão do texto, busca, maiúsculas) → ocorrências.
+type FindCache = (u64, String, bool, Rc<[LogMatch]>);
 
 /// Barra de busca do log (Ctrl+F).
 #[derive(Debug, Clone, Default)]
@@ -68,6 +68,8 @@ pub struct LogState {
     lines: Vec<(LogLevel, Range<usize>)>,
     /// Âncora e ponta da seleção de linhas.
     sel: Option<(usize, usize)>,
+    /// Sobe a cada push/clear; invalida o cache da busca.
+    version: u64,
     pub find: LogFind,
 }
 
@@ -78,6 +80,7 @@ impl LogState {
 
     /// Acrescenta `msg`; cada `\n` vira uma linha nova (um `\n` final e `\r` são ignorados).
     pub fn push(&mut self, level: LogLevel, msg: &str) {
+        self.version += 1;
         let msg = msg.strip_suffix('\n').unwrap_or(msg);
         for part in msg.split('\n') {
             let part = part.strip_suffix('\r').unwrap_or(part);
@@ -91,6 +94,7 @@ impl LogState {
     }
 
     pub fn clear(&mut self) {
+        self.version += 1;
         self.text.clear();
         self.lines.clear();
         self.sel = None;
@@ -172,8 +176,8 @@ impl LogState {
         }
         let q = f.query.text();
         let mut cache = f.cache.borrow_mut();
-        if let Some((len, cq, cs, m)) = cache.as_ref()
-            && *len == self.text.len()
+        if let Some((ver, cq, cs, m)) = cache.as_ref()
+            && *ver == self.version
             && cq == q
             && *cs == f.case_sensitive
         {
@@ -187,7 +191,7 @@ impl LogState {
                 (line, r.start - s..r.end - s)
             })
             .collect();
-        *cache = Some((self.text.len(), q.to_owned(), f.case_sensitive, m.clone()));
+        *cache = Some((self.version, q.to_owned(), f.case_sensitive, m.clone()));
         m
     }
 
