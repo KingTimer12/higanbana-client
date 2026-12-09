@@ -47,6 +47,8 @@ mod tests_slider;
 #[cfg(test)]
 mod tests_toggle;
 #[cfg(test)]
+mod tests_textarea;
+#[cfg(test)]
 mod tests_radio;
 
 pub use checkbox::{CheckState, Checkbox};
@@ -65,4 +67,4 @@ pub use radio::RadioGroup;
 pub use segmented::{segment_key, SegmentedControl, SEGMENT_SPRING};
 pub use slider::Slider;
 pub use switch::Switch;
-pub use textarea::TextArea;
+pub use textarea::{is_submit_key, TextArea};
