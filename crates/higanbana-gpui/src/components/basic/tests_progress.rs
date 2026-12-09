@@ -1,6 +1,6 @@
 //! Progress (trilho + preenchimento) e Spinner (ícone girando só enquanto renderizado).
 use super::tests::{with_cx, V};
-use super::{Progress, ProgressSize, Spinner};
+use super::{indeterminate_span, Progress, ProgressSize, Spinner, INDETERMINATE_WIDTH};
 use crate::anim::Animator;
 use crate::components::Component;
 use crate::cx::FocusInfo;
@@ -59,4 +59,50 @@ fn rotated_icon_differs() {
     assert_ne!(a.id(), b.id());
     let px = |s: &ImageSource| (0..24).flat_map(|y| (0..24).map(move |x| (x, y))).map(|(x, y)| s.pending_pixel(x, y).unwrap()[3] as u32).collect::<Vec<_>>();
     assert_ne!(px(&a), px(&b));
+}
+
+#[test]
+fn indeterminate_span_entra_pela_esquerda_e_sai_pela_direita() {
+    let w = INDETERMINATE_WIDTH;
+    assert_eq!(indeterminate_span(Some(0.0)), (-w, w));
+    assert_eq!(indeterminate_span(Some(1.0)), (100.0, w));
+    assert_eq!(indeterminate_span(Some(2.0)).0, 100.0, "fase presa em 0..1");
+    let (l, _) = indeterminate_span(None);
+    assert!(l > 0.0 && l + w < 100.0, "parada: parcial dentro do trilho");
+}
+
+#[test]
+fn indeterminate_anima_em_laco_e_ignora_value() {
+    let mut anim = Animator::default();
+    anim.begin();
+    let e = with_cx(&mut anim, FocusInfo::default(), |cx| Progress::new("p").value(80.0).indeterminate().render(cx));
+    assert!(anim.is_active(), "barra deslizante agenda frames");
+    let t = build(div().w(200.0).child(e), 300.0, 100.0);
+    assert_eq!(t.rect(t.find(Progress::<V>::fill_id("p")).unwrap()).size.width, 200.0 * INDETERMINATE_WIDTH / 100.0);
+    anim.end();
+    anim.begin();
+    anim.end();
+    anim.begin();
+    assert!(!anim.is_active(), "fora da árvore para de agendar");
+}
+
+#[test]
+fn indeterminate_com_reduce_motion_fica_parado() {
+    let mut anim = Animator::default();
+    anim.set_reduce_motion(true);
+    anim.begin();
+    let e = with_cx(&mut anim, FocusInfo::default(), |cx| Progress::new("p").indeterminate().render(cx));
+    assert!(!anim.is_active() && anim.next_frame().is_none(), "sem frames");
+    let t = build(div().w(200.0).child(e), 300.0, 100.0);
+    let r = t.rect(t.find(Progress::<V>::fill_id("p")).unwrap());
+    assert_eq!(r.size.width, 80.0);
+    assert!(r.origin.x > 0.0 && r.origin.x + r.size.width < 200.0);
+}
+
+#[test]
+fn determinado_nao_anima_em_laco() {
+    let mut anim = Animator::default();
+    anim.begin();
+    with_cx(&mut anim, FocusInfo::default(), |cx| Progress::new("p").value(0.0).render(cx));
+    assert!(!anim.is_active());
 }

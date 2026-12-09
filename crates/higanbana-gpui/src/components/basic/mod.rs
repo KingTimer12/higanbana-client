@@ -55,7 +55,7 @@ pub use empty_state::{card_lift, entry_transition, EmptyState, Welcome, WelcomeC
 pub use icon_button::{icon_button_colors, icon_button_metrics, IconButton};
 pub use kbd::Kbd;
 pub use link::Link;
-pub use progress::{Progress, ProgressSize};
+pub use progress::{indeterminate_span, Progress, ProgressSize, INDETERMINATE_WIDTH};
 pub use separator::{Orientation, Separator};
 pub use skeleton::{Skeleton, PULSE_MS};
 pub use spinner::Spinner;
