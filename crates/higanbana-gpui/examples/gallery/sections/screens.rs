@@ -1,4 +1,4 @@
-//! Peças das telas secundárias (F4): IconButton, EmptyState, Welcome, ShortcutRecorder, LogView e DiffView.
+//! Peças das telas secundárias (F4): IconButton, EmptyState, Welcome, ShortcutRecorder, LogView, DiffView e TreeTable.
 use super::{preview, row};
 use crate::Gallery;
 use higanbana_gpui::components::*;
@@ -18,6 +18,7 @@ pub struct ScreensDemo {
     pub log_live: bool,
     pub log_seq: u64,
     pub diff: DiffDemo,
+    pub plan: PlanDemo,
 }
 
 fn tip(i: usize) -> impl Fn(&mut Gallery) -> &mut TooltipState {
@@ -261,6 +262,85 @@ pub fn diff_view(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gal
             div().flex_col().gap(12.0).items_center().child(row().child(sample).child(big).child(swap)).child(frame(main, 380.0)),
         ),
         preview(cx, "Sem diferenças", frame(same, 120.0)),
+        preview(cx, "Vazio", frame(empty, 120.0)),
+    ]
+}
+
+/// Estado da demo do TreeTable: plano, comparação e vazio.
+pub struct PlanDemo {
+    pub main: PlanState,
+    pub cmp: PlanState,
+    pub empty: PlanState,
+}
+
+/// Plano de exemplo; `tuned` = depois de criar o índice em `pedidos.cliente_id`.
+fn sample_plan(tuned: bool) -> PlanNode {
+    let orders = if tuned {
+        PlanNode::new("Index Scan", 310.0, 4.1, 1840).detail("pedidos_cliente_idx on pedidos p")
+    } else {
+        PlanNode::new("Seq Scan", 1890.0, 38.6, 1840).detail("pedidos p · Filter: status = 'pago'")
+    };
+    let join_cost = if tuned { 520.0 } else { 2140.0 };
+    let join_ms = if tuned { 9.8 } else { 47.2 };
+    PlanNode::new("Limit", join_cost + 95.0, join_ms + 3.1, 50).child(
+        PlanNode::new("Sort", join_cost + 90.0, join_ms + 2.9, 50).detail("Sort Key: total DESC").child(
+            PlanNode::new("HashAggregate", join_cost + 60.0, join_ms + 1.8, 412).detail("Group Key: c.id").child(
+                PlanNode::new("Hash Join", join_cost, join_ms, 1840)
+                    .detail("Hash Cond: p.cliente_id = c.id")
+                    .child(orders)
+                    .child(PlanNode::new("Hash", 180.0, 3.4, 5000).child(PlanNode::new("Seq Scan", 150.0, 2.7, 5000).detail("clientes c"))),
+            ),
+        ),
+    )
+}
+
+/// Plano largo para ver a virtualização: `n` ramos de Append com dois níveis cada.
+fn big_plan(n: usize) -> PlanNode {
+    let mut root = PlanNode::new("Append", 0.0, 0.0, 0).detail(format!("{n} partições"));
+    for i in 0..n {
+        let c = 10.0 + (i % 37) as f64 * 3.0;
+        let ms = 0.2 + (i % 11) as f64 * 0.15;
+        root.cost += c;
+        root.time_ms += ms;
+        root = root.child(PlanNode::new("Bitmap Heap Scan", c, ms, 100).detail(format!("eventos_p{i}")).child(PlanNode::new("Bitmap Index Scan", c * 0.3, ms * 0.4, 100)));
+    }
+    root
+}
+
+impl Default for PlanDemo {
+    fn default() -> Self {
+        Self { main: PlanState::new(sample_plan(false)), cmp: PlanState::new(sample_plan(true)).with_baseline(sample_plan(false)), empty: PlanState::default() }
+    }
+}
+
+pub fn tree_table(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gallery>> {
+    let t = cx.theme();
+    let d = &v.screens.plan;
+    let btn = |id: &'static str, label: &'static str| Button::new(id, label).size(ComponentSize::Compact).variant(Variant::Outline);
+    let sample = btn("plan-sample", "Exemplo").on_click(|v: &mut Gallery, _, cx| {
+        v.screens.plan.main.set_plan(Some(sample_plan(false)));
+        cx.notify();
+    });
+    let big = btn("plan-big", "Plano grande (6 000 nós)").on_click(|v: &mut Gallery, _, cx| {
+        v.screens.plan.main.set_plan(Some(big_plan(3000)));
+        cx.notify();
+    });
+    let (sample, big) = (sample.render(cx), big.render(cx));
+    let frame = |body: Element<Gallery>, h: f32| div().w(860.0).h(h).flex_col().rounded(t.radius).border(1.0, t.border).overflow_hidden().child(body);
+    let main = TreeTable::new("plan-demo", &d.main, |v: &mut Gallery| &mut v.screens.plan.main).render(cx);
+    let flame = FlameGraph::new("plan-flame", &d.main).render(cx);
+    let cmp = TreeTable::new("plan-cmp", &d.cmp, |v: &mut Gallery| &mut v.screens.plan.cmp).render(cx);
+    let cmp_flame = FlameGraph::new("plan-cmp-flame", &d.cmp).render(cx);
+    let empty = TreeTable::new("plan-vazio", &d.empty, |v: &mut Gallery| &mut v.screens.plan.empty).render(cx);
+    let flame_frame = |body: Element<Gallery>| div().w(860.0).p(4.0).rounded(t.radius).border(1.0, t.border).child(body);
+    vec![
+        preview(
+            cx,
+            "Plano em árvore com barras de custo e tempo; o gargalo (maior valor próprio) em destaque",
+            div().flex_col().gap(12.0).items_center().child(row().child(sample).child(big)).child(frame(main, 300.0)),
+        ),
+        preview(cx, "Flame graph (largura = total na métrica; cor = valor próprio)", flame_frame(flame)),
+        preview(cx, "Comparação com o plano anterior (índice novo): Δ verde melhorou, vermelho piorou", div().flex_col().gap(12.0).child(frame(cmp, 240.0)).child(flame_frame(cmp_flame))),
         preview(cx, "Vazio", frame(empty, 120.0)),
     ]
 }
