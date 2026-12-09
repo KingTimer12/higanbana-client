@@ -37,8 +37,13 @@ pub fn polimento(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gal
         .card(WelcomeCard::new("plus", "Nova conexão").description("Conecte a um banco."))
         .card(WelcomeCard::new("folder-open", "Abrir projeto").description("Retome de onde parou."))
         .render(cx);
+    let run = Button::new("pol-run", "Run").icon(icon("play")).glow(true).render(cx);
+    let run_icon = IconButton::new("pol-run-i", "play").variant(Variant::Default).glow(true).render(cx);
+    let run_off = Button::new("pol-run-off", "Run").icon(icon("play")).glow(true).disabled(true).render(cx);
+    let runs = div().gap(16.0).items_center().child(run).child(run_icon).child(run_off);
     vec![
         preview(cx, "CodeEditor .smooth(true)", div().flex_col().gap(12.0).child(div().gap(8.0).items_center().child(sw).child(label)).child(editor)),
         preview(cx, "Welcome .gradient(true)", welcome),
+        preview(cx, "Button e IconButton .glow(true) (o terceiro está desabilitado)", runs),
     ]
 }

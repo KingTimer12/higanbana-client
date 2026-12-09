@@ -34,6 +34,7 @@ pub struct IconButton<V> {
     on_toggle: Option<ToggleHandler<V>>,
     tip: Option<Tip<V>>,
     shortcut: Option<String>,
+    glow: bool,
 }
 
 /// Cores do botão: as da variante; pressionado (toggle) fica em `accent` também em repouso.
@@ -65,6 +66,7 @@ impl<V: 'static> IconButton<V> {
             on_toggle: None,
             tip: None,
             shortcut: None,
+            glow: false,
         }
     }
 
@@ -103,6 +105,12 @@ impl<V: 'static> IconButton<V> {
 
     pub fn disabled(mut self, d: bool) -> Self {
         self.disabled = d;
+        self
+    }
+
+    /// Brilho de botão de execução (ver `Button::glow`): faixa de luz por shader e aura.
+    pub fn glow(mut self, on: bool) -> Self {
+        self.glow = on;
         self
     }
 
@@ -152,6 +160,7 @@ impl<V: 'static> Component<V> for IconButton<V> {
                 e = e.focus(move |s| focus_ring(s, ring));
             }
         }
+        let mut e = super::glow::apply(e, theme, &c, self.glow, self.disabled, cx.reduce_motion());
         let (click, toggle) = (self.on_click, self.on_toggle);
         if click.is_some() || (toggle.is_some() && self.pressed.is_some()) {
             e = e.on_click(move |v: &mut V, ev, cx| {
