@@ -5,15 +5,9 @@ use crate::components::overlay::TooltipState;
 use crate::cx::EventCx;
 use crate::text_input::TextInputState;
 use std::cell::Cell;
-use std::time::{Duration, Instant};
-
-/// Duração da tremida de erro.
-pub const SHAKE_DURATION: Duration = Duration::from_millis(500);
-/// Amplitude inicial da tremida (px).
-const SHAKE_AMPLITUDE: f32 = 8.0;
-/// Frequência angular (rad/s) e amortecimento (1/s) do spring da tremida.
-const SHAKE_OMEGA: f32 = 2.0 * std::f32::consts::PI * 9.0;
-const SHAKE_DECAY: f32 = 9.0;
+use crate::anim::Shake;
+pub use crate::anim::{shake_offset, SHAKE_DURATION};
+use std::time::Instant;
 
 /// Força da senha, devolvida pela função de `.strength(..)`. Desenha 0 a 4 segmentos.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
@@ -64,16 +58,6 @@ impl Strength {
     }
 }
 
-/// Deslocamento x da tremida `elapsed` depois do início: seno amortecido (spring
-/// subamortecido saindo do repouso com velocidade). 0 fora da janela.
-pub fn shake_offset(elapsed: Duration) -> f32 {
-    if elapsed >= SHAKE_DURATION {
-        return 0.0;
-    }
-    let t = elapsed.as_secs_f32();
-    SHAKE_AMPLITUDE * (-SHAKE_DECAY * t).exp() * (SHAKE_OMEGA * t).sin()
-}
-
 /// Estado do campo de senha guardado na view.
 ///
 /// ```ignore
@@ -91,7 +75,7 @@ pub struct PasswordState {
     /// Tooltip do ícone de Caps Lock.
     pub caps_tip: TooltipState,
     /// Início da última tremida.
-    pub(crate) shake_at: Option<Instant>,
+    pub(crate) shake: Shake,
 }
 
 impl Default for PasswordState {
@@ -102,7 +86,7 @@ impl Default for PasswordState {
 
 impl PasswordState {
     pub fn new() -> Self {
-        Self { input: TextInputState::secret(), revealed: Cell::new(false), caps: Cell::new(None), caps_tip: TooltipState::default(), shake_at: None }
+        Self { input: TextInputState::secret(), revealed: Cell::new(false), caps: Cell::new(None), caps_tip: TooltipState::default(), shake: Shake::default() }
     }
 
     /// A senha digitada.
@@ -144,18 +128,12 @@ impl PasswordState {
 
     /// Treme o campo (senha errada). Com `reduce_motion` não anda.
     pub fn shake(&mut self, cx: &mut EventCx) {
-        self.shake_at = Some(Instant::now());
+        self.shake.start(Instant::now());
         cx.notify();
     }
 
     /// Deslocamento da tremida agora e se ainda está tremendo.
     pub(crate) fn shake_now(&self, now: Instant) -> (f32, bool) {
-        match self.shake_at {
-            Some(at) => {
-                let e = now.saturating_duration_since(at);
-                (shake_offset(e), e < SHAKE_DURATION)
-            }
-            None => (0.0, false),
-        }
+        self.shake.at(now)
     }
 }
