@@ -24,6 +24,7 @@ mod badge;
 mod button;
 mod callout;
 mod card;
+mod empty_state;
 mod icon_button;
 mod kbd;
 mod link;
@@ -37,6 +38,8 @@ mod variant_style;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_empty_state;
+#[cfg(test)]
 mod tests_icon_button;
 #[cfg(test)]
 mod tests_layout;
@@ -48,6 +51,7 @@ pub use badge::Badge;
 pub use button::Button;
 pub use callout::{Callout, CalloutColors, CalloutKind};
 pub use card::{Card, CardHeader};
+pub use empty_state::{card_lift, entry_transition, EmptyState, Welcome, WelcomeCard, STAGGER_MS};
 pub use icon_button::{icon_button_colors, icon_button_metrics, IconButton};
 pub use kbd::Kbd;
 pub use link::Link;

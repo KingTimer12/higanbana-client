@@ -1,4 +1,4 @@
-//! Peças das telas secundárias (F4): IconButton.
+//! Peças das telas secundárias (F4): IconButton, EmptyState e Welcome.
 use super::{preview, row};
 use crate::Gallery;
 use higanbana_gpui::components::*;
@@ -49,4 +49,17 @@ pub fn icon_button(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<G
         .shortcut("ctrl-i")
         .render(cx);
     vec![preview(cx, "Ghost, outline e desabilitado", ghost), preview(cx, "Toggle", row().child(bold).child(italic))]
+}
+
+pub fn empty_state(_: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gallery>> {
+    let create = Button::new("es-criar", "Nova conexão").icon(icon("plus")).render(cx);
+    let empty = EmptyState::new("Nenhuma conexão").icon("inbox").description("Crie uma conexão para começar a explorar seus dados.").action(create).render(cx);
+    let welcome = Welcome::new("es-welcome", "Bem-vindo")
+        .subtitle("Comece por uma destas ações.")
+        .card(WelcomeCard::new("plus", "Nova conexão").description("Conecte a um banco local ou remoto."))
+        .card(WelcomeCard::new("folder-open", "Abrir projeto").description("Retome de onde parou."))
+        .card(WelcomeCard::new("book-open", "Documentação").description("Guias e referência."))
+        .card(WelcomeCard::new("settings-2", "Preferências").description("Tema, atalhos e editor."))
+        .render(cx);
+    vec![preview(cx, "EmptyState", empty), preview(cx, "Welcome (cards escalonados, sobem no hover)", welcome)]
 }

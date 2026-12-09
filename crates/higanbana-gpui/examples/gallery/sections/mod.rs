@@ -50,6 +50,7 @@ pub const SECTIONS: &[Section] = &[
     s("Básicos", "VirtualList", "Lista que só constrói os itens visíveis; alturas variáveis.", basic::virtual_list),
     s("Básicos", "Carousel", "Fileira ou banner com deslize, setas e auto-avanço sem timer.", basic::carousel),
     s("Básicos", "Tag, Link, Breadcrumb, Menu, Abas", "Peças do kit usadas nas telas do acervo.", basic::kit_extras),
+    s("Básicos", "EmptyState e Welcome", "Tela vazia com ícone e ações; boas-vindas com cards que entram escalonados e sobem no hover.", screens::empty_state),
     s("Básicos", "Callout", "Aviso em bloco: info, aviso, erro e sucesso, com ação opcional.", fields::callout),
     s("Formulário", "Input", "Campo de texto de uma linha, com senha, inválido e desabilitado.", form::input),
     s("Formulário", "PasswordInput", "Senha com revelar, aviso de Caps Lock, senha salva, barra de força e tremida de erro.", password::password),
