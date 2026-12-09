@@ -63,6 +63,7 @@ pub const SECTIONS: &[Section] = &[
     s("Formulário", "Combobox", "Select com busca no painel; o app filtra; itens com ícone e descrição; criar o que foi digitado.", fields::combobox),
     s("Formulário", "SegmentedControl", "Escolha única em segmentos; o indicador desliza com mola.", fields::segmented),
     s("Formulário", "FileField", "Caminho de arquivo com botão Procurar….", fields::file_field),
+    s("Formulário", "ShortcutRecorder", "Grava o próximo atalho com modificador e mostra com Kbd; Backspace limpa; avisa conflitos.", screens::shortcut_recorder),
     s("Formulário", "KeyValueList", "Pares chave e valor com adicionar, remover e reordenar arrastando.", fields::key_value),
     s("Sobreposição", "Dialog", "Janela modal: tamanhos, ocupado, pilha, confirmação e corpo longo; fecha com Escape ou clique fora.", overlay::dialog_section),
     s("Sobreposição", "Tabs", "Alterna entre painéis de conteúdo relacionados.", overlay::tabs),

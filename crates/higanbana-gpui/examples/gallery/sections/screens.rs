@@ -1,4 +1,4 @@
-//! Peças das telas secundárias (F4): IconButton, EmptyState e Welcome.
+//! Peças das telas secundárias (F4): IconButton, EmptyState, Welcome e ShortcutRecorder.
 use super::{preview, row};
 use crate::Gallery;
 use higanbana_gpui::components::*;
@@ -11,6 +11,8 @@ pub struct ScreensDemo {
     pub bold: bool,
     pub italic: bool,
     pub clicks: u32,
+    pub rec: ShortcutRecorderState,
+    pub rec_note: String,
 }
 
 fn tip(i: usize) -> impl Fn(&mut Gallery) -> &mut TooltipState {
@@ -62,4 +64,24 @@ pub fn empty_state(_: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<G
         .card(WelcomeCard::new("settings-2", "Preferências").description("Tema, atalhos e editor."))
         .render(cx);
     vec![preview(cx, "EmptyState", empty), preview(cx, "Welcome (cards escalonados, sobem no hover)", welcome)]
+}
+
+pub fn shortcut_recorder(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gallery>> {
+    let d = &v.screens;
+    let taken = ["ctrl-s", "ctrl-k"].into_iter().filter_map(|s| higanbana_gpui::Keystroke::parse(s).ok());
+    let rec = ShortcutRecorder::new("sr", &d.rec, |v: &mut Gallery| &mut v.screens.rec)
+        .taken(taken)
+        .on_change(|v: &mut Gallery, ks, cx| {
+            v.screens.rec_note = ks.map_or_else(|| "Atalho apagado.".into(), |k| format!("Gravado: {}", k.display()));
+            cx.notify();
+        })
+        .on_conflict(|v: &mut Gallery, ks, _, cx| {
+            v.screens.rec_note = format!("{} já está em uso.", ks.display());
+            cx.notify();
+        })
+        .render(cx);
+    let note = text(if d.rec_note.is_empty() { "Clique e pressione uma combinação; Ctrl+S e Ctrl+K estão ocupados.".to_owned() } else { d.rec_note.clone() })
+        .text_size(cx.theme().typography.sm)
+        .text_color(cx.theme().muted_foreground);
+    vec![preview(cx, "Gravar atalho (Backspace limpa, Escape cancela)", div().flex_col().gap(12.0).items_center().child(row().child(rec)).child(note))]
 }

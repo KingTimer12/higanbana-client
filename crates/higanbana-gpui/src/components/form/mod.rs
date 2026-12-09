@@ -18,6 +18,8 @@ mod password_input;
 mod password_state;
 mod radio;
 mod segmented;
+mod shortcut_recorder;
+mod shortcut_state;
 mod slider;
 mod slider_value;
 mod style;
@@ -37,6 +39,8 @@ mod tests_number;
 #[cfg(test)]
 mod tests_segmented;
 #[cfg(test)]
+mod tests_shortcut;
+#[cfg(test)]
 mod tests_password;
 #[cfg(test)]
 mod tests_slider;
@@ -47,6 +51,8 @@ mod tests_radio;
 
 pub use checkbox::{CheckState, Checkbox};
 pub use file_field::FileField;
+pub use shortcut_recorder::ShortcutRecorder;
+pub use shortcut_state::{find_conflict, is_modifier_key, RecordOutcome, ShortcutRecorderState};
 pub use form::{first_invalid, Field, Form, FormSection, FormState, LabelPosition, SECTION_COLLAPSE};
 pub use input::Input;
 pub use key_value_list::KeyValueList;

@@ -124,6 +124,11 @@ impl Keystroke {
         Self::from_mods(ev.key, ev.mods, cfg!(target_os = "macos"))
     }
 
+    /// `from_event` para uma plataforma escolhida (`mac`), para testes.
+    pub fn from_event_for(ev: &KeyEvent, mac: bool) -> Self {
+        Self::from_mods(ev.key, ev.mods, mac)
+    }
+
     fn from_mods(key: Key, m: Modifiers, mac: bool) -> Self {
         let ctrl = if mac { m.ctrl && !m.meta } else { m.ctrl };
         Keystroke { key, ctrl, alt: m.alt, shift: m.shift, meta: m.meta }
