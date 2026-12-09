@@ -33,7 +33,7 @@ mod shared;
 mod tests_kit_extras;
 
 pub use basic::*;
-pub use chart::{BarChart, Sparkline, SparklineState};
+pub use chart::{BarChart, Sparkline, SparklineState, StatTile, StatTileState, StatTrend};
 pub use carousel::{Carousel, CarouselState};
 pub use data::*;
 pub use code::{CodeEditor, CodeEditorColors, KindColors};

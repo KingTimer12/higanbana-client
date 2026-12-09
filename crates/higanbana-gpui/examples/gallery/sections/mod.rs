@@ -81,6 +81,7 @@ pub const SECTIONS: &[Section] = &[
     s("Dados", "TreeTable", "Plano de execução (EXPLAIN) em árvore com barras de custo/tempo, flame graph e comparação colorida; virtualizado.", screens::tree_table),
     s("Gráficos", "Sparkline", "Linha por shader WGSL e área por polygon; desliza ao chegar valor novo e decima séries longas.", charts::sparkline),
     s("Gráficos", "BarChart", "Barras com eixo de ticks redondos, negativos opcionais e valor no hover; crescem animadas.", charts::bar_chart),
+    s("Gráficos", "StatTile", "Número com tween e contagem rolando estilo odômetro; delta com seta e cor da tendência.", charts::stat_tile),
     s("Layout", "Splitter", "Painéis redimensionáveis com alça arrastável; duplo clique recolhe.", splitter::splitter),
     s("Navegação", "DocumentTabs", "Abas de documento: fechar, não salvo, carregando, fixadas, renomear, menu, arrastar, transbordo com lista de todas as abas.", doc_tabs::doc_tabs),
     s("Navegação", "Sidebar", "Menu lateral com grupos; recolhe para só ícones.", sidebar::sidebar),

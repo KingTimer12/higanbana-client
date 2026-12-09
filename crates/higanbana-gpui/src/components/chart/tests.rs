@@ -119,3 +119,59 @@ fn fmt_tick_compacto() {
     assert_eq!(fmt_tick(25_000.0), "25k");
     assert_eq!(fmt_tick(1_500_000.0), "1,5M");
 }
+
+// ---- StatTile ----
+
+fn digits(g: &[Glyph]) -> Vec<(u8, f32)> {
+    g.iter().filter_map(|x| if let Glyph::Digit { d, frac } = x { Some((*d, *frac)) } else { None }).collect()
+}
+
+#[test]
+fn format_number_pt_br() {
+    assert_eq!(format_number(1234567.0, 0), "1.234.567");
+    assert_eq!(format_number(-1234.5, 2), "-1.234,50");
+    assert_eq!(format_number(0.3, 1), "0,3");
+    assert_eq!(format_number(0.05, 0), "0");
+    assert_eq!(format_number(999.96, 1), "1.000,0");
+    assert_eq!(format_number(f64::NAN, 0), "—");
+}
+
+#[test]
+fn odometro_unidade_gira_e_dezena_so_vira_no_fim() {
+    let g = odometer(37.5, 0);
+    let d = digits(&g);
+    assert_eq!(d[0], (3, 0.0));
+    assert_eq!(d[1].0, 7);
+    assert!((d[1].1 - 0.5).abs() < 1e-6);
+    // 39,5: a dezena já está meio caminho para 4.
+    let d = digits(&odometer(39.5, 0));
+    assert!((d[0].1 - 0.5).abs() < 1e-6 && (d[1].1 - 0.5).abs() < 1e-6);
+    // Com casas, o dígito que gira é o da última casa.
+    let d = digits(&odometer(1.25, 1));
+    assert_eq!((d[0].0, d[1].0), (1, 2));
+    assert!((d[1].1 - 0.5).abs() < 1e-6 && d[0].1 == 0.0);
+}
+
+#[test]
+fn tween_e_estado() {
+    assert_eq!(tween(10.0, 20.0, 0.5), 15.0);
+    assert_eq!(tween(10.0, 20.0, 2.0), 20.0);
+    let mut s = StatTileState::new(5.0);
+    s.set(5.0);
+    assert_eq!(s.generation(), 0);
+    s.set(9.0);
+    assert_eq!((s.previous(), s.value(), s.generation()), (5.0, 9.0, 1));
+}
+
+#[test]
+fn delta_e_tendencia() {
+    assert_eq!(StatTrend::of(12.3), StatTrend::Up);
+    assert_eq!(StatTrend::of(-0.01), StatTrend::Flat);
+    assert_eq!(StatTrend::of(-4.0), StatTrend::Down);
+    assert_eq!(format_delta(12.34), "+12,3%");
+    assert_eq!(format_delta(-4.0), "−4,0%");
+    assert_eq!(format_delta(0.01), "0,0%");
+    let t = crate::theme::Theme::dark();
+    assert_eq!(StatTrend::Down.color(&t, true), t.success);
+    assert_eq!(StatTrend::Up.color(&t, true), t.destructive);
+}

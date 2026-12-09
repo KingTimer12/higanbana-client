@@ -14,6 +14,9 @@ pub struct ChartsDemo {
     pub big: SparklineState,
     pub empty: SparklineState,
     pub sales: [f64; 7],
+    pub revenue: StatTileState,
+    pub users: StatTileState,
+    pub latency: StatTileState,
 }
 
 impl Default for ChartsDemo {
@@ -26,6 +29,9 @@ impl Default for ChartsDemo {
             mem: SparklineState::with_values(24, (0..24).map(|i| 30.0 + i as f32 * 1.5)),
             big: SparklineState::with_values(5000, (0..5000).map(|i| wave(i) + if i % 997 == 0 { 60.0 } else { 0.0 })),
             empty: SparklineState::new(32),
+            revenue: StatTileState::new(128_450.0),
+            users: StatTileState::new(1_204.0),
+            latency: StatTileState::new(42.0),
             sales: [12.0, 18.0, 9.0, 24.0, 31.0, 17.0, 26.0],
         }
     }
@@ -45,6 +51,9 @@ fn step(v: &mut Gallery) {
     d.cpu.push(cpu.clamp(0.0, 100.0));
     let mem = d.mem.last().unwrap_or(40.0) + (noise(n * 7) - 0.45) * 4.0;
     d.mem.push(mem.clamp(0.0, 100.0));
+    d.revenue.set(d.revenue.value() + (noise(n * 3) as f64) * 900.0);
+    d.users.set((d.users.value() + (noise(n * 5) as f64 - 0.4) * 40.0).round().max(0.0));
+    d.latency.set(((d.latency.value() + (noise(n * 11) as f64 - 0.5) * 6.0) * 10.0).round() / 10.0);
     let i = (n % 7) as usize;
     d.sales[i] = (d.sales[i] + (noise(n * 13) as f64 - 0.5) * 16.0).clamp(2.0, 40.0);
 }
@@ -102,5 +111,19 @@ pub fn bar_chart(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gal
         preview(cx, "Ao vivo (passe o mouse para ver o valor)", div().flex_col().gap(12.0).items_center().child(live).child(frame(sales))),
         preview(cx, "Valores negativos", frame(profit)),
         preview(cx, "Vazio", frame(empty)),
+    ]
+}
+
+pub fn stat_tile(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gallery>> {
+    let d = &v.charts;
+    let live = live_button(v, cx);
+    let rev = StatTile::new("st-receita", "Receita", &d.revenue).prefix("R$ ").decimals(2).delta(12.4).caption("vs. mês passado").render(cx);
+    let users = StatTile::new("st-usuarios", "Usuários ativos", &d.users).delta(-3.2).render(cx);
+    let lat = StatTile::new("st-latencia", "Latência p95", &d.latency).suffix(" ms").decimals(1).delta(-8.0).down_is_good(true).render(cx);
+    let flat = StatTile::new("st-estavel", "Erros", &d.users).delta(0.0).caption("estável").render(cx);
+    let empty = StatTile::new("st-vazio", "Pedidos", &d.users).loading(true).caption("carregando…").render(cx);
+    vec![
+        preview(cx, "Ao vivo (o número rola até o valor novo)", div().flex_col().gap(12.0).items_center().child(live).child(row().child(rev).child(users).child(lat))),
+        preview(cx, "Estável e sem valor", row().child(flat).child(empty)),
     ]
 }
