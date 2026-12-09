@@ -13,6 +13,7 @@ pub struct ChartsDemo {
     pub mem: SparklineState,
     pub big: SparklineState,
     pub empty: SparklineState,
+    pub sales: [f64; 7],
 }
 
 impl Default for ChartsDemo {
@@ -25,6 +26,7 @@ impl Default for ChartsDemo {
             mem: SparklineState::with_values(24, (0..24).map(|i| 30.0 + i as f32 * 1.5)),
             big: SparklineState::with_values(5000, (0..5000).map(|i| wave(i) + if i % 997 == 0 { 60.0 } else { 0.0 })),
             empty: SparklineState::new(32),
+            sales: [12.0, 18.0, 9.0, 24.0, 31.0, 17.0, 26.0],
         }
     }
 }
@@ -43,6 +45,8 @@ fn step(v: &mut Gallery) {
     d.cpu.push(cpu.clamp(0.0, 100.0));
     let mem = d.mem.last().unwrap_or(40.0) + (noise(n * 7) - 0.45) * 4.0;
     d.mem.push(mem.clamp(0.0, 100.0));
+    let i = (n % 7) as usize;
+    d.sales[i] = (d.sales[i] + (noise(n * 13) as f64 - 0.5) * 16.0).clamp(2.0, 40.0);
 }
 
 fn tick(v: &mut Gallery, cx: &mut EventCx) {
@@ -80,5 +84,23 @@ pub fn sparkline(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gal
         preview(cx, "Ao vivo (desliza a cada valor novo)", div().flex_col().gap(12.0).items_center().child(live).child(row().child(cpu).child(mem))),
         preview(cx, "5 000 pontos decimados para 64 (picos preservados)", div().flex_col().gap(8.0).items_center().child(big).child(label(format!("{} valores", d.big.len())))),
         preview(cx, "Vazio", empty),
+    ]
+}
+
+const DAYS: [&str; 7] = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"];
+
+pub fn bar_chart(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gallery>> {
+    let d = &v.charts;
+    let live = live_button(v, cx);
+    let data = DAYS.iter().zip(d.sales).map(|(n, x)| ((*n).into(), x)).collect();
+    let sales = BarChart::new("bc-vendas", data).h(220.0).render(cx);
+    let delta = [("jan", 12.0), ("fev", -8.5), ("mar", 21.0), ("abr", -30.0), ("mai", 4.0), ("jun", 45.0)];
+    let profit = BarChart::new("bc-lucro", delta.iter().map(|(n, x)| ((*n).into(), *x)).collect()).negative(true).h(220.0).render(cx);
+    let empty = BarChart::new("bc-vazio", Vec::new()).h(160.0).empty("Nenhuma venda no período").render(cx);
+    let frame = |e: Element<Gallery>| div().w(520.0).child(e);
+    vec![
+        preview(cx, "Ao vivo (passe o mouse para ver o valor)", div().flex_col().gap(12.0).items_center().child(live).child(frame(sales))),
+        preview(cx, "Valores negativos", frame(profit)),
+        preview(cx, "Vazio", frame(empty)),
     ]
 }

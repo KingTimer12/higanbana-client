@@ -87,3 +87,35 @@ fn shader_da_sparkline_traduz() {
     let r = crate::gfx::Shader::wgsl(include_str!("sparkline.wgsl"));
     assert!(r.is_ok(), "{:?}", r.err());
 }
+
+// ---- BarChart ----
+
+#[test]
+fn nice_ticks_redondos_e_com_zero() {
+    assert_eq!(nice_ticks(0.0, 87.0, 4), vec![0.0, 20.0, 40.0, 60.0, 80.0, 100.0]);
+    assert_eq!(nice_ticks(-30.0, 45.0, 4), vec![-40.0, -20.0, 0.0, 20.0, 40.0, 60.0]);
+    assert_eq!(nice_ticks(5.0, 9.0, 4), vec![0.0, 2.0, 4.0, 6.0, 8.0, 10.0]);
+    let z = nice_ticks(0.0, 0.0, 4);
+    assert_eq!((z.len(), z[0]), (6, 0.0));
+    assert!((z[5] - 1.0).abs() < 1e-9);
+    assert_eq!(nice_ticks(-8.0, -2.0, 4), vec![-8.0, -6.0, -4.0, -2.0, 0.0]);
+}
+
+#[test]
+fn bar_span_sai_do_zero() {
+    // Escala -50..50: zero no meio.
+    assert_eq!(bar_span(25.0, -50.0, 50.0), (0.25, 0.25));
+    assert_eq!(bar_span(-50.0, -50.0, 50.0), (0.5, 0.5));
+    assert_eq!(bar_span(0.0, -50.0, 50.0), (0.5, 0.0));
+    // Fora da escala é cortado.
+    assert_eq!(bar_span(200.0, 0.0, 100.0), (0.0, 1.0));
+}
+
+#[test]
+fn fmt_tick_compacto() {
+    assert_eq!(fmt_tick(20.0), "20");
+    assert_eq!(fmt_tick(2.5), "2,5");
+    assert_eq!(fmt_tick(-0.0), "0");
+    assert_eq!(fmt_tick(25_000.0), "25k");
+    assert_eq!(fmt_tick(1_500_000.0), "1,5M");
+}
