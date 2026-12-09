@@ -79,6 +79,7 @@ pub const SECTIONS: &[Section] = &[
     s("Dados", "LogView", "Log grande em monoespaçada: segue o fim, busca com Ctrl+F e copia linhas selecionadas.", screens::log_view),
     s("Dados", "DiffView", "Diff de linhas (Myers) com palavras destacadas: unificado ou lado a lado, trechos iguais recolhidos, virtualizado.", screens::diff_view),
     s("Dados", "TreeTable", "Plano de execução (EXPLAIN) em árvore com barras de custo/tempo, flame graph e comparação colorida; virtualizado.", screens::tree_table),
+    s("Dados", "ChatPanel", "Chat com o assistente: markdown somente leitura, blocos de código com Copiar e Inserir no editor, três pontos digitando, streaming seguindo o fim; virtualizado com alturas medidas.", screens::chat),
     s("Gráficos", "Sparkline", "Linha por shader WGSL e área por polygon; desliza ao chegar valor novo e decima séries longas.", charts::sparkline),
     s("Gráficos", "BarChart", "Barras com eixo de ticks redondos, negativos opcionais e valor no hover; crescem animadas.", charts::bar_chart),
     s("Gráficos", "StatTile", "Número com tween e contagem rolando estilo odômetro; delta com seta e cor da tendência.", charts::stat_tile),

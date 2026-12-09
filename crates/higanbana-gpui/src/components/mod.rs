@@ -13,6 +13,7 @@
 //! - `video` (feature `video`): VideoPlayer.
 pub mod basic;
 pub mod chart;
+pub mod chat;
 pub mod carousel;
 pub mod code;
 pub mod data;
@@ -33,6 +34,7 @@ mod shared;
 mod tests_kit_extras;
 
 pub use basic::*;
+pub use chat::{ChatMessage, ChatPanel, ChatPart, ChatRole, ChatState};
 pub use chart::{BarChart, Sparkline, SparklineState, StatTile, StatTileState, StatTrend};
 pub use carousel::{Carousel, CarouselState};
 pub use data::*;

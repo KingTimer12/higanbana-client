@@ -1,4 +1,4 @@
-//! Peças das telas secundárias (F4): IconButton, EmptyState, Welcome, ShortcutRecorder, LogView, DiffView e TreeTable.
+//! Peças das telas secundárias (F4): IconButton, EmptyState, Welcome, ShortcutRecorder, LogView, DiffView, TreeTable e ChatPanel.
 use super::{preview, row};
 use crate::Gallery;
 use higanbana_gpui::components::*;
@@ -19,6 +19,7 @@ pub struct ScreensDemo {
     pub log_seq: u64,
     pub diff: DiffDemo,
     pub plan: PlanDemo,
+    pub chat: ChatDemo,
 }
 
 fn tip(i: usize) -> impl Fn(&mut Gallery) -> &mut TooltipState {
@@ -342,5 +343,110 @@ pub fn tree_table(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Ga
         preview(cx, "Flame graph (largura = total na métrica; cor = valor próprio)", flame_frame(flame)),
         preview(cx, "Comparação com o plano anterior (índice novo): Δ verde melhorou, vermelho piorou", div().flex_col().gap(12.0).child(frame(cmp, 240.0)).child(flame_frame(cmp_flame))),
         preview(cx, "Vazio", frame(empty, 120.0)),
+    ]
+}
+
+/// Estado da demo do ChatPanel: conversa com exemplo, streaming simulado e vazia.
+pub struct ChatDemo {
+    pub main: ChatState,
+    pub empty: ChatState,
+    /// Resposta sendo "digitada" e quanto já saiu (em caracteres).
+    pub reply: &'static str,
+    pub sent: usize,
+    pub note: String,
+}
+
+const CHAT_REPLY: &str = "Claro! Para listar os pedidos mais recentes de cada cliente, use uma *window function*:\n\n```sql\nSELECT cliente_id, pedido_id, criado_em\nFROM (\n  SELECT p.*, row_number() OVER (PARTITION BY cliente_id ORDER BY criado_em DESC) AS n\n  FROM pedidos p\n) t\nWHERE n = 1;\n```\n\nPontos importantes:\n\n- `row_number()` numera as linhas **por cliente**;\n- um índice em `(cliente_id, criado_em DESC)` deixa a consulta bem mais rápida.";
+
+impl Default for ChatDemo {
+    fn default() -> Self {
+        let mut main = ChatState::new();
+        main.push(ChatRole::User, "Como conto as linhas de uma tabela grande sem travar o banco?");
+        main.push(
+            ChatRole::Assistant,
+            "Um `count(*)` exato varre a tabela inteira. Se uma **estimativa** basta, leia as estatísticas:\n\n```sql\nSELECT reltuples::bigint AS estimativa\nFROM pg_class\nWHERE relname = 'pedidos';\n```\n\nO valor é atualizado pelo `ANALYZE` e pelo autovacuum.",
+        );
+        main.push(ChatRole::User, "E se eu precisar do número exato?");
+        main.push(ChatRole::Assistant, "Aí não tem atalho: rode o `count(*)` numa réplica de leitura ou fora do horário de pico.");
+        Self { main, empty: ChatState::new(), reply: CHAT_REPLY, sent: 0, note: String::new() }
+    }
+}
+
+/// Começa uma resposta simulada e agenda os pedaços.
+fn chat_reply(v: &mut Gallery, cx: &mut EventCx) {
+    let d = &mut v.screens.chat;
+    if d.main.is_streaming() {
+        return;
+    }
+    d.main.start_stream();
+    d.sent = 0;
+    // Primeiro pedaço depois de uma pausa: mostra os três pontos.
+    cx.spawn_timer(std::time::Duration::from_millis(900), chat_tick);
+    cx.notify();
+}
+
+fn chat_tick(v: &mut Gallery, cx: &mut EventCx) {
+    let d = &mut v.screens.chat;
+    if !d.main.is_streaming() {
+        return;
+    }
+    let rest = &d.reply[d.sent..];
+    let n = rest.char_indices().nth(6).map_or(rest.len(), |(i, _)| i);
+    d.main.append(&rest[..n]);
+    d.sent += n;
+    if d.sent >= d.reply.len() {
+        d.main.finish_stream();
+    } else {
+        cx.spawn_timer(std::time::Duration::from_millis(30), chat_tick);
+    }
+    cx.notify();
+}
+
+pub fn chat(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gallery>> {
+    let t = cx.theme();
+    let d = &v.screens.chat;
+    let stream = Button::new("chat-stream", "Simular resposta")
+        .size(ComponentSize::Compact)
+        .variant(Variant::Outline)
+        .disabled(d.main.is_streaming())
+        .on_click(|v: &mut Gallery, _, cx| {
+            v.screens.chat.main.push(ChatRole::User, "Como pego o pedido mais recente de cada cliente?");
+            chat_reply(v, cx);
+        })
+        .render(cx);
+    let clear = Button::new("chat-clear", "Limpar")
+        .size(ComponentSize::Compact)
+        .variant(Variant::Outline)
+        .on_click(|v: &mut Gallery, _, cx| {
+            v.screens.chat.main.clear();
+            cx.notify();
+        })
+        .render(cx);
+    let main = ChatPanel::new("chat-demo", &d.main, |v: &mut Gallery| &mut v.screens.chat.main)
+        .empty("Comece uma conversa", "Pergunte sobre SQL, esquemas ou planos de execução.")
+        .on_send(|v: &mut Gallery, _, cx| chat_reply(v, cx))
+        .on_insert(|v: &mut Gallery, code, cx| {
+            v.screens.chat.note = format!("Inserido no editor: {} linha(s).", code.lines().count());
+            cx.notify();
+        })
+        .on_stop(|v: &mut Gallery, cx| {
+            v.screens.chat.main.finish_stream();
+            cx.notify();
+        })
+        .render(cx);
+    let empty = ChatPanel::new("chat-vazio", &d.empty, |v: &mut Gallery| &mut v.screens.chat.empty)
+        .empty("Nenhuma mensagem", "Escreva abaixo; Enter envia e Shift+Enter quebra a linha.")
+        .render(cx);
+    let frame = |body: Element<Gallery>, h: f32| div().w(680.0).h(h).flex_col().rounded(t.radius).border(1.0, t.border).overflow_hidden().child(body);
+    let note = text(if d.note.is_empty() { "Enter envia; Shift+Enter quebra a linha. Role para cima durante a resposta para parar de seguir o fim.".to_owned() } else { d.note.clone() })
+        .text_size(t.typography.sm)
+        .text_color(t.muted_foreground);
+    vec![
+        preview(
+            cx,
+            "Conversa com markdown e blocos de código (Copiar, Inserir no editor); streaming simulado por timer",
+            div().flex_col().gap(12.0).items_center().child(row().child(stream).child(clear)).child(frame(main, 460.0)).child(note),
+        ),
+        preview(cx, "Vazio", frame(empty, 260.0)),
     ]
 }
