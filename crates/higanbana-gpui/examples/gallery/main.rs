@@ -79,6 +79,7 @@ pub struct Gallery {
     pub fields: sections::fields::FieldsDemo,
     pub screens: sections::screens::ScreensDemo,
     pub charts: sections::charts::ChartsDemo,
+    pub polish: sections::polimento::PolishDemo,
 }
 
 impl View for Gallery {
@@ -228,6 +229,7 @@ fn main() {
         fields: sections::fields::FieldsDemo::new(),
         screens: Default::default(),
         charts: Default::default(),
+        polish: Default::default(),
     };
     view.tip.visible = state == "tooltip";
     if state == "toast" {

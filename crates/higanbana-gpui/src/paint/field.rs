@@ -51,6 +51,16 @@ impl<V> Tree<V> {
     /// Quando o cursor do campo focado muda de estado (aceso/apagado): o app só
     /// repinta (sem reconstruir) nesse instante. `None` = nada piscando.
     pub fn next_blink(&self, now: Instant) -> Option<Instant> {
+        let blink = self.next_caret_blink(now);
+        // Rolagem suave em curso: repinta no próximo quadro (~60 fps) até chegar.
+        let anim = self.nodes.iter().any(|n| matches!(&n.kind, crate::tree::node::NodeKind::Code(c) if c.anim.is_some_and(|a| !a.done(now)))).then(|| now + Duration::from_millis(16));
+        match (blink, anim) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    fn next_caret_blink(&self, now: Instant) -> Option<Instant> {
         let i = self.focused_index()?;
         let epoch = match &self.nodes[i].kind {
             crate::tree::node::NodeKind::TextField(f) => f.data.epoch,

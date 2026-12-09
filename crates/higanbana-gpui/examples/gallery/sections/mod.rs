@@ -13,6 +13,7 @@ pub mod liquid_glass;
 pub mod menu;
 pub mod overlay;
 pub mod password;
+pub mod polimento;
 pub mod popover;
 pub mod progress;
 pub mod radio;
@@ -87,6 +88,7 @@ pub const SECTIONS: &[Section] = &[
     s("Navegação", "DocumentTabs", "Abas de documento: fechar, não salvo, carregando, fixadas, renomear, menu, arrastar, transbordo com lista de todas as abas.", doc_tabs::doc_tabs),
     s("Navegação", "Sidebar", "Menu lateral com grupos; recolhe para só ícones.", sidebar::sidebar),
     s("Movimento", "Animações", "Presença, molas, repetição e cores animadas.", anim::anim),
+    s("Movimento", "Polimento", "Cursor e rolagem suaves no editor, boas-vindas com gradiente animado, botão com brilho, heatmap do plano e fundo desfocado.", polimento::polimento),
     s("Movimento", "Vidro líquido", "Shader WGSL com backdrop: refração na borda, desfoque, tinta e reflexo animado.", glass::glass),
 ];
 

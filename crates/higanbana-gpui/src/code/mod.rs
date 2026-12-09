@@ -9,6 +9,7 @@ mod highlight;
 mod keys;
 pub(crate) mod lines;
 mod nav;
+mod smooth;
 mod state;
 
 #[cfg(test)]
@@ -19,4 +20,6 @@ pub use extras::ExtrasState;
 pub use find::{find_all, FindState};
 pub use highlight::{Highlighter, Language, PlainText, SyntaxTheme, Token, TokenKind, TokenStyle};
 pub use lines::Snapshot;
+pub(crate) use smooth::ScrollAnim;
+pub use smooth::{ease_out_cubic, eased, SCROLL_MS};
 pub use state::{CodeEditorState, Diagnostic, EditorConfig, HoverInfo, Severity, Signature};

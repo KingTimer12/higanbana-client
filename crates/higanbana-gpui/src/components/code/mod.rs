@@ -134,6 +134,7 @@ pub struct CodeEditor<'a, V, L> {
     decorations: Vec<Decoration>,
     kind_style: Option<KindStyleFn>,
     popup_width: f32,
+    smooth: bool,
     hooks: Hooks<V>,
 }
 
@@ -166,8 +167,16 @@ where
             decorations: Vec::new(),
             kind_style: None,
             popup_width: 420.0,
+            smooth: false,
             hooks: Hooks::default(),
         }
+    }
+
+    /// Cursor e rolagem suaves: o cursor desliza até a nova célula (`animate_value<Point>`) e a
+    /// rolagem até ele usa easing. Padrão: desligado. Com `reduce_motion` vai direto, sem animar.
+    pub fn smooth(mut self, on: bool) -> Self {
+        self.smooth = on;
+        self
     }
 
     /// Cores do realce (padrão: tiradas do tema).
@@ -354,6 +363,18 @@ fn decorations(st: &CodeEditorState, c: &CodeEditorColors, diags: &[Diagnostic],
     out
 }
 
+/// Tempo do cursor deslizando até a nova célula.
+const CARET_GLIDE_MS: u64 = 90;
+
+/// `(linha, coluna visual)` do cursor (tabs expandidos), as mesmas do pintor.
+fn caret_cell(st: &CodeEditorState) -> (usize, usize) {
+    let snap = st.snapshot();
+    let i = st.caret().min(snap.text().len());
+    let line = snap.line_of(i);
+    let r = snap.line_range(line);
+    (line, crate::code::lines::col_of(&snap.text()[r.clone()], i - r.start, st.editor_config().tab_size))
+}
+
 fn severity_color(c: &CodeEditorColors, s: Severity) -> Color {
     match s {
         Severity::Error => c.error,
@@ -425,6 +446,15 @@ where
             .rulers(self.rulers)
             .line_height(self.line_height)
             .code_padding(self.padding);
+        let smooth = self.smooth && !cx.reduce_motion();
+        let view = if smooth {
+            let (line, col) = caret_cell(st);
+            let to = crate::point(col as f32, line as f32);
+            let p = cx.animate_value(("code-caret", self.id.0 as usize), to, crate::anim::Transition::ms(CARET_GLIDE_MS));
+            view.smooth_scroll(true).smooth_caret(Some((p.x, p.y)))
+        } else {
+            view
+        };
         let view = attach(view, sh.clone());
         let focused = cx.is_focused(self.id);
         let ring = t.ring;
@@ -454,5 +484,38 @@ where
             root = root.child(card);
         }
         root
+    }
+}
+
+#[cfg(test)]
+mod tests_smooth {
+    use super::*;
+    use crate::anim::Animator;
+
+    fn render_com(smooth: bool, reduce: bool) -> (bool, bool) {
+        let mut anim = Animator::default();
+        anim.set_reduce_motion(reduce);
+        let theme = crate::Theme::dark();
+        let st = CodeEditorState::with_text("a\n\tb");
+        let mut cx: RenderCx<'_, ()> = RenderCx::new(&theme, crate::BackendKind::Auto, &[], crate::Stats::default(), &mut anim);
+        let _ = CodeEditor::new("ed", &st, |_: &mut ()| -> &mut CodeEditorState { unreachable!() }).smooth(smooth).render(&mut cx);
+        drop(cx);
+        (anim.is_active(), true)
+    }
+
+    #[test]
+    fn celula_do_cursor_expande_tab() {
+        let mut st = CodeEditorState::with_text("a\n\tb");
+        st.set_caret(4, false);
+        let tab = st.editor_config().tab_size;
+        assert_eq!(caret_cell(&st), (1, tab + 1));
+    }
+
+    #[test]
+    fn suave_desligado_ou_com_reduce_motion_nao_anima() {
+        assert!(!render_com(false, false).0);
+        assert!(!render_com(true, true).0);
+        // Ligado, a primeira consulta já devolve o alvo: também sem animação em repouso.
+        assert!(!render_com(true, false).0);
     }
 }

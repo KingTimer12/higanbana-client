@@ -48,6 +48,8 @@ pub struct Tree<V> {
     pub(crate) field_scroll: HashMap<ElementId, f32>,
     /// Rolagem (x, y) dos editores de código e o `epoch` do cursor já revelado.
     pub(crate) code_scroll: HashMap<ElementId, (f32, f32, std::time::Instant)>,
+    /// Rolagem suave dos editores de código (continua entre reconstruções).
+    pub(crate) code_anim: HashMap<ElementId, crate::code::ScrollAnim>,
     pub(crate) viewport: Size,
     /// Última posição do mouse (lógica), se dentro da janela.
     pub(crate) mouse: Option<Point>,
@@ -92,6 +94,7 @@ impl<V> Default for Tree<V> {
             scrollbar_drag: None,
             field_scroll: HashMap::new(),
             code_scroll: HashMap::new(),
+            code_anim: HashMap::new(),
             viewport: Size::default(),
             mouse: None,
             hovered: None,
