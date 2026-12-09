@@ -46,6 +46,13 @@ impl Color {
         Color { a: self.a * factor, ..self }
     }
 
+    /// Mistura linear (canal a canal) de `self` a `to`; `t` é preso a 0..1.
+    pub fn lerp(self, to: Color, t: f32) -> Color {
+        let t = t.clamp(0.0, 1.0);
+        let m = |a: f32, b: f32| a + (b - a) * t;
+        Color { r: m(self.r, to.r), g: m(self.g, to.g), b: m(self.b, to.b), a: m(self.a, to.a) }
+    }
+
     pub fn is_transparent(&self) -> bool {
         self.a <= 0.0
     }

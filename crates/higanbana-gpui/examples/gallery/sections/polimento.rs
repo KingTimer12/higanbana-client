@@ -31,5 +31,14 @@ pub fn polimento(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gal
     let t = cx.theme();
     let label = text("Suave (cursor desliza, rolagem com easing; reduce_motion vai direto)").text_size(t.typography.sm).text_color(t.muted_foreground);
     let editor = CodeEditor::new("pol-code", &d.code, |v: &mut Gallery| &mut v.polish.code).smooth(d.smooth).render(cx).w(520.0).h(220.0);
-    vec![preview(cx, "CodeEditor .smooth(true)", div().flex_col().gap(12.0).child(div().gap(8.0).items_center().child(sw).child(label)).child(editor))]
+    let welcome = Welcome::new("pol-welcome", "Bem-vindo")
+        .subtitle("Fundo com manchas que vagueiam (parado com reduce_motion).")
+        .gradient(true)
+        .card(WelcomeCard::new("plus", "Nova conexão").description("Conecte a um banco."))
+        .card(WelcomeCard::new("folder-open", "Abrir projeto").description("Retome de onde parou."))
+        .render(cx);
+    vec![
+        preview(cx, "CodeEditor .smooth(true)", div().flex_col().gap(12.0).child(div().gap(8.0).items_center().child(sw).child(label)).child(editor)),
+        preview(cx, "Welcome .gradient(true)", welcome),
+    ]
 }
