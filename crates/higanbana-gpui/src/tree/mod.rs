@@ -3,6 +3,7 @@ pub(crate) mod node;
 pub(crate) mod code;
 pub(crate) mod flow;
 mod overlay;
+mod focus_stack;
 mod relayout;
 #[cfg(test)]
 mod tests_transform;
@@ -13,6 +14,7 @@ mod hit_regions;
 mod tests_scroll;
 mod icons;
 mod scroll;
+pub(crate) mod scrollbar;
 mod visible;
 mod transform;
 
@@ -38,10 +40,16 @@ pub struct Tree<V> {
     pub(crate) overlays: Vec<OverlayRoot<V>>,
     pub(crate) engine: LayoutEngine,
     pub(crate) offsets: ScrollOffsets,
+    /// Deslocamento em x dos contêineres `ScrollXY` (o y fica em `offsets`).
+    pub(crate) offsets_x: ScrollOffsets,
+    /// Arraste do polegar de uma barra de rolagem em curso.
+    pub(crate) scrollbar_drag: Option<scrollbar::Drag>,
     /// Rolagem horizontal dos campos de texto, por id.
     pub(crate) field_scroll: HashMap<ElementId, f32>,
     /// Rolagem (x, y) dos editores de código e o `epoch` do cursor já revelado.
     pub(crate) code_scroll: HashMap<ElementId, (f32, f32, std::time::Instant)>,
+    /// Rolagem suave dos editores de código (continua entre reconstruções).
+    pub(crate) code_anim: HashMap<ElementId, crate::code::ScrollAnim>,
     pub(crate) viewport: Size,
     /// Última posição do mouse (lógica), se dentro da janela.
     pub(crate) mouse: Option<Point>,
@@ -51,6 +59,12 @@ pub struct Tree<V> {
     pub(crate) pressed: Option<u32>,
     /// Nó que capturou o ponteiro (arraste) até o botão subir.
     pub(crate) captured: Option<NodeKey>,
+    /// Arraste de elemento armado ou em curso (`draggable`/`drop_target`).
+    pub(crate) drag: Option<crate::input::DragSession>,
+    /// Arrasto de arquivos do SO sobre a janela: caminhos e última posição.
+    pub(crate) file_drag: Option<(Vec<std::path::PathBuf>, Point)>,
+    /// Atalhos da janela (`App::bind`, `cx.bind`).
+    pub keymap: crate::input::Keymap<V>,
     /// Botão esquerdo está segurado.
     pub(crate) button_down: bool,
     /// Último clique (nó, posição, hora) para reconhecer o duplo clique.
@@ -63,6 +77,10 @@ pub struct Tree<V> {
     pub(crate) focus_visible: bool,
     /// Primeiro nó que recebe entrada (raiz do overlay modal do topo, ou 0).
     pub(crate) barrier: usize,
+    /// Overlays ativos (modais ou com autofocus) e o foco a devolver ao fecharem.
+    pub(crate) overlay_focus: Vec<focus_stack::Entry>,
+    /// A reconstrução mudou o foco: o app renderiza de novo para mostrar.
+    pub(crate) focus_moved: bool,
 }
 
 impl<V> Default for Tree<V> {
@@ -72,19 +90,27 @@ impl<V> Default for Tree<V> {
             overlays: Vec::new(),
             engine: LayoutEngine::default(),
             offsets: ScrollOffsets::default(),
+            offsets_x: ScrollOffsets::default(),
+            scrollbar_drag: None,
             field_scroll: HashMap::new(),
             code_scroll: HashMap::new(),
+            code_anim: HashMap::new(),
             viewport: Size::default(),
             mouse: None,
             hovered: None,
             pressed: None,
             captured: None,
+            drag: None,
+            file_drag: None,
+            keymap: crate::input::Keymap::default(),
             button_down: false,
             last_click: None,
             hover_owners: Vec::new(),
             focused: None,
             focus_visible: false,
             barrier: 0,
+            overlay_focus: Vec::new(),
+            focus_moved: false,
             scroll_rerender: false,
         }
     }
@@ -100,6 +126,7 @@ impl<V> Tree<V> {
         node::flatten(root, base, &mut self.nodes, &mut self.overlays);
         self.pressed = self.pressed.filter(|&p| (p as usize) < self.nodes.len());
         self.barrier = self.overlays.iter().rev().find(|o| o.spec.modal).map_or(0, |o| o.root as usize);
+        self.sync_overlay_focus();
         self.relayout(viewport, measurer);
     }
 

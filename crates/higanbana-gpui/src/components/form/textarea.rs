@@ -1,6 +1,6 @@
 //! TextArea (shadcn): texto de várias linhas com quebra, que cresce com o conteúdo
 //! entre `rows` e `max_rows` (depois rola), contador de caracteres, erro e envio por
-//! Ctrl+Enter.
+//! Ctrl+Enter (ou Enter, com `submit_on_enter`, e Shift+Enter quebra a linha).
 use super::style::{disabled_look, ring};
 use crate::color::Color;
 use crate::components::basic::Component;
@@ -39,6 +39,13 @@ pub struct TextArea<'a, V, L> {
     show_count: bool,
     change: Option<TextFn<V>>,
     submit: Option<TextFn<V>>,
+    submit_on_enter: bool,
+}
+
+/// A tecla envia? Padrão: Ctrl+Enter. Com `on_enter`: Enter sem Shift (Shift+Enter quebra
+/// a linha; Ctrl+Enter continua enviando).
+pub fn is_submit_key(ev: &crate::input::KeyEvent, on_enter: bool) -> bool {
+    ev.key == Key::Enter && (ev.mods.ctrl || (on_enter && !ev.mods.shift))
 }
 
 impl<'a, V: 'static, L> TextArea<'a, V, L>
@@ -61,6 +68,7 @@ where
             show_count: false,
             change: None,
             submit: None,
+            submit_on_enter: false,
         }
     }
 
@@ -124,6 +132,12 @@ where
         self
     }
 
+    /// Enter envia (`on_submit`) e Shift+Enter quebra a linha, como num chat.
+    pub fn submit_on_enter(mut self) -> Self {
+        self.submit_on_enter = true;
+        self
+    }
+
     /// Chamado com Ctrl+Enter (Cmd+Enter no macOS), com o texto atual.
     pub fn on_submit(mut self, f: impl Fn(&mut V, &str, &mut EventCx) + 'static) -> Self {
         self.submit = Some(Rc::new(f));
@@ -149,10 +163,11 @@ where
                 f(v, &text, cx);
             }) as Rc<dyn Fn(&mut V, &mut EventCx)>
         });
+        let on_enter = self.submit_on_enter;
         let key = self.submit.clone().map(|f| {
             let l = lens.clone();
             Rc::new(move |v: &mut V, ev: &crate::input::KeyEvent, cx: &mut EventCx| {
-                if ev.key == Key::Enter && ev.mods.ctrl {
+                if is_submit_key(ev, on_enter) {
                     let text = l(v).text().to_owned();
                     f(v, &text, cx);
                     return true;

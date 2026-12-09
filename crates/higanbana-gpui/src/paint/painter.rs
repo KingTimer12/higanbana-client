@@ -11,7 +11,7 @@ use std::time::Instant;
 
 /// Cor da barra de rolagem (neutra, funciona nos dois temas).
 const SCROLLBAR: Color = rgba(0x8080_8080);
-const SCROLLBAR_W: f32 = 4.0;
+const SCROLLBAR_W: f32 = crate::tree::scrollbar::BAR_W;
 /// Shader que não compilou aparece assim, para não sumir sem aviso.
 const SHADER_ERROR: Color = rgb(0xff00ff);
 
@@ -151,14 +151,12 @@ impl<V> Tree<V> {
         if clips {
             out.pop_clip();
         }
-        if n.style.overflow.is_scroll() && n.scroll_max > 0.0 {
-            let horizontal = n.style.overflow == Overflow::ScrollX;
-            out.quad(&scrollbar(n.rect, n.scroll_max, self.scroll_offset_of(i), opacity, horizontal));
+        if n.style.overflow.is_scroll() && (n.scroll_max > 0.0 || n.scroll_max_x > 0.0) {
+            let (v, h) = self.bars(i);
+            for b in [v, h].into_iter().flatten() {
+                out.quad(&thumb_quad(b.thumb, opacity));
+            }
         }
-    }
-
-    fn scroll_offset_of(&self, i: usize) -> f32 {
-        self.nodes[i].id.and_then(|id| self.offsets.get(&id).copied()).unwrap_or(0.0)
     }
 }
 
@@ -206,7 +204,6 @@ fn box_quad(s: &Style, rect: Rect, opacity: f32) -> Quad {
     }
 }
 
-/// Polegar proporcional à fração visível, na borda direita do contêiner.
 /// Retângulo da imagem `(w, h)` dentro de `content` segundo o encaixe.
 fn fit_rect(content: Rect, (w, h): (u32, u32), fit: ObjectFit) -> Rect {
     if fit == ObjectFit::Fill || w == 0 || h == 0 {
@@ -229,17 +226,9 @@ fn scaled(mut q: Quad, k: f32) -> Quad {
     q
 }
 
-fn scrollbar(rect: Rect, max: f32, offset: f32, opacity: f32, horizontal: bool) -> Quad {
-    let len = if horizontal { rect.size.width } else { rect.size.height };
-    let thumb = (len * len / (len + max)).max(16.0).min(len);
-    let at = (len - thumb) * (offset / max);
-    let r = if horizontal {
-        Rect::new(rect.origin.x + at, rect.bottom() - SCROLLBAR_W - 2.0, thumb, SCROLLBAR_W)
-    } else {
-        Rect::new(rect.right() - SCROLLBAR_W - 2.0, rect.origin.y + at, SCROLLBAR_W, thumb)
-    };
+fn thumb_quad(rect: Rect, opacity: f32) -> Quad {
     Quad {
-        rect: r,
+        rect,
         fill: SCROLLBAR.fade(opacity),
         radius: Corners::all(SCROLLBAR_W / 2.0),
         ..Quad::default()

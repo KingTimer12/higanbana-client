@@ -33,7 +33,7 @@ fn opened() -> (Harness, Tree<V>, V) {
     v.open = true;
     Dialog::<V>::open(&mut cx, "dlg");
     frame(&mut h, &mut t, &v);
-    t.apply_focus(cx.focus.unwrap());
+    assert!(cx.focus.is_none(), "o foco vem do autofocus do overlay");
     h.advance(200);
     frame(&mut h, &mut t, &v);
     (h, t, v)
@@ -92,4 +92,20 @@ fn kit_abre_perto_do_topo() {
     }
     let i = t.find("dlg").expect("painel");
     assert_eq!(t.nodes[i].rect.origin.y, 60.0, "1/10 da altura (600)");
+}
+
+#[test]
+fn closing_returns_focus_to_opener() {
+    let (mut h, mut t, mut v) = (Harness::new(), Tree::new(), V::default());
+    frame(&mut h, &mut t, &v);
+    t.focus("fora");
+    v.open = true;
+    frame(&mut h, &mut t, &v);
+    h.advance(16);
+    frame(&mut h, &mut t, &v);
+    assert_eq!(t.focused(), Some(Dialog::<V>::close_id("dlg")));
+    let mut cx = EventCx::default();
+    t.key_down(&key(Key::Escape), &mut v, &mut cx);
+    frame(&mut h, &mut t, &v);
+    assert_eq!(t.focused(), Some("fora".into()), "devolvido já no início da saída");
 }

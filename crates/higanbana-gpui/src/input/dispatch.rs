@@ -34,7 +34,15 @@ impl<V> Tree<V> {
     /// Movimento completo: hover, `on_mouse_move` (do capturado, durante arraste)
     /// e `on_hover`. Devolve `true` se precisa repintar.
     pub fn pointer_move(&mut self, p: Point, mods: Modifiers, view: &mut V, cx: &mut EventCx) -> bool {
+        if self.scrollbar_drag.is_some() {
+            self.mouse = Some(p);
+            return self.scrollbar_move(p);
+        }
         let repaint = self.mouse_move(p);
+        if self.drag.is_some() && self.drag_move(p, view, cx) {
+            self.update_hover_owners(view, cx);
+            return true;
+        }
         let target = match self.captured.and_then(|k| self.resolve(k)) {
             Some(c) => Some(c),
             None => self.hit_test(p).and_then(|i| self.nearest(i, |n| !n.disabled && n.interact.as_ref().is_some_and(|x| x.on_mouse_move.is_some()))),
@@ -59,20 +67,26 @@ impl<V> Tree<V> {
         repaint
     }
 
-    pub fn mouse_down(&mut self, p: Point, button: MouseButton, mods: Modifiers, view: &mut V, cx: &mut EventCx) {
+    /// Botão pressionado. Devolve `true` se mexeu numa barra de rolagem (repintar).
+    pub fn mouse_down(&mut self, p: Point, button: MouseButton, mods: Modifiers, view: &mut V, cx: &mut EventCx) -> bool {
         self.mouse = Some(p);
         if self.dismiss_outside(p, view, cx) {
             self.pressed = None;
-            return;
+            return false;
         }
         let hit = self.hit_test(p);
+        if button == MouseButton::Left && hit.is_some_and(|h| self.scrollbar_press(h, p)) {
+            self.pressed = None;
+            return true;
+        }
         if button == MouseButton::Left {
             self.button_down = true;
             self.focus_from_click(hit);
+            self.drag_arm(hit, p);
         }
         self.pressed = if button == MouseButton::Left { self.clickable_at(p).map(|i| i as u32) } else { None };
         let pointer = |n: &crate::tree::node::Node<V>| !n.disabled && n.interact.as_ref().is_some_and(|x| x.has_pointer());
-        let Some(t) = hit.and_then(|i| self.nearest(i, pointer)) else { return };
+        let Some(t) = hit.and_then(|i| self.nearest(i, pointer)) else { return false };
         let ev = self.pointer_event(t, p, button, mods);
         let x = self.nodes[t].interact.as_ref().expect("filtrado acima");
         if button == MouseButton::Left && x.on_mouse_move.is_some() {
@@ -81,6 +95,7 @@ impl<V> Tree<V> {
         if let Some(h) = &x.on_mouse_down {
             h(view, &ev, cx);
         }
+        false
     }
 
     /// Solta o botão: `on_mouse_up` (do capturado, se houver) e o clique se o elemento
@@ -92,6 +107,18 @@ impl<V> Tree<V> {
     /// `mouse_up` com a hora do evento (o duplo clique compara horas).
     pub(crate) fn mouse_up_at(&mut self, p: Point, button: MouseButton, mods: Modifiers, view: &mut V, cx: &mut EventCx, now: std::time::Instant) -> bool {
         self.mouse = Some(p);
+        if button == MouseButton::Left && self.scrollbar_drag.take().is_some() {
+            self.button_down = false;
+            return false;
+        }
+        if button == MouseButton::Left && self.drag.is_some() && self.drag_release(p, view, cx) {
+            self.button_down = false;
+            self.captured = None;
+            return false;
+        }
+        if button == MouseButton::Left {
+            self.drag = None;
+        }
         let captured = if button == MouseButton::Left { self.captured.take().and_then(|k| self.resolve(k)) } else { None };
         if button == MouseButton::Left {
             self.button_down = false;
@@ -142,6 +169,23 @@ impl<V> Tree<V> {
         }
     }
 
+    /// Roda do mouse completa: primeiro o `on_wheel` mais próximo sob o mouse; se ele
+    /// não chamar `stop_propagation`, rola como `scroll_by`. Devolve `true` se algo mudou
+    /// (handler consumiu a roda ou um contêiner rolou).
+    pub fn wheel(&mut self, dx: f32, dy: f32, mods: Modifiers, view: &mut V, cx: &mut EventCx) -> bool {
+        let hit = self.mouse.and_then(|p| self.hit_test(p));
+        let target = hit.and_then(|i| self.nearest(i, |n| !n.disabled && n.interact.as_ref().is_some_and(|x| x.on_wheel.is_some())));
+        if let Some(t) = target
+            && let Some(h) = self.nodes[t].interact.as_ref().and_then(|x| x.on_wheel.as_ref())
+        {
+            h(view, point(dx, dy), mods, cx);
+            if cx.propagation_stopped() {
+                return true;
+            }
+        }
+        self.scroll_by(dx, dy, mods.shift)
+    }
+
     /// Rola o contêiner de rolagem mais próximo sob o mouse.
     /// `delta_y` em entalhes (positivo = roda para cima). Devolve `true` se mudou.
     pub fn scroll(&mut self, delta_y: f32) -> bool {
@@ -161,12 +205,13 @@ impl<V> Tree<V> {
             if let NodeKind::Flow(f) = &n.kind {
                 return n.id.is_some() && vy != 0.0 && f.max > 0.0;
             }
-            let delta = match n.style.overflow {
-                Overflow::Scroll => vy,
-                Overflow::ScrollX => hx,
-                _ => 0.0,
+            let rolls = match n.style.overflow {
+                Overflow::Scroll => vy != 0.0 && n.scroll_max > 0.0,
+                Overflow::ScrollX => hx != 0.0 && n.scroll_max > 0.0,
+                Overflow::ScrollXY => (vy != 0.0 && n.scroll_max > 0.0) || (hx != 0.0 && n.scroll_max_x > 0.0),
+                _ => false,
             };
-            delta != 0.0 && n.id.is_some() && n.scroll_max > 0.0
+            rolls && n.id.is_some()
         });
         let Some(t) = target else { return false };
         if matches!(self.nodes[t].kind, NodeKind::Code(_)) {
@@ -175,19 +220,19 @@ impl<V> Tree<V> {
         if matches!(self.nodes[t].kind, NodeKind::Flow(_)) {
             return self.scroll_flow_by(t, vy);
         }
-        let n = &self.nodes[t];
-        let id = n.id.expect("filtrado acima");
-        let max = n.scroll_max;
-        let delta = if n.style.overflow == Overflow::ScrollX { hx } else { vy };
-        let off = self.offsets.entry(id).or_insert(0.0);
-        let new = (*off - delta * SCROLL_STEP).clamp(0.0, max);
-        if new == *off {
-            return false;
+        let changed = match self.nodes[t].style.overflow {
+            Overflow::ScrollX => self.set_axis_offset(t, true, self.axis_offset(t, true) - hx * SCROLL_STEP),
+            Overflow::ScrollXY => {
+                let x = hx != 0.0 && self.set_axis_offset(t, true, self.axis_offset(t, true) - hx * SCROLL_STEP);
+                let y = vy != 0.0 && self.set_axis_offset(t, false, self.axis_offset(t, false) - vy * SCROLL_STEP);
+                x | y
+            }
+            _ => self.set_axis_offset(t, false, self.axis_offset(t, false) - vy * SCROLL_STEP),
+        };
+        if changed {
+            self.reposition();
         }
-        *off = new;
-        self.scroll_rerender |= n.style.rerender_on_scroll;
-        self.reposition();
-        true
+        changed
     }
 
     /// O ponteiro está capturado por algum elemento (arraste em curso)?

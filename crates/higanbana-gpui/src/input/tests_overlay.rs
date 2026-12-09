@@ -136,3 +136,45 @@ fn offset_desloca_overlay_da_janela() {
     let t = build(root);
     assert_eq!(t.rect(t.find("aviso").unwrap()), Rect::new(400.0 - 16.0 - 100.0, 16.0 + 34.0, 100.0, 20.0));
 }
+
+/// Menu com submenu aberto a partir de "item"; `group` liga os dois.
+fn menu_with_sub(group: bool) -> Element<V> {
+    let sub = overlay(Anchor::right_of("item"), div().id("sub").w(80.0).h(40.0)).on_dismiss(|v: &mut V, _| v.log.push("sub"));
+    let sub = if group { sub.group("menu") } else { sub };
+    let panel = div().id("menu").flex_col().w(100.0).h(60.0).child(div().id("item").h(20.0).child(sub)).child(div().id("other").h(20.0));
+    let menu = overlay(Anchor::below("trigger"), panel).on_dismiss(|v: &mut V, _| v.log.push("menu"));
+    let menu = if group { menu.group("menu") } else { menu };
+    div().p(10.0).child(div().id("trigger").w(80.0).h(20.0).child(menu))
+}
+
+#[test]
+fn group_click_in_parent_menu_keeps_submenu() {
+    let mut t = build(menu_with_sub(true));
+    let mut v = V::default();
+    let p = t.rect(t.find("other").unwrap()).origin;
+    down(&mut t, &mut v, p.x + 5.0, p.y + 5.0);
+    assert!(v.log.is_empty(), "clique no menu do mesmo grupo não fecha o submenu");
+    let s = t.rect(t.find("sub").unwrap()).origin;
+    down(&mut t, &mut v, s.x + 5.0, s.y + 5.0);
+    assert!(v.log.is_empty());
+}
+
+#[test]
+fn without_group_click_in_parent_closes_child() {
+    let mut t = build(menu_with_sub(false));
+    let mut v = V::default();
+    let p = t.rect(t.find("other").unwrap()).origin;
+    down(&mut t, &mut v, p.x + 5.0, p.y + 5.0);
+    assert_eq!(v.log, ["sub"]);
+}
+
+#[test]
+fn group_outside_click_and_escape_close_only_top() {
+    let mut t = build(menu_with_sub(true));
+    let mut v = V::default();
+    down(&mut t, &mut v, 390.0, 290.0);
+    assert_eq!(v.log, ["sub"], "fora de todos: só o do topo");
+    let mut cx = EventCx::default();
+    assert!(t.key_down(&KeyEvent::new(Key::Escape, Modifiers::default()), &mut v, &mut cx));
+    assert_eq!(v.log, ["sub", "sub"], "Escape fecha só o do topo (o app remove o submenu)");
+}

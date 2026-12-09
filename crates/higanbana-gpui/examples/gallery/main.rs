@@ -18,6 +18,8 @@ pub struct Gallery {
     pub name: TextInputState,
     pub email: TextInputState,
     pub password: TextInputState,
+    pub pw: [PasswordState; sections::password::STATES],
+    pub pw_saved: bool,
     pub invalid: TextInputState,
     pub disabled_input: TextInputState,
     pub terms: bool,
@@ -27,6 +29,7 @@ pub struct Gallery {
     pub volume: f32,
     pub opacity: f32,
     pub dialog: bool,
+    pub dlg: sections::overlay::DialogDemo,
     pub tab: usize,
     pub genre: SelectState,
     pub tip: TooltipState,
@@ -40,12 +43,17 @@ pub struct Gallery {
     pub popover: PopoverState,
     pub banner: CarouselState,
     pub fileira: CarouselState,
-    pub menu: PopoverState,
+    pub menu: MenuState,
+    pub ctx_menu: MenuState,
+    pub ctx_grid: bool,
+    pub ctx_zoom: usize,
+    pub ctx_last: &'static str,
     pub ordem: usize,
     pub aba: usize,
     pub subtitle: Option<usize>,
     pub quality: Option<usize>,
     pub progress: f32,
+    pub cron: RunTimerState,
     pub side: SidebarState,
     pub cmd: CommandState,
     pub side_active: usize,
@@ -54,6 +62,24 @@ pub struct Gallery {
     pub glass_tint: f32,
     pub glass_pos: Point,
     pub glass_grab: Point,
+    pub split: SplitterState,
+    pub split_v: SplitterState,
+    pub split_sizes: Vec<f32>,
+    pub doc_tabs: DocTabsState,
+    pub doc_titles: std::collections::HashMap<u64, String>,
+    pub doc_few: DocTabsState,
+    pub doc_empty: DocTabsState,
+    pub doc_next: u64,
+    pub grid: DataGridState,
+    pub grid_empty: DataGridState,
+    pub grid_loading: DataGridState,
+    pub grid_edits: std::collections::HashMap<(usize, usize), String>,
+    pub grid_note: String,
+    pub tree_demo: sections::data::TreeDemo,
+    pub fields: sections::fields::FieldsDemo,
+    pub screens: sections::screens::ScreensDemo,
+    pub charts: sections::charts::ChartsDemo,
+    pub polish: sections::polimento::PolishDemo,
 }
 
 impl View for Gallery {
@@ -65,6 +91,7 @@ impl View for Gallery {
         let footer = shell::footer(cx);
         let page = sections::page(self, cx);
         let dialog = sections::overlay::dialog(self, cx);
+        let dialogs = sections::overlay::dialog_demos(self, cx);
         let toaster = Toaster::new("toaster", &self.toasts, |v: &mut Gallery| &mut v.toasts).render(cx);
         let notifier = Notifier::new("avisos", &self.notes, |v: &mut Gallery| &mut v.notes).render(cx);
         let line = |c| div().h(1.0).flex_shrink_0().bg(c);
@@ -86,6 +113,7 @@ impl View for Gallery {
             .child(line(border))
             .child(footer)
             .child(dialog)
+            .child(dialogs)
             .child(toaster)
             .child(notifier)
     }
@@ -130,6 +158,8 @@ fn main() {
         name: TextInputState::with_text("Frieren"),
         email: TextInputState::default().placeholder("voce@exemplo.com"),
         password: TextInputState::with_text("himmel123"),
+        pw: sections::password::initial(),
+        pw_saved: true,
         invalid: TextInputState::with_text("email-sem-arroba"),
         disabled_input: TextInputState::with_text("Somente leitura"),
         terms: true,
@@ -139,6 +169,7 @@ fn main() {
         volume: 40.0,
         opacity: 0.75,
         dialog: state == "dialog",
+        dlg: sections::overlay::DialogDemo::default(),
         tab: 0,
         genre: SelectState { open: state == "select", ..SelectState::with_selected(Some(1)) },
         tip: TooltipState::default(),
@@ -152,12 +183,23 @@ fn main() {
         popover: PopoverState { open: state == "popover" },
         banner: CarouselState::new(4).looping(true).auto_advance(std::time::Duration::from_secs(4)),
         fileira: CarouselState::new(12),
-        menu: PopoverState::default(),
+        menu: MenuState::default(),
+        ctx_menu: {
+            let mut m = MenuState::default();
+            if state == "context-menu" {
+                m.open_at(point(260.0, 300.0));
+            }
+            m
+        },
+        ctx_grid: true,
+        ctx_zoom: 1,
+        ctx_last: "nada",
         ordem: 0,
         aba: 0,
         subtitle: Some(1),
         quality: Some(2),
         progress: 40.0,
+        cron: RunTimerState::default(),
         side: SidebarState::default(),
         cmd: CommandState::new(),
         side_active: 0,
@@ -166,13 +208,35 @@ fn main() {
         glass_tint: 0.08,
         glass_pos: point(70.0, 60.0),
         glass_grab: Point::default(),
+        split: SplitterState::default(),
+        split_v: SplitterState::default(),
+        split_sizes: Vec::new(),
+        doc_tabs: {
+            let mut s = DocTabsState::with_tabs(1..=14);
+            s.set_pinned(1, true);
+            s
+        },
+        doc_titles: std::collections::HashMap::new(),
+        doc_few: DocTabsState::with_tabs(101..=103),
+        doc_empty: DocTabsState::new(),
+        doc_next: 200,
+        grid: DataGridState::default(),
+        grid_empty: DataGridState::default(),
+        grid_loading: DataGridState::default(),
+        grid_edits: Default::default(),
+        grid_note: String::new(),
+        tree_demo: sections::data::TreeDemo::new(),
+        fields: sections::fields::FieldsDemo::new(),
+        screens: Default::default(),
+        charts: Default::default(),
+        polish: Default::default(),
     };
     view.tip.visible = state == "tooltip";
     if state == "toast" {
         sections::overlay::push_demo_toasts(&mut view.toasts, &mut view.notes);
     }
     let theme = if env("HGUI_GALLERY_THEME") == "light" { Theme::light() } else { Theme::dark() };
-    let opts = WindowOptions { title: "higanbana-gpui · galeria".into(), size: size(1280.0, 800.0), resizable: true, decorations: Decorations::Custom, min_size: None };
+    let opts = WindowOptions { title: "higanbana-gpui · galeria".into(), size: size(1280.0, 800.0), resizable: true, decorations: Decorations::Custom, ..Default::default() };
     if let Err(e) = App::new().theme(theme).backend(backend_from_env()).run(opts, view) {
         eprintln!("erro: {e}");
     }

@@ -20,6 +20,7 @@ pub struct Button<V> {
     trailing: Option<Element<V>>,
     disabled: bool,
     full_width: bool,
+    glow: bool,
     on_click: Option<ClickHandler<V>>,
 }
 
@@ -33,6 +34,7 @@ impl<V> Button<V> {
             icon: None, trailing: None,
             disabled: false,
             full_width: false,
+            glow: false,
             on_click: None,
         }
     }
@@ -64,9 +66,22 @@ impl<V> Button<V> {
         self
     }
 
+    /// Está desabilitado? (o `Dialog` ocupado soma o próprio estado a este.)
+    pub fn is_disabled(&self) -> bool {
+        self.disabled
+    }
+
     /// Ocupa toda a largura do pai.
     pub fn full_width(mut self) -> Self {
         self.full_width = true;
+        self
+    }
+
+    /// Brilho de botão de execução (faixa de luz por shader e aura na cor da variante); só anima
+    /// habilitado. Sem a feature `shaders` ou com `reduce_motion` fica só a aura. Com o shader
+    /// o fundo não muda no hover (o texto muda).
+    pub fn glow(mut self, on: bool) -> Self {
+        self.glow = on;
         self
     }
 
@@ -126,6 +141,7 @@ impl<V: 'static> Component<V> for Button<V> {
                 e = e.focus(move |s| focus_ring(s, ring));
             }
         }
+        let mut e = super::glow::apply(e, theme, &c, self.glow, self.disabled, cx.reduce_motion());
         e.on_click = self.on_click;
         e.children(self.icon).when(!self.label.is_empty(), |e| e.child(text(self.label))).children(self.trailing)
     }

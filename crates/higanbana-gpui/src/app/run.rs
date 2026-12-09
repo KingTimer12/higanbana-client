@@ -3,6 +3,7 @@
 use super::measurer::GpuMeasurer;
 use super::{overlay, App, View};
 use crate::anim::Animator;
+use crate::cx::services::Services;
 use crate::cx::{Inbox, RenderCx, Tasks, Timers};
 use crate::error::Result;
 use crate::geometry::Size;
@@ -24,6 +25,10 @@ pub(super) enum Dirty {
 
 pub(super) struct Runner<'c, V> {
     pub ctx: &'c Context,
+    /// Serviços instalados na thread (medidor de `cx.measure_text`).
+    pub services: std::rc::Rc<Services>,
+    /// Escala do medidor dos serviços (segue `scale`).
+    pub text_scale: std::rc::Rc<std::cell::Cell<f32>>,
     pub win: Window<'c>,
     pub view: V,
     pub tree: Tree<V>,
@@ -39,7 +44,7 @@ pub(super) struct Runner<'c, V> {
     pub vsync: bool,
     /// O último present foi ocluído (ver `Window::occluded`): o vsync não está freando.
     pub occluded: bool,
-    animator: Animator,
+    pub animator: Animator,
     pub timers: Timers,
     /// Tarefas em segundo plano aguardando resultado.
     pub tasks: Tasks,
@@ -57,11 +62,30 @@ pub(super) struct Runner<'c, V> {
     pub window_state: WindowState,
     /// Últimas regiões publicadas (só republica se mudarem).
     pub regions: Vec<HitRegion>,
+    /// Último modo secreto enviado à janela (`sync_text_input`).
+    pub text_secret: bool,
+    /// O movimento reduzido acompanha o sistema (o app não fixou um valor).
+    pub motion_follows_system: bool,
+    /// Último tema escuro do sistema conhecido (`cx.system_dark()`).
+    pub system_dark: bool,
+    /// Par (claro, escuro) seguido quando o tema do sistema muda (`App::system_theme`).
+    pub system_theme: Option<(Theme, Theme)>,
+    /// Cross-fade de tema em curso (`start_theme_fade`).
+    pub theme_fade: super::theme_fade::ThemeFader,
 }
 
 pub(super) fn run<V: View>(mut app: App, options: WindowOptions, view: V) -> Result<()> {
-    let ctx = Context::new(app.backend)?;
+    let ctx = std::rc::Rc::new(Context::new(app.backend)?);
+    let system_dark = crate::gfx::system_dark();
+    if let Some((light, dark)) = &app.system_theme {
+        app.theme = if system_dark { dark.clone() } else { light.clone() };
+    }
     super::fonts::install(&ctx, &app.font_dirs, &mut app.theme);
+    if let Some((light, dark)) = app.system_theme.as_mut() {
+        // Mesma reserva de família do tema inicial, já com as fontes do app somadas.
+        light.typography.family = super::fonts::pick_family(light.typography.family, |f| ctx.has_font_family(f));
+        dark.typography.family = super::fonts::pick_family(dark.typography.family, |f| ctx.has_font_family(f));
+    }
     let win = Window::new(&ctx, &options)?;
     if let Some(f) = app.on_window {
         f(win.native_handle());
@@ -70,7 +94,14 @@ pub(super) fn run<V: View>(mut app: App, options: WindowOptions, view: V) -> Res
     if let Some(i) = inbox.as_mut() {
         i.attach(win.waker());
     }
+    let text_scale = std::rc::Rc::new(std::cell::Cell::new(win.scale()));
+    let measurer = super::measurer::SharedGpuMeasurer { ctx: ctx.clone(), scale: text_scale.clone() };
+    let services = std::rc::Rc::new(Services::new(measurer, app.theme.typography.family));
+    // Desinstala depois do `Runner` e antes do último `Rc` do contexto cair.
+    let _services = crate::cx::services::install(services.clone());
     let mut r = Runner {
+        services,
+        text_scale,
         ctx: &ctx,
         scale: win.scale(),
         viewport: win.logical_size(),
@@ -96,8 +127,16 @@ pub(super) fn run<V: View>(mut app: App, options: WindowOptions, view: V) -> Res
         repaint: None,
         window_state: WindowState::default(),
         regions: Vec::new(),
+        text_secret: false,
+        motion_follows_system: app.reduce_motion.is_none(),
+        system_dark,
+        system_theme: app.system_theme,
+        theme_fade: Default::default(),
     };
     r.window_state = r.win.state();
+    r.services.window.set(r.win.raw());
+    r.animator.set_reduce_motion(app.reduce_motion.unwrap_or_else(crate::gfx::system_reduce_motion));
+    r.tree.keymap.apply(app.keymap_ops);
     loop {
         r.frame();
         let mut next = match r.deadline() {
@@ -116,6 +155,13 @@ pub(super) fn run<V: View>(mut app: App, options: WindowOptions, view: V) -> Res
     }
 }
 
+impl<V> Drop for Runner<'_, V> {
+    fn drop(&mut self) {
+        // A janela cai logo depois: `cx.window_placement()` passa a devolver `None`.
+        self.services.window.set(std::ptr::null_mut());
+    }
+}
+
 impl<V: View> Runner<'_, V> {
     pub fn mark(&mut self, d: Dirty) {
         self.dirty = self.dirty.max(d);
@@ -128,19 +174,22 @@ impl<V: View> Runner<'_, V> {
 
     /// Chama `View::render` com foco e animações; agenda o próximo frame se algo anima.
     fn render(&mut self, now: Instant, measurer: &mut GpuMeasurer<'_>) {
-        let base = self.base_text();
         self.animator.begin();
+        self.step_theme_fade(now);
+        let base = self.base_text();
         let mut cx = RenderCx::new(&self.theme, self.ctx.backend(), &self.backends, self.ctx.stats(), &mut self.animator)
             .with_focus(self.tree.focus_info());
         cx.now = now;
+        cx.system_dark = self.system_dark;
         cx.window = self.window_state;
         cx.viewport = self.viewport;
         cx.scale = self.scale;
         cx.waker = self.win.waker();
-        cx.scroll = self.tree.scroll_states();
-        cx.scroll_view = self.tree.scroll_views();
+        (cx.scroll, cx.scroll_view, cx.scroll_xy) = self.tree.scroll_info();
         cx.bounds = self.tree.tracked_bounds();
         cx.hovered = self.tree.hovered_ids();
+        cx.drag = self.tree.drag_info();
+        cx.file_drag = self.tree.file_drag_info();
         let root = self.view.render(&mut cx);
         let wake = cx.wake;
         let waker = cx.waker.clone();
@@ -162,6 +211,31 @@ impl<V: View> Runner<'_, V> {
         }
         if next == Some(std::time::Duration::ZERO) {
             self.request_frame(now);
+        }
+    }
+
+    /// Começa um cross-fade do tema mostrado agora (mesmo no meio de outro fade) até `to`.
+    pub(super) fn start_theme_fade(&mut self, to: Theme) {
+        if self.theme_fade.start(&self.theme, to) {
+            self.mark(Dirty::Rebuild);
+        }
+    }
+
+    /// Avança o fade (entre `Animator::begin` e `end`).
+    fn step_theme_fade(&mut self, now: Instant) {
+        if let Some(theme) = self.theme_fade.step(&mut self.animator, now) {
+            self.services.family.set(theme.typography.family);
+            self.theme = theme;
+        }
+    }
+
+    /// Liga o modo secreto da janela (sem IME / entrada segura) só enquanto o foco está
+    /// num campo de senha; o core ignora chamadas repetidas.
+    fn sync_text_input(&mut self) {
+        let secret = self.tree.focused_secret_field();
+        if secret != self.text_secret {
+            self.text_secret = secret;
+            self.win.set_text_input_secret(secret);
         }
     }
 
@@ -198,7 +272,8 @@ impl<V: View> Runner<'_, V> {
         }
         self.dirty = Dirty::Clean;
         // Listas virtuais roladas por código mudam os itens: reconstrói no próximo frame.
-        if self.tree.take_scroll_rerender() {
+        // Overlay abriu/fechou e moveu o foco: renderiza de novo com o foco novo.
+        if self.tree.take_scroll_rerender() | self.tree.take_focus_moved() {
             self.mark(Dirty::Rebuild);
         }
         let visible = self.tree.take_visible();
@@ -209,6 +284,7 @@ impl<V: View> Runner<'_, V> {
             }
             self.apply(cx);
         }
+        self.sync_text_input();
         self.blink = self.tree.next_blink(now);
         self.tree.resolve_icons(self.scale);
         self.images.prepare(&self.tree);

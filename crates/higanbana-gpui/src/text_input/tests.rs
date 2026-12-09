@@ -20,7 +20,7 @@ fn key(k: Key) -> KeyEvent {
 }
 
 fn with(k: Key, ctrl: bool, shift: bool) -> KeyEvent {
-    KeyEvent::new(k, Modifiers { ctrl, shift, alt: false })
+    KeyEvent::new(k, Modifiers { ctrl, shift, meta: ctrl && cfg!(target_os = "macos"), ..Modifiers::default() })
 }
 
 fn typed(s: &str) -> TextInputState {

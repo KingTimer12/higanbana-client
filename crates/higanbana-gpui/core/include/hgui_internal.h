@@ -38,9 +38,28 @@ int hg__detect_dll(const wchar_t* name);
 /* 1 se há adaptador de hardware; escreve o nome em info->adapter (info pode ser NULL). */
 int hg__detect_adapter(hg_backend_info* info);
 
+/* ---- Área de transferência (CF_HTML, puro) ------------------------------ */
+/* Monta o CF_HTML do Windows em volta de `fragment` (UTF-8): cabeçalho "Version:0.9" com
+ * StartHTML/EndHTML/StartFragment/EndFragment em bytes desde o início. Devolve o tamanho
+ * total (sem terminador); escreve em `out` só se `cap` cabe o total + 1 (com '\0'). */
+size_t hg__cf_html_build(const char* fragment, size_t len, char* out, size_t cap);
+/* Acha o fragmento num CF_HTML (StartFragment/EndFragment). 1 = achou, em [*start, *end). */
+int    hg__cf_html_fragment(const char* cf, size_t len, size_t* start, size_t* end);
+
+/* ---- Shell (puro) ---------------------------------------------------------- */
+/* 1 se `url` começa com um esquema de URL (RFC 3986: letra, depois letras/dígitos/+-. e ':')
+ * de 2 letras ou mais (exclui "C:\\...") e diferente de "file:". */
+int hg__url_has_scheme(const char* url);
+
 /* ---- Janela (testes) -------------------------------------------------- */
 void hg__window_inject_resize(hg_window* win, uint32_t width, uint32_t height);
 void hg__window_request_close(hg_window* win);
+/* Enfileira HG_EVENT_APPEARANCE com estes valores (como se o sistema tivesse mudado). */
+void hg__window_inject_appearance(hg_window* win, int dark, int reduce_motion);
+/* Enfileira FILE_HOVER/FILE_DROP (com `count` caminhos UTF-8 terminados em zero) ou
+ * FILE_LEAVE, como se o SO tivesse arrastado arquivos. x/y em pixels lógicos. */
+hg_result hg__window_inject_file(hg_window* win, hg_event_kind kind, float x, float y,
+                                 const char* const* paths_utf8, uint32_t count);
 /* Troca a HWND por uma idêntica (como na troca para OpenGL). */
 hg_result hg__window_recreate_hwnd(hg_window* win);
 /* Lê um pixel (BGRA8) do backbuffer atual; chamar entre submit e end. */

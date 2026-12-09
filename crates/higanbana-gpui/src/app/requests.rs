@@ -29,7 +29,16 @@ impl<V: View> Runner<'_, V> {
         }
         let now = Instant::now();
         if let Some(theme) = cx.theme.take() {
+            // Tema fixo: para de seguir o sistema e corta um fade em curso.
+            self.system_theme = None;
+            self.theme_fade.cancel();
+            self.services.family.set(theme.typography.family);
             self.theme = theme;
+        }
+        if let Some((light, dark)) = cx.system_theme.take() {
+            let to = if self.system_dark { dark.clone() } else { light.clone() };
+            self.system_theme = Some((light, dark));
+            self.start_theme_fade(to);
         }
         if let Some(kind) = cx.switch_to {
             match self.ctx.switch_backend(kind) {
@@ -42,6 +51,18 @@ impl<V: View> Runner<'_, V> {
                 Ok(()) => {}
             }
         }
+        if let Some(on) = cx.reduce_motion {
+            // Valor explícito do app: deixa de seguir o sistema.
+            self.motion_follows_system = false;
+            self.animator.set_reduce_motion(on);
+        }
+        if !cx.keymap_ops.is_empty() {
+            self.tree.keymap.apply(std::mem::take(&mut cx.keymap_ops));
+        }
+        if let Some(t) = cx.title.take()
+            && let Err(e) = self.win.set_title(&t) {
+                eprintln!("higanbana-gpui: título: {e}");
+            }
         for c in cx.window_commands.drain(..) {
             self.win.command(c);
         }

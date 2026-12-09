@@ -197,7 +197,7 @@ fn scaled_text_field_click_maps_to_layout_space() {
 }
 
 fn ctrl(k: Key) -> KeyEvent {
-    KeyEvent::new(k, Modifiers { ctrl: true, ..Modifiers::default() })
+    KeyEvent::new(k, Modifiers::platform_command())
 }
 
 fn root_with_shortcut(inner: Element<V>) -> Element<V> {

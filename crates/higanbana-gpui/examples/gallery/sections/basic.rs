@@ -119,7 +119,8 @@ pub fn skeleton(_: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gall
     let t1 = Skeleton::new("sk-t1").w(240.0).h(16.0).render(cx);
     let t2 = Skeleton::new("sk-t2").w(160.0).h(16.0).render(cx);
     let card = div().flex_col().gap(10.0).child(cover).child(t1).child(t2);
-    vec![preview(cx, "Perfil", profile), preview(cx, "Card", card)]
+    let pulse = Skeleton::new("sk-pulso").w(240.0).h(16.0).pulse().render(cx);
+    vec![preview(cx, "Perfil", profile), preview(cx, "Card", card), preview(cx, "Fallback sem shader (pulso de opacidade)", pulse)]
 }
 
 pub fn avatar(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gallery>> {
@@ -191,7 +192,7 @@ pub fn kit_extras(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Ga
     let gatilho = Button::new("galeria-ordenar", ORDENS[v.ordem]).variant(Variant::Outline).render(cx);
     let mut menu = DropdownMenu::new("galeria-menu", &v.menu, |g: &mut Gallery| &mut g.menu, gatilho);
     for (i, o) in ORDENS.iter().enumerate() {
-        menu = menu.item(*o, i == v.ordem, move |g: &mut Gallery, _| g.ordem = i);
+        menu = menu.item(MenuItem::radio(*o, i == v.ordem, move |g: &mut Gallery, _| g.ordem = i));
     }
     let menu = menu.render(cx);
     let sub = TabBar::new("galeria-abas", v.aba, |g: &mut Gallery, i, _| g.aba = i).underline().tab("Sobre").tab("Episódios 12").tab("Relacionados").render(cx);

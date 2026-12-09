@@ -102,7 +102,7 @@ fn text_area_submit_counter_and_limit() {
     for c in "olá".chars() {
         t.char_input(c, &mut v, &mut EventCx::default());
     }
-    let ctrl = Modifiers { ctrl: true, ..Modifiers::default() };
+    let ctrl = Modifiers::platform_command();
     t.key_down(&KeyEvent::new(Key::Enter, ctrl), &mut v, &mut EventCx::default());
     assert_eq!(v.sent, ["olá"]);
     assert_eq!(v.s.text(), "olá", "Ctrl+Enter não quebra linha");
@@ -162,7 +162,7 @@ fn ctrl_k_edits_link_and_ctrl_click_opens_it() {
     let mut t = build(rich(&v));
     t.focus("re");
     v.s.set_selection(5..9);
-    let ctrl = Modifiers { ctrl: true, ..Modifiers::default() };
+    let ctrl = Modifiers::platform_command();
     t.key_down(&KeyEvent::new(Key::Char('k'), ctrl), &mut v, &mut EventCx::default());
     assert!(v.s.link_editor_open());
     rebuild(&mut t, rich(&v));

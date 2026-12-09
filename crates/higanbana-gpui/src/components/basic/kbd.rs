@@ -5,14 +5,22 @@ use crate::element::{div, text, Element};
 use crate::style::Styled;
 
 /// `Kbd::new("ctrl-k")`: teclas separadas por `-`, modificadores antes.
+/// `Kbd::keystroke(&ks)`: o mesmo texto de `Keystroke::display` (`⌘⇧K` × `Ctrl+Shift+K`).
 pub struct Kbd {
     stroke: String,
+    /// Texto pronto (`keystroke`); `None` = deriva de `stroke` com `label`.
+    pub(crate) label: Option<String>,
     outline: bool,
 }
 
 impl Kbd {
     pub fn new(stroke: impl Into<String>) -> Self {
-        Kbd { stroke: stroke.into(), outline: false }
+        Kbd { stroke: stroke.into(), label: None, outline: false }
+    }
+
+    /// A partir de um `Keystroke` já validado (o mesmo usado em `App::bind`).
+    pub fn keystroke(ks: &crate::input::Keystroke) -> Self {
+        Kbd { stroke: String::new(), label: Some(ks.display()), outline: false }
     }
 
     /// Com borda e fundo do tema (variante `outline` do kit).
@@ -80,7 +88,7 @@ impl<V> Component<V> for Kbd {
             .text_color(t.muted_foreground)
             .text_size(t.typography.xs)
             .whitespace_nowrap()
-            .child(text(Self::label(&self.stroke)));
+            .child(text(self.label.unwrap_or_else(|| Self::label(&self.stroke))));
         if self.outline {
             e.border(1.0, t.border).bg(t.background)
         } else {

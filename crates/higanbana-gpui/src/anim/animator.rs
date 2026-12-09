@@ -54,6 +54,8 @@ pub struct Animator {
     active: bool,
     /// Menor intervalo pedido pelos tweens ativos com `fps`.
     slow: Option<std::time::Duration>,
+    /// Movimento reduzido: tudo vai direto ao alvo, sem tween nem frames.
+    reduce_motion: bool,
 }
 
 impl Animator {
@@ -84,6 +86,20 @@ impl Animator {
         self.slow
     }
 
+    /// Liga/desliga o movimento reduzido. Ligado, `value`/`animate` devolvem o alvo,
+    /// `presence` vira `Some(1.0)`/`None` sem fade e laços ficam parados; os tweens em
+    /// curso são descartados (ao desligar, nada salta do meio de uma animação velha).
+    pub fn set_reduce_motion(&mut self, on: bool) {
+        self.reduce_motion = on;
+        if on {
+            self.tweens.clear();
+        }
+    }
+
+    pub fn reduce_motion(&self) -> bool {
+        self.reduce_motion
+    }
+
     pub fn len(&self) -> usize {
         self.tweens.len()
     }
@@ -109,6 +125,9 @@ impl Animator {
 
     /// Como `value`, para qualquer `Animatable` (cor, ponto, retângulo...).
     pub fn animate<T: Animatable>(&mut self, key: ElementId, from: T, target: T, transition: Transition, now: Instant) -> T {
+        if self.reduce_motion {
+            return target;
+        }
         let (from, target) = (from.to_arr(), target.to_arr());
         let g = self.generation;
         let t = self.tweens.entry(key).or_insert(Tween { from, to: target, v0: [0.0; 4], start: now, transition, seen: g });
@@ -156,6 +175,51 @@ mod tests {
         a.end();
         a.begin();
         assert_eq!(a.next_frame(), None);
+    }
+
+    #[test]
+    fn reduce_motion_vai_direto_ao_alvo_sem_frames() {
+        let t0 = Instant::now();
+        let mut a = Animator::default();
+        a.set_reduce_motion(true);
+        a.begin();
+        assert_eq!(a.value(key(), 0.0, 1.0, Transition::ms(100), t0), 1.0, "tween");
+        assert_eq!(a.value(ElementId::from("m"), 0.0, 1.0, Transition::spring(170.0, 26.0), t0), 1.0, "mola");
+        assert_eq!(a.value(ElementId::from("d"), 0.0, 1.0, Transition::ms(100).delay(500), t0), 1.0, "atraso");
+        let p = a.animate(ElementId::from("pt"), crate::geometry::point(0.0, 0.0), crate::geometry::point(3.0, 4.0), Transition::ms(100), t0);
+        assert_eq!(p, crate::geometry::point(3.0, 4.0));
+        assert!(!a.is_active() && a.next_frame().is_none() && a.is_empty());
+    }
+
+    #[test]
+    fn reduce_motion_laco_parado_sem_frames() {
+        // O que `cx.animate_loop` pede: 0 -> 1 para sempre (com fps ou não).
+        let t0 = Instant::now();
+        let mut a = Animator::default();
+        a.set_reduce_motion(true);
+        for (i, tr) in [Transition::ms(800), Transition::ms(800).fps(15)].into_iter().enumerate() {
+            a.begin();
+            let tr = tr.repeat(super::super::Repeat::Forever).yoyo();
+            assert_eq!(a.value(key(), 0.0, 1.0, tr, t0 + Duration::from_millis(i as u64 * 300)), 1.0);
+            assert_eq!(a.next_frame(), None, "nunca agenda frame");
+            a.end();
+        }
+    }
+
+    #[test]
+    fn ligar_reduce_motion_no_meio_encerra_e_desligar_volta_a_animar() {
+        let t0 = Instant::now();
+        let tr = Transition::ms(100).easing(super::super::Easing::Linear);
+        let mut a = Animator::default();
+        a.begin();
+        a.value(key(), 0.0, 1.0, tr, t0);
+        a.set_reduce_motion(true);
+        assert_eq!(a.value(key(), 0.0, 1.0, tr, t0 + Duration::from_millis(50)), 1.0);
+        a.set_reduce_motion(false);
+        a.begin();
+        assert_eq!(a.value(key(), 1.0, 1.0, tr, t0), 1.0, "parado no alvo");
+        a.value(key(), 1.0, 0.0, tr, t0);
+        assert!(a.is_active(), "desligado: anima de novo");
     }
 
     #[test]

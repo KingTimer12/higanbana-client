@@ -89,8 +89,10 @@ pub(super) fn paint_code<V>(out: &mut Layered<'_>, n: &Node<V>, c: &CodeNode, fo
     }
     let (cw, lh, gw, pad) = (c.cell_w * k, c.line_h * k, c.gutter_w * k, d.padding * k);
     let text_left = content.origin.x + gw;
-    let x0 = text_left + pad - c.scroll.0 * k;
-    let y0 = content.origin.y + pad - c.scroll.1 * k;
+    // Rolagem suave: no meio da animação, o que está na tela é `anim.at(now)`.
+    let scroll = c.anim.map_or(c.scroll, |a| a.at(now));
+    let x0 = text_left + pad - scroll.0 * k;
+    let y0 = content.origin.y + pad - scroll.1 * k;
     let first = ((vis.origin.y - y0) / lh).floor().max(0.0) as usize;
     let last = (((vis.bottom() - y0) / lh).ceil().max(0.0) as usize).min(snap.line_count());
     let col_first = ((vis.origin.x.max(text_left) - x0) / cw).floor().max(0.0) as usize;
@@ -152,8 +154,11 @@ pub(super) fn paint_code<V>(out: &mut Layered<'_>, n: &Node<V>, c: &CodeNode, fo
             draw_line(out, c, &g, &fonts, line, opacity);
         }
     }
-    if focused && caret_on(d.epoch, now) && g.lines.contains(&caret_line) {
-        let r = Rect::new(g.x(caret_col) - 0.5 * k, g.line_top(caret_line) + g.dy - k, (2.0 * k).max(1.5), g.text_h + 2.0 * k);
+    // Cursor suave: `(coluna, linha)` fracionários vindos do componente; senão, a célula exata.
+    let (cx_col, cy_line) = d.smooth_caret.unwrap_or((caret_col as f32, caret_line as f32));
+    let caret_row = cy_line.floor().max(0.0) as usize;
+    if focused && caret_on(d.epoch, now) && (g.lines.contains(&caret_line) || g.lines.contains(&caret_row)) {
+        let r = Rect::new(g.x0 + cx_col * g.cw - 0.5 * k, g.y0 + cy_line * g.lh + g.dy - k, (2.0 * k).max(1.5), g.text_h + 2.0 * k);
         out.quad(&Quad { rect: r, fill: fade(d.colors.caret), ..Quad::default() });
     }
     out.pop_clip();
@@ -190,14 +195,14 @@ pub(super) fn paint_code<V>(out: &mut Layered<'_>, n: &Node<V>, c: &CodeNode, fo
     if c.max.1 > 0.0 {
         let h = content.size.height;
         let thumb = (h * h / (h + c.max.1 * k)).max(16.0).min(h);
-        let y = content.origin.y + (h - thumb) * (c.scroll.1 / c.max.1);
+        let y = content.origin.y + (h - thumb) * (scroll.1 / c.max.1);
         let r = Rect::new(content.right() - SCROLLBAR_W - 2.0, y, SCROLLBAR_W, thumb);
         out.quad(&Quad { rect: r, fill: bar, radius: Corners::all(SCROLLBAR_W / 2.0), ..Quad::default() });
     }
     if c.max.0 > 0.0 {
         let w = (content.right() - text_left).max(0.0);
         let thumb = (w * w / (w + c.max.0 * k)).max(16.0).min(w);
-        let x = text_left + (w - thumb) * (c.scroll.0 / c.max.0);
+        let x = text_left + (w - thumb) * (scroll.0 / c.max.0);
         let r = Rect::new(x, content.bottom() - SCROLLBAR_W - 2.0, thumb, SCROLLBAR_W);
         out.quad(&Quad { rect: r, fill: bar, radius: Corners::all(SCROLLBAR_W / 2.0), ..Quad::default() });
     }

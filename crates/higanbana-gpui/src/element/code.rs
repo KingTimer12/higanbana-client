@@ -116,6 +116,10 @@ pub(crate) struct CodeData {
     /// x (janela) onde o gutter termina, escrito pela árvore a cada layout; os
     /// handlers de mouse usam para saber se o clique caiu nele.
     pub gutter_edge: Rc<Cell<f32>>,
+    /// Rolagem até o cursor com easing (já resolvida contra `reduce_motion`).
+    pub smooth: bool,
+    /// Posição animada do cursor `(coluna, linha)` em células; `None` = no lugar exato.
+    pub smooth_caret: Option<(f32, f32)>,
 }
 
 /// Editor de código ligado a `state` (lido agora) e a `lens` (onde achar o estado
@@ -148,6 +152,8 @@ pub fn code_view<V: 'static>(
         rulers: Vec::new(),
         line_markers: Vec::new(),
         gutter_edge: Rc::new(Cell::new(f32::NEG_INFINITY)),
+        smooth: false,
+        smooth_caret: None,
     };
     let edge = data.gutter_edge.clone();
     let mut e = element(Kind::Code(Box::new(data)), Default::default());
@@ -275,6 +281,22 @@ impl<V> Element<V> {
         if let Some(d) = self.code() {
             marks.sort_by_key(|m| m.0);
             d.line_markers = marks;
+        }
+        self
+    }
+
+    /// Rolagem até o cursor com easing (padrão: não; o componente já desliga com `reduce_motion`).
+    pub fn smooth_scroll(mut self, on: bool) -> Self {
+        if let Some(d) = self.code() {
+            d.smooth = on;
+        }
+        self
+    }
+
+    /// Cursor desenhado em `(coluna, linha)` fracionários (animado pelo componente).
+    pub fn smooth_caret(mut self, pos: Option<(f32, f32)>) -> Self {
+        if let Some(d) = self.code() {
+            d.smooth_caret = pos;
         }
         self
     }

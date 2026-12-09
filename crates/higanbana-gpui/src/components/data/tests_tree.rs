@@ -1,0 +1,455 @@
+//! Testes da TreeView: achatamento, filtro, cache, seleção, teclado e render virtualizado.
+use super::*;
+use crate::anim::Animator;
+use crate::components::basic::Component;
+use crate::cx::{EventCx, RenderCx};
+use crate::gfx::{BackendKind, Stats};
+use crate::input::{Key, KeyEvent};
+use crate::layout::FakeMeasurer;
+use crate::prelude::*;
+use crate::{size, Modifiers, MouseButton, Point, TextStyle, Tree};
+use std::cell::Cell;
+use std::collections::{HashMap, HashSet};
+
+/// Árvore de teste: pai → filhos, rótulos e estados especiais.
+#[derive(Default)]
+struct Data {
+    kids: HashMap<NodeId, Vec<NodeId>>,
+    names: HashMap<NodeId, String>,
+    loading: HashSet<NodeId>,
+    error: HashSet<NodeId>,
+    more: HashMap<NodeId, usize>,
+}
+
+impl Data {
+    fn add(&mut self, parent: Option<NodeId>, id: NodeId, name: &str) {
+        self.names.insert(id, name.to_owned());
+        if let Some(p) = parent {
+            self.kids.entry(p).or_default().push(id);
+        }
+    }
+
+    fn children(&self, id: NodeId) -> Children<'_> {
+        if self.loading.contains(&id) {
+            return Children::Loading;
+        }
+        if self.error.contains(&id) {
+            return Children::Error("sem conexão");
+        }
+        match (self.kids.get(&id), self.more.get(&id)) {
+            (Some(k), Some(&m)) => Children::Partial(k, m),
+            (Some(k), None) => Children::Nodes(k),
+            (None, _) => Children::Leaf,
+        }
+    }
+
+    fn label(&self, id: NodeId) -> &str {
+        self.names.get(&id).map_or("", String::as_str)
+    }
+}
+
+/// 1 db { 2 public { 4 users, 5 orders }, 3 auth { 6 tokens } }, 7 log
+fn sample() -> (Data, Vec<NodeId>) {
+    let mut d = Data::default();
+    d.add(None, 1, "db");
+    d.add(Some(1), 2, "public");
+    d.add(Some(1), 3, "auth");
+    d.add(Some(2), 4, "users");
+    d.add(Some(2), 5, "Orders");
+    d.add(Some(3), 6, "tokens");
+    d.add(None, 7, "log");
+    (d, vec![1, 7])
+}
+
+fn flat(d: &Data, roots: &[NodeId], open: &[NodeId], filter: &str) -> Vec<(NodeId, u16, RowKind)> {
+    let open: HashSet<NodeId> = open.iter().copied().collect();
+    flatten(roots, |n| d.children(n), |n| d.label(n), &open, filter).into_iter().map(|r| (r.id, r.depth, r.kind)).collect()
+}
+
+fn ids(rows: &[(NodeId, u16, RowKind)]) -> Vec<NodeId> {
+    rows.iter().map(|r| r.0).collect()
+}
+
+const fn node(expandable: bool, expanded: bool) -> RowKind {
+    RowKind::Node { expandable, expanded, matched: false }
+}
+
+#[test]
+fn achata_so_o_que_esta_aberto() {
+    let (d, roots) = sample();
+    assert_eq!(flat(&d, &roots, &[], ""), [(1, 0, node(true, false)), (7, 0, node(false, false))]);
+    let r = flat(&d, &roots, &[1, 2], "");
+    assert_eq!(ids(&r), [1, 2, 4, 5, 3, 7]);
+    assert_eq!(r[2], (4, 2, node(false, false)));
+    assert_eq!(r[4], (3, 1, node(true, false)));
+    // Aberto dentro de fechado não aparece.
+    assert_eq!(ids(&flat(&d, &roots, &[2], "")), [1, 7]);
+    // Folha em `expanded` não ganha filhos.
+    assert_eq!(ids(&flat(&d, &roots, &[7], "")), [1, 7]);
+}
+
+#[test]
+fn linhas_sinteticas_de_carregando_erro_e_mais() {
+    let (mut d, roots) = sample();
+    d.loading.insert(2);
+    d.error.insert(3);
+    d.more.insert(1, 40);
+    let r = flat(&d, &roots, &[1, 2, 3], "");
+    assert_eq!(r, [
+        (1, 0, node(true, true)),
+        (2, 1, node(true, true)),
+        (2, 2, RowKind::Loading),
+        (3, 1, node(true, true)),
+        (3, 2, RowKind::Error),
+        (1, 1, RowKind::LoadMore(40)),
+        (7, 0, node(false, false)),
+    ]);
+    // `Partial` com 0 restantes não mostra a linha.
+    d.more.insert(1, 0);
+    assert!(!flat(&d, &roots, &[1], "").iter().any(|r| matches!(r.2, RowKind::LoadMore(_))));
+}
+
+#[test]
+fn filtro_mantem_ancestrais_e_ignora_caixa() {
+    let (d, roots) = sample();
+    // "ORD" casa "Orders": ancestrais abertos mesmo fechados no estado.
+    let r = flat(&d, &roots, &[], "ORD");
+    assert_eq!(ids(&r), [1, 2, 5]);
+    assert_eq!(r[0].2, RowKind::Node { expandable: true, expanded: true, matched: false });
+    assert_eq!(r[2].2, RowKind::Node { expandable: false, expanded: false, matched: true });
+    // Casa dois ramos.
+    assert_eq!(ids(&flat(&d, &roots, &[], "s")), [1, 2, 4, 5, 3, 6]);
+    // Nada casa.
+    assert!(flat(&d, &roots, &[1, 2, 3], "zzz").is_empty());
+    // Acerto expandido mostra os filhos sem filtro.
+    assert_eq!(ids(&flat(&d, &roots, &[2], "public")), [1, 2, 4, 5]);
+    assert_eq!(ids(&flat(&d, &roots, &[], "public")), [1, 2]);
+}
+
+#[test]
+fn filtro_e_trecho_destacado() {
+    assert!(matches_filter("Orders", "ord"));
+    assert!(matches_filter("qualquer", ""));
+    assert!(!matches_filter("users", "ord"));
+    assert_eq!(match_span("public.Orders", "ORD"), Some(7..10));
+    assert_eq!(match_span("x", ""), None);
+    // Não ASCII: faixa em bytes do texto original.
+    let s = "Ação Única";
+    let r = match_span(s, "única").expect("casa");
+    assert_eq!(&s[r], "Única");
+    assert!(matches_filter("CAFÉ", "café"));
+}
+
+#[test]
+fn cache_so_refaz_quando_abertos_filtro_ou_geracao_mudam() {
+    let (d, roots) = sample();
+    let calls = Cell::new(0);
+    let kids = |n| {
+        calls.set(calls.get() + 1);
+        d.children(n)
+    };
+    let mut s = TreeState::new();
+    let a = s.rows(0, &roots, kids, |n| d.label(n));
+    let b = s.rows(0, &roots, kids, |n| d.label(n));
+    assert!(std::rc::Rc::ptr_eq(&a, &b));
+    assert_eq!(s.flatten_count(), 1);
+    let before = calls.get();
+    s.rows(0, &roots, kids, |n| d.label(n));
+    assert_eq!(calls.get(), before, "repouso não consulta os filhos");
+    s.expand(1);
+    assert_eq!(s.rows(0, &roots, kids, |n| d.label(n)).len(), 4);
+    assert_eq!(s.flatten_count(), 2);
+    assert!(!s.set_filter(""), "mesmo filtro não invalida");
+    s.rows(0, &roots, kids, |n| d.label(n));
+    assert_eq!(s.flatten_count(), 2);
+    s.set_filter("ORD");
+    assert_eq!(s.filter(), "ord");
+    s.rows(0, &roots, kids, |n| d.label(n));
+    assert_eq!(s.flatten_count(), 3);
+    s.rows(1, &roots, kids, |n| d.label(n));
+    assert_eq!(s.flatten_count(), 4, "geração nova refaz");
+    assert!(!s.collapse(99), "fechar o que não estava aberto não invalida");
+    s.rows(1, &roots, kids, |n| d.label(n));
+    assert_eq!(s.flatten_count(), 4);
+}
+
+fn rows_of(s: &TreeState, d: &Data, roots: &[NodeId]) -> std::rc::Rc<[FlatRow]> {
+    s.rows(0, roots, |n| d.children(n), |n| d.label(n))
+}
+
+fn cmd() -> Modifiers {
+    Modifiers::platform_command()
+}
+
+fn shift() -> Modifiers {
+    Modifiers { shift: true, ..Modifiers::default() }
+}
+
+#[test]
+fn selecao_com_ctrl_e_shift_sobre_a_lista_achatada() {
+    let (d, roots) = sample();
+    let mut s = TreeState::new();
+    s.set_expanded([1, 2, 3]);
+    let rows = rows_of(&s, &d, &roots); // 1 2 4 5 3 6 7
+    s.click(2, Mode::Replace, &rows);
+    s.click(3, Mode::Extend, &rows);
+    assert_eq!(s.selected.iter().copied().collect::<Vec<_>>(), [2, 3, 4, 5]);
+    s.click(7, Mode::Toggle, &rows);
+    assert!(s.is_selected(7) && s.anchor == Some(7));
+    s.click(7, Mode::Toggle, &rows);
+    assert!(!s.is_selected(7));
+    // AddExtend soma a faixa desde a âncora (7) até 6.
+    s.click(2, Mode::Replace, &rows);
+    s.click(7, Mode::Toggle, &rows);
+    s.click(6, Mode::AddExtend, &rows);
+    assert_eq!(s.selected.iter().copied().collect::<Vec<_>>(), [2, 6, 7]);
+    assert_eq!(Mode::from_modifiers(cmd()), Mode::Toggle);
+    assert_eq!(Mode::from_modifiers(shift()), Mode::Extend);
+    s.select_all(&rows);
+    assert_eq!(s.selected.len(), 7);
+}
+
+fn key(s: &mut TreeState, rows: &[FlatRow], k: Key, mods: Modifiers) -> TreeKey {
+    s.key(&KeyEvent::new(k, mods), rows, 3)
+}
+
+#[test]
+fn setas_movem_abrem_fecham_e_sobem_ao_pai() {
+    let (d, roots) = sample();
+    let mut s = TreeState::new();
+    let none = Modifiers::default();
+    let rows = rows_of(&s, &d, &roots);
+    assert_eq!(key(&mut s, &rows, Key::Down, none), TreeKey::Moved(0), "sem foco vai ao primeiro");
+    assert_eq!(key(&mut s, &rows, Key::Right, none), TreeKey::Expanded(1));
+    let rows = rows_of(&s, &d, &roots); // 1 2 3 7
+    assert_eq!(key(&mut s, &rows, Key::Right, none), TreeKey::Moved(1), "aberto: vai ao primeiro filho");
+    assert_eq!(s.focus, Some(2));
+    assert_eq!(key(&mut s, &rows, Key::Right, none), TreeKey::Expanded(2));
+    let rows = rows_of(&s, &d, &roots); // 1 2 4 5 3 7
+    assert_eq!(key(&mut s, &rows, Key::Down, none), TreeKey::Moved(2));
+    assert_eq!(key(&mut s, &rows, Key::Right, none), TreeKey::Ignored, "folha");
+    assert_eq!(key(&mut s, &rows, Key::Left, none), TreeKey::Moved(1), "folha: sobe ao pai");
+    assert_eq!(key(&mut s, &rows, Key::Left, none), TreeKey::Collapsed(2));
+    let rows = rows_of(&s, &d, &roots); // 1 2 3 7
+    assert_eq!(key(&mut s, &rows, Key::End, none), TreeKey::Moved(3));
+    assert_eq!(key(&mut s, &rows, Key::Down, none), TreeKey::Moved(3), "preso no fim");
+    assert_eq!(key(&mut s, &rows, Key::Home, none), TreeKey::Moved(0));
+    assert_eq!(key(&mut s, &rows, Key::Left, none), TreeKey::Collapsed(1));
+    let rows = rows_of(&s, &d, &roots);
+    assert_eq!(key(&mut s, &rows, Key::Left, none), TreeKey::Ignored, "raiz fechada");
+    assert_eq!(key(&mut s, &rows, Key::Enter, none), TreeKey::Activate(1));
+}
+
+#[test]
+fn shift_estende_e_page_anda_uma_pagina() {
+    let (d, roots) = sample();
+    let mut s = TreeState::new();
+    s.set_expanded([1, 2, 3]);
+    let rows = rows_of(&s, &d, &roots); // 1 2 4 5 3 6 7
+    s.click(2, Mode::Replace, &rows);
+    key(&mut s, &rows, Key::Down, shift());
+    key(&mut s, &rows, Key::Down, shift());
+    assert_eq!(s.selected.iter().copied().collect::<Vec<_>>(), [2, 4, 5]);
+    assert_eq!(s.anchor, Some(2));
+    key(&mut s, &rows, Key::Up, shift());
+    assert_eq!(s.selected.len(), 2);
+    assert_eq!(key(&mut s, &rows, Key::PageDown, Modifiers::default()), TreeKey::Moved(5));
+    assert_eq!(s.selected.len(), 1);
+    assert_eq!(key(&mut s, &rows, Key::PageUp, Modifiers::default()), TreeKey::Moved(2));
+    assert_eq!(key(&mut s, &rows, Key::Char('a'), cmd()), TreeKey::SelectAll);
+    assert_eq!(s.selected.len(), 7);
+}
+
+#[test]
+fn setas_pulam_linhas_sinteticas() {
+    let (mut d, roots) = sample();
+    d.loading.insert(2);
+    let mut s = TreeState::new();
+    s.set_expanded([1, 2]);
+    let rows = rows_of(&s, &d, &roots); // 1 2 (carregando) 3 7
+    s.click(2, Mode::Replace, &rows);
+    assert_eq!(key(&mut s, &rows, Key::Down, Modifiers::default()), TreeKey::Moved(3));
+    assert_eq!(s.focus, Some(3));
+    assert_eq!(key(&mut s, &rows, Key::Up, Modifiers::default()), TreeKey::Moved(1));
+    s.click(1, Mode::Replace, &rows);
+    s.click(3, Mode::Extend, &rows);
+    assert_eq!(s.selected.iter().copied().collect::<Vec<_>>(), [1, 2, 3], "faixa não inclui sintéticas");
+}
+
+#[test]
+fn type_ahead_cicla_pelas_iniciais() {
+    let (d, roots) = sample();
+    let mut s = TreeState::new();
+    s.set_expanded([1, 2, 3]);
+    let rows = rows_of(&s, &d, &roots); // db public users Orders auth tokens log
+    let none = Modifiers::default();
+    assert_eq!(key(&mut s, &rows, Key::Char('o'), none), TreeKey::Moved(3), "ignora caixa");
+    assert_eq!(key(&mut s, &rows, Key::Char('t'), none), TreeKey::Moved(5));
+    assert_eq!(key(&mut s, &rows, Key::Char('d'), none), TreeKey::Moved(0), "cicla ao início");
+    assert_eq!(s.typeahead, Some('d'));
+    assert_eq!(key(&mut s, &rows, Key::Char('z'), none), TreeKey::Ignored);
+    assert_eq!(s.focus, Some(1));
+    assert_eq!(key(&mut s, &rows, Key::Char('t'), cmd()), TreeKey::Ignored, "com command não é type-ahead");
+}
+
+#[test]
+fn soltar_por_tercos_da_linha() {
+    assert_eq!(DropPosition::from_fraction(0.0), DropPosition::Before);
+    assert_eq!(DropPosition::from_fraction(0.3), DropPosition::Before);
+    assert_eq!(DropPosition::from_fraction(0.5), DropPosition::Inside);
+    assert_eq!(DropPosition::from_fraction(0.7), DropPosition::After);
+    assert_eq!(DropPosition::from_fraction(1.0), DropPosition::After);
+}
+
+#[test]
+fn abrir_marca_a_entrada_e_fechar_nao() {
+    let mut s = TreeState::new();
+    assert!(s.toggle(5));
+    let e = s.entering.expect("entrando");
+    assert_eq!(e.parent, 5);
+    assert!(!s.toggle(5));
+    assert_eq!(s.entering, Some(e));
+    s.expand(6);
+    assert_eq!(s.entering.map(|e| (e.parent, e.serial)), Some((6, e.serial + 1)));
+}
+
+// ---- render ----
+
+/// 100 raízes × 1000 filhos: 100 100 linhas abertas.
+struct G {
+    tree: TreeState,
+    roots: Vec<NodeId>,
+    kids: Vec<Vec<NodeId>>,
+    toggled: Vec<(NodeId, bool)>,
+    menu: Option<NodeId>,
+    dropped: Vec<(Vec<NodeId>, NodeId, DropPosition)>,
+}
+
+fn big() -> G {
+    let roots: Vec<NodeId> = (0..100).collect();
+    let kids = (0..100u64).map(|r| (0..1000u64).map(|k| 1000 + r * 1000 + k).collect()).collect();
+    let mut tree = TreeState::new();
+    tree.set_expanded(roots.iter().copied());
+    G { tree, roots, kids, toggled: Vec::new(), menu: None, dropped: Vec::new() }
+}
+
+fn view(v: &G, cx: &mut RenderCx<'_, G>) -> Element<G> {
+    let t = TreeView::new("t", &v.tree, |v: &mut G| &mut v.tree, &v.roots, |n| if n < 100 { Children::Nodes(&v.kids[n as usize]) } else { Children::Leaf }, |n| format!("nó {n}").into())
+        .draggable(|_| true)
+        .on_toggle(|v: &mut G, n, open, _| v.toggled.push((n, open)))
+        .on_context_menu(|v: &mut G, n, _, _| v.menu = Some(n))
+        .on_drop(|v: &mut G, ids, target, pos, _| v.dropped.push((ids.to_vec(), target, pos)))
+        .render(cx);
+    div().size_full().child(t)
+}
+
+fn frame(tree: &mut Tree<G>, v: &G, anim: &mut Animator) {
+    let theme = Theme::dark();
+    anim.begin();
+    let mut cx = RenderCx::new(&theme, BackendKind::Auto, &[], Stats::default(), anim);
+    cx.load_tree_state(tree, size(800.0, 600.0));
+    let root = view(v, &mut cx);
+    drop(cx);
+    anim.end();
+    tree.rebuild(root, &TextStyle::default(), size(800.0, 600.0), &mut FakeMeasurer);
+}
+
+#[test]
+fn so_constroi_as_linhas_visiveis_em_cem_mil_nos() {
+    let (mut tree, mut anim) = (Tree::new(), Animator::default());
+    let v = big();
+    frame(&mut tree, &v, &mut anim);
+    frame(&mut tree, &v, &mut anim);
+    assert_eq!(v.tree.cached_rows().map(|r| r.len()), Some(100_100));
+    let n = tree.len();
+    assert!(n < 600, "{n} nós");
+    let list = TreeView::<G>::list_id("t");
+    tree.scroll_to(list, TREE_ROW_H * 50_000.0);
+    frame(&mut tree, &v, &mut anim);
+    assert!(tree.len() < 600);
+    assert_eq!(v.tree.flatten_count(), 1, "rolar não refaz o achatamento");
+}
+
+#[test]
+fn clique_escolhe_o_no_sob_o_ponteiro_e_botao_direito_abre_o_menu() {
+    let (mut tree, mut anim) = (Tree::new(), Animator::default());
+    let mut v = big();
+    frame(&mut tree, &v, &mut anim);
+    frame(&mut tree, &v, &mut anim);
+    let list = TreeView::<G>::list_id("t");
+    let b = tree.rect(tree.find(list).expect("lista"));
+    tree.scroll_to(list, TREE_ROW_H * 2000.0);
+    frame(&mut tree, &v, &mut anim);
+    // Linha 2002 = filho 1000 + 1·1000 + 999 da raiz 1? Linhas: raiz r em r·1001.
+    let p = Point { x: b.origin.x + 200.0, y: b.origin.y + TREE_ROW_H * 2.5 };
+    let mut cx = EventCx::default();
+    tree.mouse_down(p, MouseButton::Left, Modifiers::default(), &mut v, &mut cx);
+    tree.mouse_up(p, MouseButton::Left, Modifiers::default(), &mut v, &mut cx);
+    let rows = v.tree.cached_rows().expect("linhas");
+    assert_eq!(v.tree.focus, Some(rows[2002].id));
+    let q = Point { x: p.x, y: p.y + TREE_ROW_H };
+    tree.mouse_down(q, MouseButton::Right, Modifiers::default(), &mut v, &mut cx);
+    assert_eq!(v.menu, Some(rows[2003].id));
+    assert!(v.tree.is_selected(rows[2003].id));
+}
+
+#[test]
+fn teclado_abre_e_avisa_o_app() {
+    let (mut tree, mut anim) = (Tree::new(), Animator::default());
+    let mut v = big();
+    v.tree.set_expanded([]);
+    frame(&mut tree, &v, &mut anim);
+    frame(&mut tree, &v, &mut anim);
+    tree.focus(crate::ElementId::from("t"));
+    let mut cx = EventCx::default();
+    tree.key_down(&KeyEvent::new(Key::Down, Modifiers::default()), &mut v, &mut cx);
+    tree.key_down(&KeyEvent::new(Key::Right, Modifiers::default()), &mut v, &mut cx);
+    assert_eq!(v.toggled, [(0, true)]);
+    frame(&mut tree, &v, &mut anim);
+    assert_eq!(v.tree.cached_rows().map(|r| r.len()), Some(1100));
+    assert_eq!(v.tree.flatten_count(), 2);
+}
+
+#[test]
+fn em_repouso_nao_pede_quadros() {
+    let (mut tree, mut anim) = (Tree::new(), Animator::default());
+    let mut v = big();
+    v.tree.set_expanded([0]);
+    v.tree.entering = None;
+    for _ in 0..3 {
+        frame(&mut tree, &v, &mut anim);
+    }
+    assert!(!anim.is_active(), "nada anima em repouso");
+}
+
+#[test]
+fn arrastar_a_selecao_solta_por_tercos_e_esc_cancela() {
+    let (mut tree, mut anim) = (Tree::new(), Animator::default());
+    let mut v = big();
+    frame(&mut tree, &v, &mut anim);
+    frame(&mut tree, &v, &mut anim);
+    let list = TreeView::<G>::list_id("t");
+    let b = tree.rect(tree.find(list).expect("lista"));
+    let y = |row: f32| b.origin.y + TREE_ROW_H * row;
+    let x = b.origin.x + 200.0;
+    let rows = v.tree.cached_rows().expect("linhas");
+    // Escolhe as linhas 1 e 2 e arrasta a 1 até o terço de baixo da linha 5.
+    let rows_c = rows.clone();
+    v.tree.click(rows_c[1].id, Mode::Replace, &rows_c);
+    v.tree.click(rows_c[2].id, Mode::Extend, &rows_c);
+    frame(&mut tree, &v, &mut anim);
+    let mut cx = EventCx::default();
+    tree.mouse_down(Point { x, y: y(1.5) }, MouseButton::Left, Modifiers::default(), &mut v, &mut cx);
+    tree.pointer_move(Point { x, y: y(3.0) }, Modifiers::default(), &mut v, &mut cx);
+    tree.pointer_move(Point { x, y: y(5.9) }, Modifiers::default(), &mut v, &mut cx);
+    tree.mouse_up(Point { x, y: y(5.9) }, MouseButton::Left, Modifiers::default(), &mut v, &mut cx);
+    assert_eq!(v.dropped, [(vec![rows[1].id, rows[2].id], rows[5].id, DropPosition::After)]);
+    assert_eq!(v.tree.selected.len(), 2, "clique numa escolhida não desfaz a seleção");
+    // Esc no meio do arraste cancela.
+    frame(&mut tree, &v, &mut anim);
+    tree.mouse_down(Point { x, y: y(1.5) }, MouseButton::Left, Modifiers::default(), &mut v, &mut cx);
+    tree.pointer_move(Point { x, y: y(4.5) }, Modifiers::default(), &mut v, &mut cx);
+    tree.key_down(&KeyEvent::new(Key::Escape, Modifiers::default()), &mut v, &mut cx);
+    tree.mouse_up(Point { x, y: y(4.5) }, MouseButton::Left, Modifiers::default(), &mut v, &mut cx);
+    assert_eq!(v.dropped.len(), 1);
+}

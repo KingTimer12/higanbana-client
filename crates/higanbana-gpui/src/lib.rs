@@ -31,12 +31,12 @@ pub use color::{premultiply_rgba8, rgb, rgba, Color};
 pub use anim::{Easing, Transition};
 pub use cx::{EventCx, FocusInfo, RenderCx, TimerId};
 pub use element::{
-    code_view, div, flow_view, img, on_visible, overlay, polygon, scroll, scroll_x, text, text_field, Anchor, AnchorAlign, CodeColors, Decoration, DecorationKind, Element, ElementId, FlowColors, ImageData, ImageSource,
+    code_view, div, flow_view, img, on_visible, overlay, polygon, scroll, scroll_x, scroll_xy, text, text_field, Anchor, AnchorAlign, CodeColors, Decoration, DecorationKind, Element, ElementId, FlowColors, ImageData, ImageSource,
     MouseEvent, Overlay, PointerEvent, Side,
 };
 pub use icon::{icon, IconSet};
-pub use input::{Key, KeyEvent};
-pub use text_input::{InputOutcome, TextInputState};
+pub use input::{Command, DragInfo, DragPayload, DropEvent, FileDragInfo, FileDropEvent, Key, KeyEvent, Keymap, Keystroke, KeystrokeError, DRAG_THRESHOLD};
+pub use text_input::{ClipboardItem, InputOutcome, TextInputState};
 pub use code::CodeEditorState;
 pub use rich::{RichTextState, TextAreaState};
 pub use error::{Error, ErrorKind, Result};
@@ -49,10 +49,10 @@ pub use tree::Tree;
 /// Tudo que uma view costuma precisar.
 pub mod prelude {
     pub use crate::{
-        auto, code_view, div, flow_view, icon, img, on_visible, overlay, polygon, pct, px, rgb, rgba, scroll, scroll_x, text, text_field, Anchor, AnchorAlign, App, BackendKind,
+        auto, code_view, div, flow_view, icon, img, on_visible, overlay, polygon, pct, px, rgb, rgba, scroll, scroll_x, scroll_xy, text, text_field, Anchor, AnchorAlign, App, BackendKind,
         Color, CursorStyle, Easing, Element, EventCx, ImageData, ImageSource, Key, KeyEvent, MouseEvent, PointerEvent,
         RenderCx, Shader, Side, Styled, TextInputState, CodeEditorState, RichTextState, TextAreaState, Theme, Transition, View, WindowOptions, Decorations, HitKind,
-        WindowCommand, WindowState, IconSet, NavDirection,
+        WindowCommand, WindowState, IconSet, NavDirection, DragInfo, DropEvent,
     };
     pub use crate::params;
 }

@@ -14,7 +14,12 @@ pub(crate) type TextFn<V> = Rc<dyn Fn(&mut V, &str, &mut EventCx)>;
 pub(crate) struct Callbacks<V> {
     pub change: Option<TextFn<V>>,
     pub submit: Option<TextFn<V>>,
+    /// Vê toda tecla antes da edição (ex.: o `PasswordInput` lê o Caps Lock).
+    pub key: Option<KeyFn<V>>,
 }
+
+/// Gancho de tecla (não consome o evento).
+pub(crate) type KeyFn<V> = Rc<dyn Fn(&mut V, &crate::input::KeyEvent, &mut EventCx)>;
 
 fn finish<V, L: Fn(&mut V) -> &mut TextInputState>(
     v: &mut V,
@@ -29,7 +34,7 @@ fn finish<V, L: Fn(&mut V) -> &mut TextInputState>(
     cx.stop_propagation();
     cx.notify();
     if let (InputOutcome::Edited, Some(f)) = (out, change) {
-        let text = lens(v).text().to_owned();
+        let text = zeroize::Zeroizing::new(lens(v).text().to_owned());
         f(v, &text, cx);
     }
 }
@@ -40,19 +45,25 @@ where
     L: Fn(&mut V) -> &mut TextInputState + Clone + 'static,
 {
     let (l1, l2, l3, l4) = (lens.clone(), lens.clone(), lens.clone(), lens);
-    let (change, change2, submit) = (cbs.change.clone(), cbs.change, cbs.submit);
+    let (change, change2, submit, hook) = (cbs.change.clone(), cbs.change, cbs.submit, cbs.key);
     let e = e
         .on_key_down(move |v, ev, cx| {
+            if let Some(h) = &hook {
+                h(v, ev, cx);
+            }
             if ev.key == Key::Enter {
                 if let Some(f) = &submit {
-                    let text = l1(v).text().to_owned();
+                    let text = zeroize::Zeroizing::new(l1(v).text().to_owned());
                     f(v, &text, cx);
                     cx.stop_propagation();
                     cx.notify();
+                } else {
+                    // Sobe até um `Form`, que envia com Enter em campo de uma linha.
+                    cx.field_enter = true;
                 }
                 return;
             }
-            if password && (ev.ctrl('c') || ev.ctrl('x')) {
+            if password && (ev.command('c') || ev.command('x')) {
                 cx.stop_propagation();
                 return;
             }

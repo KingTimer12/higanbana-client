@@ -3,6 +3,8 @@
 #include "error.h"
 #include "hgui_internal.h"
 #include <stdlib.h>
+#include <string.h>
+#include <shobjidl.h> /* SetCurrentProcessExplicitAppUserModelID */
 
 static const WCHAR k_class_name[] = L"HiganbanaGpuiWindow";
 #define WM_HG_WAKE (WM_APP + 7)
@@ -51,6 +53,14 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_SETCURSOR:
         if (hg__window_on_setcursor(win, lp)) return TRUE;
         return DefWindowProcW(hwnd, msg, wp, lp);
+    case WM_SETTINGCHANGE:
+        /* Tema claro/escuro (lParam "ImmersiveColorSet") ou "Mostrar animações". */
+        if ((lp && lstrcmpW((LPCWSTR)lp, L"ImmersiveColorSet") == 0) || wp == SPI_SETCLIENTAREAANIMATION)
+            hg__window_appearance_changed(win);
+        return DefWindowProcW(hwnd, msg, wp, lp);
+    case WM_DROPFILES: /* só sem IDropTarget (OLE indisponível) */
+        hg__drop_wm_dropfiles(win, (HDROP)wp);
+        return 0;
     case WM_HG_WAKE: {
         hg_event ev = { .kind = HG_EVENT_WAKE };
         hg_queue_push(&win->events, &ev);
@@ -93,6 +103,46 @@ static WCHAR* utf8_to_wide(const char* s) {
     return w;
 }
 
+/* HICON a partir de RGBA8 sem pré-multiplicar: DIB de 32 bits top-down (BGRA) com alfa e
+ * máscara monocromática vazia (o alfa manda). NULL se falhar. */
+static HICON icon_from_rgba(const uint8_t* rgba, uint32_t w, uint32_t h) {
+    BITMAPV5HEADER bi = { sizeof bi };
+    bi.bV5Width = (LONG)w;
+    bi.bV5Height = -(LONG)h; /* top-down */
+    bi.bV5Planes = 1;
+    bi.bV5BitCount = 32;
+    bi.bV5Compression = BI_BITFIELDS;
+    bi.bV5RedMask = 0x00FF0000;
+    bi.bV5GreenMask = 0x0000FF00;
+    bi.bV5BlueMask = 0x000000FF;
+    bi.bV5AlphaMask = 0xFF000000;
+    void* bits = NULL;
+    HDC dc = GetDC(NULL);
+    HBITMAP color = CreateDIBSection(dc, (BITMAPINFO*)&bi, DIB_RGB_COLORS, &bits, NULL, 0);
+    ReleaseDC(NULL, dc);
+    if (!color || !bits) { if (color) DeleteObject(color); return NULL; }
+    uint8_t* dst = bits;
+    for (size_t i = 0, n = (size_t)w * h; i < n; i++) {
+        dst[i * 4 + 0] = rgba[i * 4 + 2];
+        dst[i * 4 + 1] = rgba[i * 4 + 1];
+        dst[i * 4 + 2] = rgba[i * 4 + 0];
+        dst[i * 4 + 3] = rgba[i * 4 + 3];
+    }
+    HBITMAP mask = CreateBitmap((int)w, (int)h, 1, 1, NULL);
+    ICONINFO ii = { TRUE, 0, 0, mask, color };
+    HICON icon = mask ? CreateIconIndirect(&ii) : NULL;
+    if (mask) DeleteObject(mask);
+    DeleteObject(color);
+    return icon;
+}
+
+/* O mesmo HICON nos dois tamanhos: o Windows reduz para o pequeno (barra de título). */
+static void apply_icon(hg_window* win) {
+    if (!win->icon) return;
+    SendMessageW(win->hwnd, WM_SETICON, ICON_BIG, (LPARAM)win->icon);
+    SendMessageW(win->hwnd, WM_SETICON, ICON_SMALL, (LPARAM)win->icon);
+}
+
 static HWND create_hwnd(const hg_window_desc* desc) {
     DWORD style = WS_OVERLAPPEDWINDOW;
     if (!desc->resizable) style &= ~(WS_THICKFRAME | WS_MAXIMIZEBOX);
@@ -113,11 +163,28 @@ hg_result hg_window_create(hg_context* ctx, const hg_window_desc* desc, hg_windo
     if (!InitOnceExecuteOnce(&g_class_once, register_class, NULL, NULL))
         return hg__fail(HG_ERR_DEVICE, "hg_window_create: RegisterClassExW falhou");
 
+    if (desc->app_id && desc->app_id[0]) {
+        /* Antes da primeira janela: a barra de tarefas agrupa por este id. */
+        WCHAR* id = utf8_to_wide(desc->app_id);
+        if (id) SetCurrentProcessExplicitAppUserModelID(id);
+        free(id);
+    }
     hg_window* win = calloc(1, sizeof *win);
     if (!win) return hg__fail(HG_ERR_OOM, "hg_window_create: sem memória");
     win->ctx = ctx;
+    hg__window_appearance_init(win);
     win->hwnd = create_hwnd(desc);
     if (!win->hwnd) { free(win); return hg__fail(HG_ERR_DEVICE, "hg_window_create: CreateWindowExW falhou"); }
+    if (desc->icon_rgba && desc->icon_width && desc->icon_height) {
+        win->icon = icon_from_rgba(desc->icon_rgba, desc->icon_width, desc->icon_height);
+        apply_icon(win);
+    }
+    /* Posição salva antes de mostrar (sem pular do lugar padrão para o salvo); a escala
+     * de DPI só depois, porque o monitor pode ser outro. */
+    if (desc->placement && desc->placement->width && desc->placement->height)
+        hg__window_apply_placement(win->hwnd, desc->placement);
+    else
+        ShowWindow(win->hwnd, SW_SHOW);
     win->dpi_scale = hg__dpi_scale_for(win->hwnd);
 
     RECT client;
@@ -125,12 +192,17 @@ hg_result hg_window_create(hg_context* ctx, const hg_window_desc* desc, hg_windo
     win->width = (uint32_t)(client.right - client.left);
     win->height = (uint32_t)(client.bottom - client.top);
 
-    ShowWindow(win->hwnd, SW_SHOW);
     hg_result r = ctx->backend->attach(ctx, win);
-    if (r != HG_OK) { DestroyWindow(win->hwnd); free(win); return r; }
+    if (r != HG_OK) {
+        DestroyWindow(win->hwnd);
+        if (win->icon) DestroyIcon(win->icon);
+        free(win);
+        return r;
+    }
     /* USERDATA só depois do attach: WM_SIZE antes disso não toca no backend. */
     SetWindowLongPtrW(win->hwnd, GWLP_USERDATA, (LONG_PTR)win);
     win->active = GetForegroundWindow() == win->hwnd; /* WM_ACTIVATE do show veio antes */
+    hg__drop_register(win);
     win->next = ctx->windows;
     ctx->windows = win;
     *out = win;
@@ -157,7 +229,11 @@ hg_result hg__window_recreate_hwnd(hg_window* win) {
     /* USERDATA só agora: as mensagens da criação não tocam no backend (que está trocando). */
     SetWindowLongPtrW(fresh, GWLP_USERDATA, (LONG_PTR)win);
     SetWindowLongPtrW(old, GWLP_USERDATA, 0);
+    hg__drop_revoke(win); /* ainda na HWND velha */
     win->hwnd = fresh;
+    hg__drop_register(win); /* DragAcceptFiles e RegisterDragDrop são por HWND */
+    if (win->text_input != HG_TEXT_INPUT_NORMAL) hg__window_apply_text_input(win);
+    apply_icon(win); /* WM_SETICON é por HWND */
     win->nc_tracking = win->nc_hover = 0;
     DestroyWindow(old);
     win->active = GetForegroundWindow() == fresh;
@@ -168,10 +244,15 @@ hg_result hg__window_recreate_hwnd(hg_window* win) {
 void hg_window_destroy(hg_window* win) {
     if (!win) return;
     SetWindowLongPtrW(win->hwnd, GWLP_USERDATA, 0);
+    hg_window_set_text_input(win, HG_TEXT_INPUT_NORMAL);
     for (hg_window** p = &win->ctx->windows; *p; p = &(*p)->next)
         if (*p == win) { *p = win->next; break; }
     win->ctx->backend->detach(win->ctx, win);
+    hg__drop_revoke(win);
     DestroyWindow(win->hwnd);
+    if (win->icon) DestroyIcon(win->icon); /* depois da HWND, que ainda o usava */
+    hg__drop_shutdown(win);
+    hg__drop_free(win);
     hg__decor_free(win);
     free(win);
 }
@@ -238,4 +319,13 @@ hg_result hg_window_set_min_size(hg_window* win, float width, float height) {
     win->min_w = width;
     win->min_h = height;
     return HG_OK;
+}
+
+hg_result hg_window_set_title(hg_window* win, const char* title_utf8) {
+    if (!win || !title_utf8) return hg__fail(HG_ERR_INVALID, "hg_window_set_title: argumento nulo");
+    WCHAR* w = utf8_to_wide(title_utf8);
+    if (!w) return hg__fail(HG_ERR_OOM, "hg_window_set_title: sem memória");
+    BOOL ok = SetWindowTextW(win->hwnd, w);
+    free(w);
+    return ok ? HG_OK : hg__fail(HG_ERR_DEVICE, "hg_window_set_title: SetWindowTextW falhou");
 }

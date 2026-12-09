@@ -12,10 +12,10 @@ const STAGE_H: f32 = 440.0;
 
 // Fundo animado do palco; traduzido uma vez por thread (o cache de GPU é por `Shader`).
 thread_local! {
-    static AURORA: Option<Shader> = Shader::wgsl(include_str!("glass_aurora.wgsl"))
+    static AURORA: Option<(Shader, Shader)> = Shader::wgsl(include_str!("glass_aurora.wgsl"))
         .map_err(|e| eprintln!("glass_aurora: {e}"))
         .ok()
-        .map(|s| s.animated(true));
+        .map(|s| (s.clone().animated(true), s));
 }
 
 pub fn glass(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gallery>> {
@@ -24,8 +24,8 @@ pub fn glass(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gallery
     vec![preview(cx, "Arraste o cartão; os outros flutuam sozinhos", stage), preview(cx, "Ajustes", controls)]
 }
 
-fn params(v: &Gallery, radius: f32) -> GlassParams {
-    GlassParams { refraction: v.glass_refraction, blur: v.glass_blur, tint: rgb(0xffe4ec).alpha(v.glass_tint), radius, ..GlassParams::default() }
+fn params(v: &Gallery, still: bool, radius: f32) -> GlassParams {
+    GlassParams { refraction: v.glass_refraction, blur: v.glass_blur, tint: rgb(0xffe4ec).alpha(v.glass_tint), radius, still, ..GlassParams::default() }
 }
 
 /// Fundo + conteúdo nítido + vidros, nessa ordem (cada vidro refrata o que veio antes).
@@ -35,15 +35,17 @@ fn stage(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Element<Gallery> {
     let x = cx.animate_from("vidro-pilula", 0.0, 1.0, swing);
     let y = cx.animate_from("vidro-lente", 0.0, 1.0, bob);
     let base = div().relative().w(780.0).h(STAGE_H).rounded(18.0).overflow_hidden();
-    let base = match AURORA.with(|s| s.clone()) {
+    // Com `reduce_motion` o fundo e os vidros usam a versão não animada (o laço não repinta).
+    let still = cx.reduce_motion();
+    let base = match AURORA.with(|s| s.clone()).map(|(anim, quieto)| if still { quieto } else { anim }) {
         Some(s) => base.shader(&s, params![]),
         None => base.bg(rgb(0x1a1030)),
     };
     base.child(grid())
         .child(lettering())
-        .child(pill(v, x))
-        .child(lens(v, y))
-        .child(card(v))
+        .child(pill(v, still, x))
+        .child(lens(v, still, y))
+        .child(card(v, still))
 }
 
 /// Grade de linhas finas: bordas retas deixam a refração bem visível.
@@ -71,8 +73,8 @@ fn lettering() -> Element<Gallery> {
 }
 
 /// Cartão arrastável: guarda onde foi pego e segue o ponteiro (com captura durante o arraste).
-fn card(v: &Gallery) -> Element<Gallery> {
-    liquid_glass(params(v, 28.0))
+fn card(v: &Gallery, still: bool) -> Element<Gallery> {
+    liquid_glass(params(v, still, 28.0))
         .id("vidro-cartao")
         .absolute()
         .left(v.glass_pos.x)
@@ -99,8 +101,8 @@ fn card(v: &Gallery) -> Element<Gallery> {
 }
 
 /// Pílula que vai e volta na horizontal.
-fn pill(v: &Gallery, t: f32) -> Element<Gallery> {
-    liquid_glass(params(v, 32.0))
+fn pill(v: &Gallery, still: bool, t: f32) -> Element<Gallery> {
+    liquid_glass(params(v, still, 32.0))
         .absolute()
         .left(40.0 + 460.0 * t)
         .top(STAGE_H - 96.0)
@@ -115,8 +117,8 @@ fn pill(v: &Gallery, t: f32) -> Element<Gallery> {
 }
 
 /// Lente redonda que sobe e desce.
-fn lens(v: &Gallery, t: f32) -> Element<Gallery> {
-    liquid_glass(GlassParams { bevel: 40.0, ..params(v, 70.0) }).absolute().left(600.0).top(40.0 + 120.0 * t).size(140.0)
+fn lens(v: &Gallery, still: bool, t: f32) -> Element<Gallery> {
+    liquid_glass(GlassParams { bevel: 40.0, ..params(v, still, 70.0) }).absolute().left(600.0).top(40.0 + 120.0 * t).size(140.0)
 }
 
 fn controls(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Element<Gallery> {

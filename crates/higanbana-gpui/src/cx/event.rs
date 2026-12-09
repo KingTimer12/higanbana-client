@@ -20,6 +20,8 @@ pub(crate) enum FocusRequest {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ScrollRequest {
     To(ElementId, f32),
+    /// Os dois eixos (de um contêiner `scroll_xy`).
+    ToXY(ElementId, crate::geometry::Point),
     IntoView(ElementId, ElementId),
 }
 
@@ -29,6 +31,7 @@ pub struct EventCx {
     pub(crate) notified: bool,
     pub(crate) switch_to: Option<BackendKind>,
     pub(crate) theme: Option<Theme>,
+    pub(crate) system_theme: Option<(Theme, Theme)>,
     pub(crate) quit: bool,
     pub(crate) stopped: bool,
     pub(crate) focus: Option<FocusRequest>,
@@ -36,9 +39,14 @@ pub struct EventCx {
     pub(crate) timers: Vec<(Duration, TimerId, TimerFn)>,
     pub(crate) cancelled: Vec<TimerId>,
     pub(crate) window_commands: Vec<crate::gfx::WindowCommand>,
+    pub(crate) title: Option<String>,
     pub(crate) tasks: Vec<super::task::TaskReq>,
     pub(crate) cancelled_tasks: Vec<super::task::TaskId>,
     pub(crate) scroll_requests: Vec<ScrollRequest>,
+    pub(crate) reduce_motion: Option<bool>,
+    pub(crate) keymap_ops: Vec<crate::input::KeymapOp>,
+    /// Enter num campo de texto de uma linha sem `on_submit` próprio: o `Form` envia.
+    pub(crate) field_enter: bool,
 }
 
 impl EventCx {
@@ -56,6 +64,34 @@ impl EventCx {
         self.window_commands.push(c);
     }
 
+    /// Posição atual da janela para salvar (ex.: em `View::on_close`) e devolver em
+    /// `WindowOptions::placement` na próxima sessão. `None` fora do laço do app.
+    pub fn window_placement(&self) -> Option<crate::gfx::WindowPlacement> {
+        super::services::window_placement()
+    }
+
+    /// Abre `url` no app padrão (navegador, e-mail...). Erros (URL sem esquema, `file:`,
+    /// SO recusou) vão para o log; use `gfx::open_url` para tratá-los.
+    pub fn open_url(&mut self, url: &str) {
+        if let Err(e) = crate::gfx::open_url(url) {
+            eprintln!("higanbana-gpui: abrir {url:?} falhou: {e}");
+        }
+    }
+
+    /// Mostra `path` selecionado no Explorer/Finder. Erros vão para o log; use
+    /// `gfx::reveal_path` para tratá-los.
+    pub fn reveal_path(&mut self, path: impl AsRef<std::path::Path>) {
+        let path = path.as_ref();
+        if let Err(e) = crate::gfx::reveal_path(path) {
+            eprintln!("higanbana-gpui: mostrar {} falhou: {e}", path.display());
+        }
+    }
+
+    /// Troca o título da janela (aplicado depois do handler).
+    pub fn set_title(&mut self, title: impl Into<String>) {
+        self.title = Some(title.into());
+    }
+
     /// Para a propagação de teclas/caracteres para os ancestrais.
     pub fn stop_propagation(&mut self) {
         self.stopped = true;
@@ -71,10 +107,70 @@ impl EventCx {
         self.notified = true;
     }
 
-    /// Substitui o tema do app.
+    /// Substitui o tema do app por um fixo (deixa de seguir o tema do sistema).
     pub fn set_theme(&mut self, theme: Theme) {
         self.theme = Some(theme);
         self.notified = true;
+    }
+
+    /// Volta a seguir o tema do sistema com este par (cross-fade até o que vale agora);
+    /// ver `App::system_theme`.
+    pub fn set_system_theme(&mut self, light: Theme, dark: Theme) {
+        self.system_theme = Some((light, dark));
+        self.notified = true;
+    }
+
+    /// O sistema está no tema escuro agora (consulta o SO na hora).
+    pub fn system_dark(&self) -> bool {
+        crate::gfx::system_dark()
+    }
+
+    /// Tamanho de `text` numa linha em `size` px lógicos (peso 400), com o medidor do
+    /// app. `family` `None` = família do tema. Fora do app (sem medidor) devolve zero.
+    pub fn measure_text(&self, text: &str, size: f32, family: Option<&str>) -> crate::geometry::Size {
+        super::services::measure_text(text, size, family)
+    }
+
+    /// Copia `text` para a área de transferência (na hora, não depois do handler).
+    pub fn clipboard_set_text(&mut self, text: &str) {
+        super::services::with_clipboard(|c| c.set_text(text));
+    }
+
+    /// Texto atual da área de transferência (`None` se vazia ou sem texto).
+    pub fn clipboard_get_text(&mut self) -> Option<String> {
+        super::services::with_clipboard(|c| c.get_text())
+    }
+
+    /// Grava um `ClipboardItem` com todos os formatos (texto, HTML, TSV) de uma vez.
+    pub fn clipboard_write(&mut self, item: &crate::text_input::ClipboardItem) {
+        super::services::with_clipboard(|c| c.write(item));
+    }
+
+    /// Lê a área de transferência como `ClipboardItem`.
+    pub fn clipboard_read(&mut self) -> Option<crate::text_input::ClipboardItem> {
+        super::services::with_clipboard(|c| c.read())
+    }
+
+    /// Liga/desliga o movimento reduzido: animações vão direto ao alvo (ver `Animator`).
+    pub fn set_reduce_motion(&mut self, on: bool) {
+        self.reduce_motion = Some(on);
+        self.notified = true;
+    }
+
+    /// Liga um atalho da janela depois do handler (`"cmd-k"`, `"f5"`; ver `Keystroke::parse`).
+    /// Troca o comando anterior da mesma combinação. Entra em pânico com texto inválido.
+    /// `V` tem de ser o tipo da view do app, senão o pedido é ignorado.
+    pub fn bind<V: 'static>(&mut self, keystroke: &str, cmd: impl Fn(&mut V, &mut EventCx) + 'static) {
+        let ks = crate::input::parse_or_panic(keystroke);
+        let cmd: crate::input::Command<V> = std::rc::Rc::new(cmd);
+        self.keymap_ops.push(crate::input::KeymapOp::Bind(ks, Box::new(cmd)));
+    }
+
+    /// Remove o atalho ligado a `keystroke` (texto inválido é ignorado).
+    pub fn unbind(&mut self, keystroke: &str) {
+        if let Ok(ks) = crate::input::Keystroke::parse(keystroke) {
+            self.keymap_ops.push(crate::input::KeymapOp::Unbind(ks));
+        }
     }
 
     /// Fecha a janela e encerra `App::run`.
@@ -127,6 +223,11 @@ impl EventCx {
     /// Rola o contêiner `id` para `offset` (preso em `[0, máximo]`).
     pub fn scroll_to(&mut self, id: impl Into<ElementId>, offset: f32) {
         self.scroll_requests.push(ScrollRequest::To(id.into(), offset));
+    }
+
+    /// Rola o contêiner `id` nos dois eixos (cada um preso ao seu máximo).
+    pub fn scroll_to_xy(&mut self, id: impl Into<ElementId>, offset: crate::geometry::Point) {
+        self.scroll_requests.push(ScrollRequest::ToXY(id.into(), offset));
     }
 
     /// Rola `container` o mínimo para `child` ficar inteiro à vista.

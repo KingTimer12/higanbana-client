@@ -2,8 +2,10 @@
 //! cursor), posição → byte para o mouse e a caixa de um caractere (âncora de popups).
 use super::node::{CodeNode, Node, NodeKind};
 use super::Tree;
+use crate::code::ScrollAnim;
 use crate::code::lines::{byte_at_col, col_of};
 use crate::geometry::{Point, Rect};
+use std::time::Instant;
 use crate::input::SCROLL_STEP;
 use crate::layout::{code_content_size, code_metrics, CodeMetrics, TextMeasurer};
 
@@ -73,7 +75,9 @@ impl<V> Tree<V> {
             c.max = ((w - c.gutter_w - view_w).max(0.0), (h - view_h).max(0.0));
             let saved = n.id.and_then(|id| self.code_scroll.get(&id).copied());
             let (mut sx, mut sy) = saved.map_or((0.0, 0.0), |s| (s.0, s.1));
-            if saved.is_none_or(|s| s.2 != c.data.epoch) {
+            let prev = (sx, sy);
+            let revealed = saved.is_none_or(|s| s.2 != c.data.epoch);
+            if revealed {
                 let (line, col) = line_col(c, c.data.caret);
                 let pad = c.data.padding;
                 let top = pad + line as f32 * c.line_h;
@@ -92,7 +96,28 @@ impl<V> Tree<V> {
                 }
             }
             c.scroll = (sx.clamp(0.0, c.max.0), sy.clamp(0.0, c.max.1));
+            c.anim = None;
             if let Some(id) = n.id {
+                if c.data.smooth && saved.is_some() {
+                    let now = Instant::now();
+                    let visual = self.code_anim.get(&id).map_or(prev, |a| a.at(now));
+                    let anim = match self.code_anim.get(&id).copied() {
+                        Some(a) if a.to == c.scroll && !a.done(now) => Some(a),
+                        _ if revealed => ScrollAnim::start(visual, c.scroll, now),
+                        _ => None,
+                    };
+                    match anim {
+                        Some(a) => {
+                            self.code_anim.insert(id, a);
+                        }
+                        None => {
+                            self.code_anim.remove(&id);
+                        }
+                    }
+                    c.anim = anim;
+                } else {
+                    self.code_anim.remove(&id);
+                }
                 self.code_scroll.insert(id, (c.scroll.0, c.scroll.1, c.data.epoch));
             }
         }
@@ -107,7 +132,9 @@ impl<V> Tree<V> {
             return false;
         }
         c.scroll = new;
+        c.anim = None;
         if let Some(id) = n.id {
+            self.code_anim.remove(&id);
             self.code_scroll.insert(id, (new.0, new.1, c.data.epoch));
         }
         self.reposition();

@@ -106,7 +106,7 @@ fn main() {
         let title = CString::new("idle_probe").unwrap();
         let desc = hg_window_desc { title_utf8: title.as_ptr(), width: if std::env::var_os("PROBE_SMALL").is_some() { 320 } else { 1280 },
                                     height: if std::env::var_os("PROBE_SMALL").is_some() { 200 } else { 800 },
-                                    resizable: 1 };
+                                    resizable: 1, ..std::mem::zeroed() };
         let mut win = ptr::null_mut();
         check(hg_window_create(ctx, &desc, &mut win), "window_create");
         mem("janela + swapchain");

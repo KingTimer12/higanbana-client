@@ -112,7 +112,7 @@ The rules behind that snippet:
   `ElementId`. `.id("name")`, `("item", i)`, `String` and `u64` all convert into one.
 
 `higanbana_gpui::prelude::*` brings in the common names: `div`, `text`, `img`, `icon`, `polygon`,
-`overlay`, `scroll`, `scroll_x`, `text_field`, `on_visible`, `px`, `pct`, `auto`, `rgb`, `rgba`,
+`overlay`, `scroll`, `scroll_x`, `scroll_xy`, `text_field`, `on_visible`, `px`, `pct`, `auto`, `rgb`, `rgba`,
 `App`, `View`, `Element`, `RenderCx`, `EventCx`, `Styled`, `Theme`, `Color`, `Transition`,
 `Easing`, `Key`, `KeyEvent`, `MouseEvent`, `PointerEvent`, `ImageData`, `ImageSource`, `IconSet`,
 `TextInputState`, `Anchor`, `AnchorAlign`, `Side`, `BackendKind`, `CursorStyle`, `WindowOptions`,
@@ -127,7 +127,8 @@ The rules behind that snippet:
 | --- | --- |
 | `App::new()` / `App::default()` | Auto backend, dark theme, vsync on. |
 | `.backend(BackendKind)` | Preferred backend (falls back if unavailable). |
-| `.theme(Theme)` | Initial theme. |
+| `.theme(Theme)` | Fixed theme (does not follow the OS). |
+| `.system_theme(light, dark)` | Follows the OS light/dark setting: opens with the matching theme and cross-fades every token (`Theme::lerp`, 250 ms through the `Animator`, instant with reduced motion, no frames at rest) when the user switches. Opt-in; without it the theme is fixed. |
 | `.fonts_dir(path)` | Folder of `.ttf`/`.otf` files loaded without installing them. Can be called more than once. |
 | `.icons(IconSet)` | Adds the app's SVG icons to the built-in Lucide set. |
 | `.mailbox::<V>()` | Returns a `Mailbox<V>` other threads use to send work to the view. Call before `run`. |
@@ -136,8 +137,33 @@ The rules behind that snippet:
 | `.vsync(bool)` | Presents with or without vsync. |
 | `.run(WindowOptions, view)` | Opens the window and runs the loop. |
 
-`WindowOptions { title, size, resizable, decorations, min_size }` defaults to a 960x640 resizable
-window with `Decorations::Native`. `Decorations::Custom` removes the system title bar. You then mark
+`WindowOptions { title, size, resizable, decorations, min_size, icon, app_id, placement }` defaults to a
+960x640 resizable window with `Decorations::Native`. `icon: Some(WindowIcon::from_rgba(w, h, rgba)?)`
+(straight-alpha RGBA8) sets the title bar and taskbar icon on Windows (`WM_SETICON`, big and small)
+and the Dock icon on macOS. `app_id` sets the Windows AppUserModelID of the process (taskbar
+grouping) and is ignored on macOS, where the bundle id comes from `Info.plist`. `cx.set_title(s)`
+changes the title after the handler.
+
+**Saving the window position.** `cx.window_placement()` returns a `WindowPlacement { x, y, width,
+height, maximized }` (native screen coordinates; the size is always the restored one, even when
+maximized or in full screen). `placement.encode()` / `WindowPlacement::decode(&str)` give a short
+text to store, and `WindowOptions.placement` restores it before the window is shown (the OS pulls it
+back onto a visible screen if that monitor is gone).
+
+**Closing.** The close button, Alt+F4, Cmd+Q and `WindowCommand::Close` call `View::on_close(&mut
+self, cx) -> bool` (default `true`). Save there; return `false` to keep the window open (e.g. to ask
+"save changes?") and call `cx.quit()` later. `cx.quit()` never goes through `on_close`.
+
+```rust
+impl View for Editor {
+    fn render(&mut self, cx: &mut RenderCx<'_, Self>) -> Element<Self> { /* ... */ }
+    fn on_close(&mut self, cx: &mut EventCx) -> bool {
+        if let Some(p) = cx.window_placement() { let _ = std::fs::write(&self.place_file, p.encode()); }
+        if self.dirty { self.ask_save = true; cx.notify(); return false; }
+        true
+    }
+}
+``` `Decorations::Custom` removes the system title bar. You then mark
 drag areas with `.window_drag()` and buttons with `.window_control(HitKind::Maximize)` (Windows 11
 snap layouts keep working), or use the [`TitleBar`](#window) component. On macOS the content goes up
 to the top edge, the native title bar turns transparent and its buttons are hidden; resizing, the
@@ -152,12 +178,13 @@ Each frame does only as much work as needed: **rebuild** (call `View::render`), 
 
 | Group | Methods |
 | --- | --- |
-| Environment | `theme()`, `backend()`, `backends()`, `stats()`, `viewport()`, `scale()`, `window_state()`, `now()`, `waker()` |
+| Environment | `theme()`, `system_dark()`, `backend()`, `backends()`, `stats()`, `viewport()`, `scale()`, `window_state()`, `now()`, `waker()` |
 | Focus and hover | `is_focused(id)`, `focus()` (returns `FocusInfo`), `is_hovered(id)` (the element needs `on_hover`) |
-| Last layout | `bounds(id)` (needs `.track_bounds()`), `scroll_offset(id)`, `scroll_max(id)`, `scroll_view(id)` |
-| Scrolling | `scroll_to(id, offset)` (applied after this frame's layout) |
+| Last layout | `bounds(id)` (needs `.track_bounds()`), `scroll_offset(id)`, `scroll_max(id)`, `scroll_view(id)`, `scroll_offset_xy(id)`, `scroll_max_xy(id)`, `scroll_view_size(id)` |
+| Scrolling | `scroll_to(id, offset)`, `scroll_to_xy(id, point)` (applied after this frame's layout) |
 | Animation | `animate`, `animate_from`, `animate_value`, `animate_value_from`, `presence`, `animate_loop` (see [Animation](#animation)) |
 | Scheduling | `request_redraw_in(Duration)`, `request_animation_frame()` |
+| Text | `measure_text(text, size, family) -> Size` (one line, weight 400; `None` = theme family; same measurer and shaped-text cache as layout) |
 | Background work | `spawn(work, done)` |
 
 `FocusInfo.visible` is true when focus came from the keyboard. Show focus rings only then.
@@ -168,12 +195,16 @@ Each frame does only as much work as needed: **rebuild** (call `View::render`), 
 | --- | --- |
 | State | `notify()`, `is_notified()` |
 | Propagation | `stop_propagation()`, `propagation_stopped()` |
+| Shortcuts | `bind("cmd-k", \|v: &mut V, cx\| ..)`, `unbind("cmd-k")` (window keymap, applied after the handler) |
 | Focus | `focus(id)`, `blur()`, `focus_next()`, `focus_prev()` |
-| Scrolling | `scroll_to(id, offset)`, `scroll_into_view(container, child)` |
+| Scrolling | `scroll_to(id, offset)`, `scroll_to_xy(id, point)`, `scroll_into_view(container, child)` |
 | Timers | `spawn_timer(delay, f) -> TimerId`, `cancel_timer(id)` |
 | Tasks | `spawn(work, done) -> TaskId`, `cancel_task(id)` |
-| App | `switch_backend(kind)`, `set_theme(theme)`, `window_command(WindowCommand)`, `quit()` |
+| App | `switch_backend(kind)`, `set_theme(theme)` (fixed; stops following the OS), `set_system_theme(light, dark)` (follows the OS again), `system_dark()`, `set_reduce_motion(bool)`, `set_title(s)`, `window_placement()`, `window_command(WindowCommand)`, `quit()` |
+| Shell | `open_url(&str)` (default app; needs a scheme such as `https:`/`mailto:`, `file:` and bare paths are refused), `reveal_path(path)` (Explorer/Finder with the file selected; Windows uses `SHOpenFolderAndSelectItems`, so commas in names work). Errors go to stderr; the free functions `higanbana_gpui::open_url`/`reveal_path` return `Result` |
 | Frames | `request_animation_frame()` |
+| Text | `measure_text(text, size, family) -> Size` (zero outside a running app) |
+| Clipboard | `clipboard_set_text(&str)`, `clipboard_get_text() -> Option<String>`, `clipboard_write(&ClipboardItem)`, `clipboard_read()`. `ClipboardItem::text(t).html(h).tsv(table)` writes every format in one go (Windows: one `OpenClipboard`, `CF_UNICODETEXT` plus "HTML Format" with the CF_HTML header; macOS: string, `public.html` and tab-separated text; Windows has no standard TSV format, so the table becomes the text when there is no text). `as_text`/`as_html`/`as_tsv` read them back |
 
 ```rust
 // Timer: runs once, on the UI thread, with the view.
@@ -242,7 +273,8 @@ Methods every `Element` has:
 - Interaction: `.focusable()`, `.track_focus(id)`, `.focus(|style| ...)`, `.disabled(bool)`,
   `.disabled_style(|style| ...)`, `.on_key_down`, `.on_char`, `.on_mouse_down`, `.on_mouse_up`,
   `.on_mouse_move`, `.on_mouse_move_passive`, `.on_hover`, `.on_double_click` and
-  `.on_navigate` (mouse back/forward buttons)
+  `.on_navigate` (mouse back/forward buttons), `.on_wheel(|v, delta, mods, cx| ...)` (runs before
+  the nearest scroll container; `cx.stop_propagation()` consumes the wheel, `Tree::wheel` dispatches it)
 - `text_field` only: `.caret_color(c)`, `.selection_color(c)`, `.placeholder_color(c)`
 - `code_view` only: `.code_colors`, `.syntax(theme)`, `.decorations(vec)`, `.gutter(bool)`,
   `.line_height(k)`, `.code_padding(p)`, `.indent_guides(bool)`, `.show_whitespace(bool)`,
@@ -337,8 +369,15 @@ The anchors are `Anchor::center()`, `Anchor::window(x, y)` (fractions of the win
 `code_view` or `flow_view` (completion lists, link cards). The overlay hides when that character is
 scrolled out of view.
 `.align(AnchorAlign::Start | Center | End)` aligns along the anchor side. If the overlay doesn't fit,
-it flips to the opposite `Side`. Overlay modifiers: `.modal()`, `.backdrop(color)`, `.gap`,
+it flips to the opposite `Side` (a submenu `Anchor::right_of(item)` opens to the left near the right
+edge). `Anchor::at(point)` mirrors to the left of / above the point when the content doesn't fit to the
+right / below, and is clamped to the window otherwise. Overlay modifiers: `.modal()`, `.backdrop(color)`, `.gap`,
 `.offset`, `.match_width()` and `.on_dismiss`. Escape or a click outside calls `on_dismiss`.
+`.autofocus(id)` focuses `id` when the overlay first appears (keeping the keyboard/mouse origin of
+the current focus for the ring). A `.modal()` overlay remembers who had focus when it opened and
+gives it back when it closes or stops being modal, as long as focus was lost with it (nested modals
+restore in order). `.group(id)` ties a menu and its submenus: a click inside any overlay of the group
+doesn't dismiss the others, a click outside all of them (or Escape) dismisses only the top one.
 `Overlay<V>` converts into `Element<V>`.
 
 ### Scrolling and virtual lists
@@ -346,6 +385,17 @@ it flips to the opposite `Side`. Overlay modifiers: `.modal()`, `.backdrop(color
 `scroll("list")` keeps its offset across rebuilds. Read it with `cx.scroll_offset("list")` and
 change it with `cx.scroll_to`. `.rerender_on_scroll()` rebuilds the view while it scrolls. For long
 lists, use [`VirtualList`](#list), which builds only the visible range plus one screen on each side.
+
+`scroll_xy("sheet")` scrolls on both axes: the vertical wheel moves y, a horizontal wheel or Shift +
+wheel moves x. Read it with `cx.scroll_offset_xy(id)`, `cx.scroll_max_xy(id)` and
+`cx.scroll_view_size(id)`, and move it with `cx.scroll_to_xy(id, point(x, y))`. `scroll_into_view`
+works on both axes. Scrollbars of any scroll container can be dragged by the thumb, and a click on
+the track jumps one page.
+
+`VirtualList::uniform(id, count, height)` finds the visible range in O(1) and suits lists of
+millions of rows. For variable heights, build `Axis1D::from_sizes(&heights, gap)` once, keep it, and
+pass it to `VirtualList::axis(id, axis)` (O(log n) per frame). `VirtualList::new(id, heights)` still
+works but scans every height on each render.
 
 ## Styling: the `Styled` trait
 
@@ -404,13 +454,52 @@ repaint.
   bounds, button, mods, pressed, text_index }` for down, up and move. `fraction_x()` gives a 0..1
   position inside `bounds`, which is useful for sliders. A mouse-down on an element captures the
   pointer until mouse-up, so drags keep working outside it.
+- **Drag and drop:** `.draggable(|v| payload)` turns an element into a drag source; the drag starts
+  once the mouse moves `DRAG_THRESHOLD` (4 px) with the left button held, so a smaller move still
+  clicks. `.on_drop::<T>(|v, &T, &DropEvent, cx| ...)` accepts payloads of type `T`;
+  `.drop_target(accept, on_drop)` takes any filter over `&dyn Any`. Nested targets: the innermost
+  one that accepts wins. `DropEvent { payload, source, position, local, bounds }` with
+  `fraction()` (0..1 inside the target; split `y` in thirds for before/inside/after). Escape or a
+  release outside an accepting target cancels; `.on_drag_end(|v, cancelled, cx| ...)` runs on the
+  source either way. While dragging the view rebuilds on each move and `cx.drag()` returns
+  `DragInfo { payload, source, start, position, over, over_bounds }`: draw the preview with
+  `overlay(Anchor::at(d.position), ..)` and highlight `d.over`. With no drag in progress nothing
+  extra runs.
+- **Files from the OS:** `.on_file_drop(|v, &FileDropEvent, cx| ...)` receives files dropped from
+  Explorer/Finder when the element is the innermost file target under the pointer (disabled ones are
+  skipped). `FileDropEvent { paths: Vec<PathBuf>, position, local, bounds }`; paths keep non-ASCII
+  names (UTF-16 on Windows and UTF-8 on macOS, converted by the core). While files hover over the
+  window, `cx.file_drag()` returns `FileDragInfo { paths, position, over, over_bounds }`, and the view
+  rebuilds only when the target under the pointer changes. Windows uses an OLE `IDropTarget`
+  (hover and leave) and falls back to `WM_DROPFILES` (drop only) when OLE can't start on the thread.
 - **Keyboard:** `on_key_down(|v, &KeyEvent, cx| ...)`. The event bubbles from the focused element
   to the root until something calls `cx.stop_propagation()`. `KeyEvent { key, mods, repeat }`.
   `Key` is one of `Tab`, `Enter`, `Escape`, `Backspace`, `Delete`, `Space`, `Left`, `Right`, `Up`,
-  `Down`, `Home`, `End`, `PageUp`, `PageDown`, `F(n)`, `Char(c)` or `Other(vk)`. `ev.ctrl('c')`
-  tests for a Ctrl shortcut. Typed text arrives through `on_char`. On macOS key codes are mapped to
-  the same Windows virtual keys, Command counts as Ctrl (so `ev.ctrl('c')` is Cmd+C) and dead keys
+  `Down`, `Home`, `End`, `PageUp`, `PageDown`, `Insert`, `CapsLock`, `F(n)`, `Char(c)` or
+  `Other(vk)`. Typed text arrives through `on_char`. On macOS key codes are mapped to the same
+  Windows virtual keys and dead keys
   (´ + a = á) arrive as one character.
+- **Window keymap:** `App::new().bind("cmd-shift-k", |v: &mut MyView, cx| ...)` or, at runtime,
+  `cx.bind(..)` / `cx.unbind(..)`. `Keystroke::parse` accepts `cmd`/`command` (Cmd on macOS,
+  Ctrl elsewhere), `ctrl`, `alt`/`option`, `shift`, `meta`/`super`/`win` plus a key (`a`-`z`,
+  `0`-`9`, `enter`, `escape`/`esc`, `tab`, `space`, `backspace`, `delete`, `insert`, arrows,
+  `home`/`end`, `pageup`/`pagedown`, `f1`-`f24`, punctuation such as `/` `,` `.`; `ctrl--` is
+  Ctrl+Minus). Invalid strings make `bind` panic; use `Keystroke::parse` to validate user input.
+  Matching is exact (Caps Lock ignored). On macOS, where Cmd still arrives as `ctrl + meta`,
+  `ctrl` only counts when `meta` is up, so `"cmd-x"` and `"ctrl-x"` are different shortcuts.
+  Order: a binding with ctrl/cmd/alt/meta runs **before** element handlers (a focused text field
+  does not swallow it); a plain one (`"f5"`, `"escape"`) runs **after** handlers and the defaults
+  (Tab, Escape dismiss, Enter/Space), only if nothing handled the key. Rebinding replaces; with no
+  bindings dispatch costs nothing. `Keystroke::display()` gives `⌘⇧K` on macOS, `Ctrl+Shift+K`
+  elsewhere.
+- **Modifiers:** `Modifiers { shift, ctrl, alt, meta, caps_lock }`. `meta` is Cmd on macOS and the
+  Windows key on Windows; `caps_lock` is the toggled Caps Lock state. `mods.command()` is the
+  platform shortcut key (Cmd on macOS, Ctrl elsewhere) and `ev.command('c')` tests for a platform
+  shortcut without Alt: use it for copy, paste, undo and select all. `ev.ctrl('c')` tests Ctrl.
+  During a transition, Cmd on macOS also sets `ctrl` (old meaning), so existing `ev.ctrl` checks
+  keep working; later `ctrl` will mean only Control. `gfx::caps_lock()` reads the current Caps
+  Lock state before any key event arrives. `Modifiers::platform_command()` builds what the OS
+  delivers for the command key (handy in tests).
 - **Focus:** `.focusable()` (needs an `id`) or `.track_focus(id)`. Tab and Shift+Tab move focus.
   Enter or Space on a focused element with `on_click` fires the click. `.focus(|s| ...)` styles the
   focused state.
@@ -492,6 +581,12 @@ let t = cx.animate_loop("pulse", Transition::ms(1000).easing(Easing::EaseInOut).
 - `Easing::Linear`, `EaseIn`, `EaseOut`, `EaseInOut` or `Custom(fn(f32) -> f32)`.
 - Implement `anim::Animatable` to animate your own types.
 - `cx.request_redraw_in(d)` schedules a rebuild (clocks, carousels) without a timer.
+- Reduced motion: by default the app follows the OS setting (`gfx::system_reduce_motion()`:
+  "Show animations in Windows" off, or "Reduce motion" on macOS). `App::reduce_motion(bool)` fixes
+  it instead, and `cx.set_reduce_motion(on)` in a handler overrides it (and stops following the OS).
+  The `Animator` handles it centrally, so components need nothing: `animate*` return the target,
+  `presence` is `Some(1.0)`/`None` with no fade and `animate_loop` stays at 1.0 with no frames.
+  `cx.reduce_motion()` reads it in render (e.g. to swap a spinner for static text). Free when off.
 
 ## Theme
 
@@ -512,6 +607,17 @@ let t = Theme::from_json(include_str!("theme.json"))?; // gpui-kit theme JSON fo
 
 `Theme::from_json` reads the first theme in the file, or the one marked `is_default`. Missing keys
 or invalid colors keep the default value for that mode.
+
+**System theme.** `gfx::system_dark()` reads the OS setting (Windows `AppsUseLightTheme`, macOS
+dark appearance); `cx.system_dark()` has the last known value. When it (or the OS "reduce motion"
+setting) changes, every window gets `Event::Appearance { dark, reduce_motion }` and the app
+rebuilds. `App::system_theme(light, dark)` makes the app follow it with a cross-fade;
+`theme.lerp(&other, t)` mixes every color token and the radii (`dark`, spacing and typography flip at
+`t = 0.5`).
+
+```rust
+App::new().system_theme(Theme::light(), Theme::dark());
+```
 
 ## Components
 
@@ -539,34 +645,45 @@ Many components have a `.kit()` method that switches to the gpui-kit look.
 
 | Component | Constructor and main methods | Example |
 | --- | --- | --- |
-| `Button<V>` | `new(id, label)`, `.variant`, `.size`, `.icon(el)`, `.trailing_icon(el)`, `.disabled`, `.full_width`, `.on_click` | `Button::new("ok", "OK").variant(Variant::Outline).render(cx)` |
+| `Button<V>` | `new(id, label)`, `.variant`, `.size`, `.icon(el)`, `.trailing_icon(el)`, `.disabled`, `.full_width`, `.glow(bool)` (brilho de botão de execução: faixa de luz por shader WGSL e aura na cor da variante, só habilitado; sem `shaders` ou com `reduce_motion` fica só a aura; pura `glow_mode(glow, disabled, reduce_motion, has_shader)`), `.on_click` | `Button::new("ok", "OK").variant(Variant::Outline).render(cx)` |
 | `Badge` | `new(label)`, `.variant` | `Badge::new("New").variant(Variant::Secondary).render(cx)` |
 | `Tag` | `Tag::secondary(label)` / `Tag::outline(label)`, `.small`, `.xsmall` | `Tag::outline("1080p").small().render(cx)` |
 | `Card<V>`, `CardHeader` | `Card::new().header(CardHeader::new(t).description(d)).content(el).footer(el)` | `Card::new().header(CardHeader::new("Plan")).content(body).render(cx)` |
 | `Separator` | `Separator::horizontal()` / `vertical()` (`Orientation`) | `Separator::horizontal().render(cx)` |
-| `Skeleton` | `new(id)`, `.w`, `.h`, `.rounded_full` (pulses at `PULSE_MS`) | `Skeleton::new("sk").w(200.0).h(16.0).render(cx)` |
+| `Skeleton` | `new(id)`, `.w`, `.h`, `.rounded_full`, `.pulse()` (brilho por shader WGSL `animated`; sem a feature `shaders` pulsa a opacidade em `PULSE_MS`; parado com `reduce_motion`) | `Skeleton::new("sk").w(200.0).h(16.0).render(cx)` |
 | `Avatar` | `new(name)`, `.image(src)`, `.size(ComponentSize)`. Shows `initials(name)` without an image. | `Avatar::new("Ada Lovelace").render(cx)` |
-| `Progress<V>` | `new(id)`, `.value(0..100)`, `.size(ProgressSize::Small \| Medium \| Large)`, `.color` | `Progress::new("dl").value(42.0).render(cx)` |
+| `Progress<V>` | `new(id)`, `.value(0..100)`, `.size(ProgressSize::Small \| Medium \| Large)`, `.color`, `.indeterminate()` (barra deslizante em laço, parada com `reduce_motion`) | `Progress::new("dl").value(42.0).render(cx)` |
 | `Spinner<V>` | `new(id)`, `.size(px)`, `.color`, `.icon(name)` | `Spinner::new("busy").size(20.0).render(cx)` |
-| `Kbd` | `new("ctrl-k")`, `.outline` (`Kbd::label` turns it into `Ctrl+K`, or `⌘K` on macOS, where Command arrives as `ctrl`) | `Kbd::new("ctrl-k").render(cx)` |
+| `RunTimer`, `RunTimerState` | `RunTimer::new(&estado)`, `.size(px)`. Estado: `start(now)`, `resume(now)`, `stop(now)`, `reset()`, `is_running()`, `elapsed(now)`. Mostra `mm:ss.d` (`format_elapsed`) e só agenda redraw de 100 ms enquanto corre \| parado não pede nada | `RunTimer::new(&self.cron).render(cx)` |
+| `IconButton<V>` | `new(id, icon)`, `.variant` (default `Ghost`), `.ghost`, `.size`, `.toggle(pressed)`, `.on_toggle(\|v, bool, cx\|)`, `.on_click`, `.disabled`, `.glow(bool)` (brilho de botão de execução, ver `Button`), `.tooltip(&state, lens, label)`, `.shortcut("ctrl-b")` (shown with `Kbd` in the tooltip); pure `icon_button_colors(theme, variant, pressed)` (pressed = `accent` background) and `icon_button_metrics(size)` | `IconButton::new("bold", "bold").toggle(self.bold).on_toggle(\|v, on, cx\| { v.bold = on; cx.notify() }).tooltip(&self.tip, \|v: &mut F\| &mut v.tip, "Bold").shortcut("ctrl-b").render(cx)` |
+| `EmptyState<V>`, `Welcome<V>`, `WelcomeCard<V>` | `EmptyState::new(title)`, `.icon(name)`, `.description`, `.action(el)`. `Welcome::new(id, title)`, `.subtitle`, `.card(WelcomeCard::new(icon, title).description(d).on_click(..))`, `.card_width`, `.gradient(bool)` (fundo de manchas animadas por shader WGSL com as cores `primary`/`accent` do tema; sem a feature `shaders` ou com `reduce_motion` cai num `bg_gradient` estático; pura `backdrop_for(enabled, reduce_motion, has_shader)`); `Welcome::card_id(id, i)`. Cards use registry SVG icons, lift on hover (`card_lift(t)`) and enter staggered with `entry_transition(i)` (`delay(i * STAGGER_MS)`, 40 ms); with `reduce_motion` they appear at rest | `Welcome::new("home", "Welcome").card(WelcomeCard::new("plus", "New connection").on_click(App::new_conn)).render(cx)` |
+| `Kbd` | `new("ctrl-k")`, `keystroke(&ks)` (same text as `Keystroke::display`), `.outline` (`Kbd::label` turns it into `Ctrl+K`, or `⌘K` on macOS, where Command arrives as `ctrl`) | `Kbd::new("ctrl-k").render(cx)` |
 | `Link<V>` | `new(id, label)`, `.on_click(\|v, cx\| ..)` | `Link::new("docs", "Docs").on_click(open).render(cx)` |
+| `Callout<V>`, `CalloutKind`, `CalloutColors` | `new(CalloutKind::Info \| Warning \| Error \| Success, title)`, `.description`, `.icon(name)`, `.action(el)`; `CalloutKind::icon()`, `CalloutKind::colors(&theme)` (accent from `info`/`warning`/`destructive`/`success`, translucent background and border) | `Callout::new(CalloutKind::Error, "Connection failed").action(retry).render(cx)` |
 
 ### `form`
 
 | Component | Constructor and main methods | Example |
 | --- | --- | --- |
 | `Input<'a, V, L>` | `new(id, &state, lens)`, `.placeholder`, `.width`, `.height`, `.prefix(icon)`, `.password`, `.invalid`, `.disabled`, `.kit`, `.on_change(\|v, &str, cx\|)`, `.on_submit` | `Input::new("email", &self.email, \|v: &mut F\| &mut v.email).placeholder("you@x.com").render(cx)` |
+| `PasswordInput<'a, V>` | `new(id, &PasswordState, lens)`, `.placeholder`, `.width`, `.remask_on_blur(bool)` (default `true`), `.saved(bool)`, `.on_forget(\|v, cx\|)`, `.strength(\|&str\| Strength)`, `.invalid`, `.disabled`, `.on_change`, `.on_submit`; `PasswordState::shake(cx)`, `.clear()`, `.set_revealed`. Eye/eye-off reveal, Caps Lock icon with tooltip, copy/cut blocked while masked, secret zeroized buffer and no IME / secure input while focused | `PasswordInput::new("pw", &self.pw, \|v: &mut F\| &mut v.pw).strength(Strength::estimate).render(cx)` |
 | `Checkbox<V>` | `new(id, state)` (`bool` or `CheckState::Unchecked \| Checked \| Indeterminate`), `.label`, `.disabled`, `.on_change(\|v, bool, cx\|)` | `Checkbox::new("terms", self.terms).label("Accept").render(cx)` |
 | `Switch<V>` | `new(id, checked)`, `.kit`, `.disabled`, `.on_change(\|v, bool, cx\|)` | `Switch::new("wifi", self.wifi).on_change(\|v, on, cx\| { v.wifi = on; cx.notify() }).render(cx)` |
 | `Slider<V>` | `new(id, value)`, `.range(min, max)`, `.step`, `.width`, `.kit`, `.disabled`, `.on_change`, `.on_release` | `Slider::new("vol", self.vol).range(0.0, 100.0).step(1.0).render(cx)` |
 | `RadioGroup<V>` | `new(id, Option<usize>)`, `.item`, `.items(iter)`, `.horizontal`, `.kit`, `.on_change(\|v, usize, cx\|)` | `RadioGroup::new("q", Some(0)).items(["720p", "1080p"]).render(cx)` |
-| `TextArea<'a, V, L>` | `new(id, &TextAreaState, lens)`, `.placeholder`, `.width`, `.rows(min)`, `.max_rows(max)` (grows, then scrolls), `.height` (fixed), `.max_length(n)` (cuts and shows `n/max`), `.show_count`, `.invalid`, `.disabled`, `.on_change(\|v, &str, cx\|)`, `.on_submit` (Ctrl+Enter) | `TextArea::new("bio", &self.bio, \|v: &mut F\| &mut v.bio).rows(3).max_rows(8).max_length(280).render(cx)` |
+| `TextArea<'a, V, L>` | `new(id, &TextAreaState, lens)`, `.placeholder`, `.width`, `.rows(min)`, `.max_rows(max)` (grows, then scrolls), `.height` (fixed), `.max_length(n)` (cuts and shows `n/max`), `.show_count`, `.invalid`, `.disabled`, `.on_change(\|v, &str, cx\|)`, `.on_submit` (Ctrl+Enter), `.submit_on_enter()` (Enter sends, Shift+Enter breaks; `form::is_submit_key`) | `TextArea::new("bio", &self.bio, \|v: &mut F\| &mut v.bio).rows(3).max_rows(8).max_length(280).render(cx)` |
+| `Form<'a, V>`, `FormState`, `FormSection<V>`, `Field<V>`, `LabelPosition` | `Form::new(id, &FormState, lens)`, `.field(Field)`, `.section(FormSection)`, `.child(el)`, `.label_position(Top \| Left)`, `.label_width`, `.gap`, `.on_submit(\|v, cx\|)` (Enter in a single-line field without its own `on_submit`). `Field::new(label, control)`, `.control_id(id)` (label click focuses it), `.required`, `.description`, `.error(Option<msg>)`, `.label_position`; renders on its own too. `FormSection::new(id, title)`, `.description`, `.field`, `.child`, `.collapsible(open, \|v, open, cx\|)` (height springs between 0 and the measured content; no fixed-height box at rest). `FormState::focus_first_invalid(cx)` (also `Form::focus_first_invalid(&mut state, cx)`) focuses the first field with `error` on the next render, opening its collapsed section first; pure `first_invalid` | `Form::new("conn", &self.form, \|v: &mut App\| &mut v.form).field(Field::new("Host", host).control_id("host").required(true).error(self.host_err)).on_submit(App::save).render(cx)` |
+| `NumberInput<'a, V>`, `NumberState`, `NumberRange`, `parse_number` | `new(id, &NumberState, lens)`, `.range(min, max)`, `.step` (Shift ×10), `.decimals`, `.width`, `.placeholder`, `.invalid`, `.disabled`, `.on_change(\|v, f64, cx\|)`; `NumberState::new(v)`, `.value()`, `.set_value`, `.text()`. Up/Down, wheel only while focused, −/+ buttons (disabled at the ends); invalid or out-of-range text reverts to the last valid value on blur. Pure `parse_number` (comma decimal) and `NumberRange::{clamp, step_by, format, parse}` | `NumberInput::new("port", &self.port, \|v: &mut App\| &mut v.port).range(1.0, 65535.0).render(cx)` |
+| `SegmentedControl<V>` | `new(id, selected)`, `.item`, `.items`, `.icon_item(icon, label)`, `.full_width`, `.disabled`, `.on_change(\|v, usize, cx\|)`. The indicator is a `Rect` animated with `SEGMENT_SPRING` from the options' tracked bounds; Left/Right/Home/End; pure `segment_key` | `SegmentedControl::new("view", self.view).items(["List", "Grid"]).on_change(\|v, i, cx\| { v.view = i; cx.notify() }).render(cx)` |
+| `FileField<'a, V, L>` | `new(id, &TextInputState, lens)`, `.placeholder`, `.button_label` (default `Procurar…`), `.width`, `.invalid`, `.disabled`, `.on_browse(\|v, cx\|)` (open the OS picker and write the path), `.on_change`, `.on_drop(\|v, &[PathBuf], cx\|)`. Accepts files dropped from Explorer/Finder: the first path goes into the field (and `on_change`), with a `ring` border while files hover over it (`FileField::drop_id(id)`) | `FileField::new("cert", &self.cert, \|v: &mut App\| &mut v.cert).on_browse(App::pick_cert).render(cx)` |
+| `ShortcutRecorder<V>`, `ShortcutRecorderState`, `RecordOutcome` | `new(id, &state, lens)`, `.placeholder`, `.prompt`, `.taken(iter of Keystroke)`, `.width`, `.disabled`, `.on_change(\|v, Option<Keystroke>, cx\|)`, `.on_conflict(\|v, Keystroke, index, cx\|)`. Click or Enter/Space starts recording; the next key with Ctrl/Alt/Cmd is captured and shown with `Kbd::keystroke`; Escape cancels; Backspace/Delete clears; a combo in `taken` calls `on_conflict` and keeps the old value. Pure `ShortcutRecorderState::handle_key(ev, mac)`, `find_conflict`, `is_modifier_key`. Combos bound with `App::bind` are dispatched before the field sees them | `ShortcutRecorder::new("run", &self.rec, \|v: &mut App\| &mut v.rec).taken(used).on_conflict(App::warn).render(cx)` |
+| `KeyValueList<'a, V>`, `KeyValueState`, `KeyValueRow` | `new(id, &KeyValueState, lens)`, `.key_placeholder`, `.value_placeholder`, `.add_label`, `.empty(text)`, `.disabled`, `.on_change(\|v, cx\|)`. Rows have stable ids (focus survives reordering); drag the grip to reorder (F0.7 drag and drop, insertion line while dragging); add focuses the new key. `KeyValueState::from_pairs`, `.push`, `.remove`, `.move_row`, `.pairs()` (skips blank rows); pure `reorder_index` | `KeyValueList::new("env", &self.env, \|v: &mut App\| &mut v.env).render(cx)` |
 
 ### `code`
 
 | Component | Constructor and main methods | Example |
 | --- | --- | --- |
-| `CodeEditor<'a, V, L>`, `CodeEditorColors`, `KindColors` | `new(id, &CodeEditorState, lens)`, `.syntax`, `.colors`, `.font`, `.font_size`, `.line_height`, `.gutter`, `.bordered`, `.diagnostics(vec)`, `.decorations(vec)`, `.completion(\|v, &CompletionRequest\| Option<Completion>)`, `.completion_triggers`, `.kind_style`, `.hover(\|v, text, byte\| Option<HoverInfo>)`, `.signature(\|v, text, byte\| Option<Signature>)`, `.formatter(\|v, text\| Option<String>)`, `.find_bar`, `.goto_bar`, `.bracket_matching`, `.highlight_occurrences`, `.indent_guides`, `.show_whitespace`, `.rulers(vec)`, `.on_change`, `.on_accept`, `.on_key(\|v, ev, cx\| bool)` | `CodeEditor::new("sql", &self.sql, \|v: &mut F\| &mut v.sql).completion(\|_, r\| complete(r)).render(cx)` |
+| `CodeEditor<'a, V, L>`, `CodeEditorColors`, `KindColors` | `new(id, &CodeEditorState, lens)`, `.syntax`, `.colors`, `.font`, `.font_size`, `.line_height`, `.gutter`, `.bordered`, `.diagnostics(vec)`, `.decorations(vec)`, `.completion(\|v, &CompletionRequest\| Option<Completion>)`, `.completion_triggers`, `.kind_style`, `.hover(\|v, text, byte\| Option<HoverInfo>)`, `.signature(\|v, text, byte\| Option<Signature>)`, `.formatter(\|v, text\| Option<String>)`, `.find_bar`, `.goto_bar`, `.bracket_matching`, `.highlight_occurrences`, `.indent_guides`, `.show_whitespace`, `.rulers(vec)`, `.smooth(bool)` (cursor desliza com `animate_value<Point>` e a rolagem até ele usa easing; padrão desligado, direto com `reduce_motion`), `.on_change`, `.on_accept`, `.on_key(\|v, ev, cx\| bool)` | `CodeEditor::new("sql", &self.sql, \|v: &mut F\| &mut v.sql).completion(\|_, r\| complete(r)).render(cx)` |
 
 Keys beyond plain editing:
 
@@ -611,15 +728,18 @@ The mouse:
 
 | Component | Constructor and main methods | Example |
 | --- | --- | --- |
-| `Dialog<V>` | `new(id, open)`, `.title`, `.description`, `.child`, `.footer`, `.width`, `.kit`, `.on_open_change(\|v, bool, cx\|)`. `Dialog::open(cx, id)` moves focus inside. | `Dialog::new("del", self.open).title("Delete?").on_open_change(\|v, o, cx\| { v.open = o; cx.notify() }).render(cx)` |
+| `Dialog<V>` | `new(id, open)`, `.title`, `.description`, `.child`, `.footer`, `.cancel(Button)`, `.primary(Button)`, `.size(DialogSize::{Sm, Md, Lg, Xl, Full})`, `.width`, `.busy(bool)`, `.backdrop_blur(bool)` (painel fosco: shader com `backdrop_blur` do que está atrás, tinta `background` a 78% e raio de 12 px; sem `shaders` fica o fundo sólido; o scrim da janela inteira não é desfocado), `.kit`, `.on_open_change(\|v, bool, cx\|)`; `Dialog::body_id(id)`. Header and footer stay fixed while the body scrolls inside a max height of the viewport minus `DIALOG_MARGIN`. `busy` disables the footer buttons and the close button, shows a spinner on the primary and ignores Escape/backdrop. Dialogs stack: Escape closes only the top one, focus is trapped in it and returns to the dialog below, then to the original trigger. Opens with a backdrop fade and a 0.95 → 1 spring scale (honors `reduce_motion`). | `Dialog::new("del", self.open).title("Delete?").size(DialogSize::Sm).primary(Button::new("ok", "Delete")).busy(self.saving).on_open_change(\|v, o, cx\| { v.open = o; cx.notify() }).render(cx)` |
+| `ConfirmDialog<V>` | `new(id, open)`, `.title`, `.text`, `.labels(confirm, cancel)`, `.destructive(bool)` (default `true`), `.busy`, `.dont_ask_again(Option<bool>)`, `.dont_ask_label`, `.on_dont_ask_again(\|v, bool, cx\|)`, `.on_confirm(\|v, Option<bool>, cx\|)`, `.on_cancel(\|v, Option<bool>, cx\|)`. A `Sm` dialog with a destructive confirm button; the callbacks receive the "don't ask again" checkbox value (`None` when hidden). | `ConfirmDialog::new("del", self.ask).title("Delete list?").dont_ask_again(Some(self.dont)).on_confirm(\|v, dont, cx\| v.delete(dont)).render(cx)` |
 | `Tabs<V>` | `new(id, active, on_change)`, `.tab(label, content)`. Arrow keys, Home and End move between tabs. | `Tabs::new("t", self.tab, \|v, i, cx\| { v.tab = i; cx.notify() }).tab("A", a).tab("B", b).render(cx)` |
 | `TabBar<V>` | `new(id, active, on_change)`, `.tab(label)`, `.underline` / `.pill` (triggers only) | `TabBar::new("tb", self.tab, set_tab).pill().tab("All").tab("Fav").render(cx)` |
 | `Select<V>`, `SelectState` | `new(id, &state, lens)`, `.item`, `.items`, `.placeholder`, `.width`, `.max_height`, `.on_change(\|v, usize, cx\|)` | `Select::new("res", &self.res, \|v: &mut F\| &mut v.res).items(["720p", "1080p"]).render(cx)` |
+| `Combobox<'a, V>`, `ComboboxState`, `ComboItem` | `new(id, &ComboboxState, lens)`, `.item`/`.items(ComboItem::new(value, label).icon(name).description(d))` (already filtered by the app, like `Command`), `.on_query(\|v, &str, cx\|)` (also `""` on open), `.on_change(\|v, value, cx\|)`, `.create(\|q\| label)` + `.on_create(\|v, &str, cx\|)` (offered when no label equals the query), `.placeholder`, `.search_placeholder`, `.empty`, `.width`, `.panel_width`, `.max_height`, `.trigger(el)` (custom trigger content, for pickers such as "all tabs"), `.disabled`. Search field autofocused in the panel; Up/Down/PgUp/PgDn, Enter, Escape returns focus. State: `select` (`SelectState` whose `selected` is the item value), `search`, `selected_label()`, `set_selected`; pure `show_create` | `Combobox::new("lang", &self.lang, \|v: &mut App\| &mut v.lang).items(self.filtered()).on_query(\|v, q, cx\| v.filter(q)).render(cx)` |
 | `Popover<V>`, `PopoverState`, `PopoverAnchor` | `new(id, &state, lens, trigger)`, `.anchor(TopLeft \| TopRight \| BottomLeft \| BottomRight)`, `.w`, `.padding`, `.content(\|cx\| el)` | `Popover::new("p", &self.pop, \|v: &mut F\| &mut v.pop, btn).content(\|_\| text("Hi")).render(cx)` |
-| `DropdownMenu<V>` | `new(id, &PopoverState, lens, trigger)`, `.anchor`, `.item(label, checked, pick)`, `.max_height` | `DropdownMenu::new("m", &self.pop, \|v: &mut F\| &mut v.pop, btn).item("Copy", false, copy).render(cx)` |
-| `Tooltip<V>`, `TooltipState` | `new(id, &state, lens, trigger, label)`, `.side(Side)`, `.delay(Duration)`, `.kit` | `Tooltip::new("tip", &self.tip, \|v: &mut F\| &mut v.tip, btn, "Save").render(cx)` |
-| `Command<'a, V>`, `CommandState`, `CommandGroup`, `CommandItem` | `new(id, &state, lens)`, `.placeholder`, `.max_h`, `.group(CommandGroup::new(label).item(CommandItem::new(id).child(el)))`, `.empty(el)`, `.on_query(\|v, &str, cx\|)`, `.on_confirm(\|v, (group, item), cx\|)`. The app does the filtering. | `Command::new("cmd", &self.cmd, \|v: &mut F\| &mut v.cmd).on_query(search).render(cx)` |
-| `Toasts`, `Toast`, `Toaster<'a, V>` | `Toasts::new().max_visible(n)`, `.push(Toast::new(t).description(d).variant(v).duration(d))`, `.push_success(msg)`, `.push_error(msg)`, `.dismiss(id)`. Render `Toaster::new(id, &toasts, lens)` once at the root (bottom right). | `self.toasts.push_success("Saved")` |
+| `ContextMenu<V>`, `MenuState`, `MenuItem<V>`, `MenuKind<V>` | `new(id, &state, lens)`, `.target(el)` (right mouse down opens it at the pointer, flipped if it does not fit), `.item(MenuItem)`, `.items(iter)`, `.min_width`, `.max_height`. Items: `MenuItem::action(label, f)`, `::check(label, on, f)`, `::radio(label, on, f)`, `::submenu(label, items)`, `::separator()`, plus `.icon(name)`, `.shortcut("ctrl-c")` / `.keystroke(&ks)` (shown with `Kbd`), `.disabled(bool)`, `.destructive()`. Keys: Up/Down (skip separators and disabled), Right opens a submenu, Left closes it, Enter, Escape, type-ahead. Submenus open on hover after `SUBMENU_DELAY` (150 ms) and stay open while the pointer is inside the safe triangle (`SafeZone`, `SAFE_ZONE_TIMEOUT` 300 ms). All panels share an `Overlay::group`, so a click outside closes the whole cascade. Opens with a 120 ms fade and 0.96 → 1 scale (honors `reduce_motion`). `MenuState::open_at(p)`, `open_with(anchor)`, `close()`. | `ContextMenu::new("files", &self.menu, \|v: &mut F\| &mut v.menu).target(list).item(MenuItem::action("Open", open).shortcut("ctrl-o")).render(cx)` |
+| `DropdownMenu<V>` | `new(id, &MenuState, lens, trigger)`: a trigger plus a `ContextMenu` anchored below it (opens on click, Down, Enter or Space). `.item(MenuItem)`, `.items(iter)`, `.align(AnchorAlign)`, `.min_width`, `.max_height`. `item_id(id, i)`. | `DropdownMenu::new("m", &self.menu, \|v: &mut F\| &mut v.menu, btn).item(MenuItem::radio("Name", true, by_name)).render(cx)` |
+| `Tooltip<V>`, `TooltipState` | `new(id, &state, lens, trigger, label)`, `.side(Side)`, `.delay(Duration)`, `.kit`, `.shortcut("ctrl-b")` (shortcut shown with `Kbd` after the text) | `Tooltip::new("tip", &self.tip, \|v: &mut F\| &mut v.tip, btn, "Save").render(cx)` |
+| `Command<'a, V>`, `CommandState`, `CommandGroup`, `CommandItem` | `new(id, &state, lens)`, `.placeholder`, `.max_h`, `.backdrop_blur(bool)` (fundo fosco: o que está atrás aparece desfocado sob a tinta `popover`, via `overlay::frost`; sem `shaders` fica sólido), `.group(CommandGroup::new(label).item(CommandItem::new(id).child(el)))`, `.empty(el)`, `.on_query(\|v, &str, cx\|)`, `.on_confirm(\|v, (group, item), cx\|)`. The app does the filtering. | `Command::new("cmd", &self.cmd, \|v: &mut F\| &mut v.cmd).on_query(search).render(cx)` |
+| `Toasts`, `Toast`, `Toaster<'a, V>` | `Toasts::new().max_visible(n)`, `.push(Toast::new(t).description(d).variant(v).duration(d))`, `.push_success(msg)`, `.push_error(msg)`, `.dismiss(id)`. Render `Toaster::new(id, &toasts, lens)` once at the root (bottom right). Pilha física: mola no `y` ao entrar/sair/reordenar, arrastar na horizontal dispensa (distância ou velocidade) ou volta elástico, e o prazo de auto-dismiss congela no hover e durante o arraste; com `reduce_motion` vai direto ao alvo. | `self.toasts.push_success("Saved")` |
 | `Notifier<'a, V>` | `new(id, &toasts, lens)`: the same `Toasts` queue in the kit's top-right notification style. `Toast::tone(ToastTone::Info \| Success \| Warning \| Error)` picks the icon and color (`NOTIFICATION_DURATION` = 5 s). | `Notifier::new("n", &self.toasts, \|v: &mut F\| &mut v.toasts).render(cx)` |
 
 ### `nav`
@@ -635,6 +755,22 @@ The mouse:
 | Component | Constructor and main methods | Example |
 | --- | --- | --- |
 | `VirtualList` | `new(id, heights: Arc<[f32]>)`, `.gap`, `.render(cx, \|index, cx\| element)`. Helpers: `visible_range`, `item_offset` and `Range`. | `VirtualList::new("rows", self.heights.clone()).gap(4.0).render(cx, \|i, _\| row(i))` |
+| `DataGrid<'a, V>`, `DataGridState`, `Selection`, `GridColumn`, `CellContent<V>` | `new(id, &state, lens, columns, rows, \|row, col\| CellContent)` (only visible rows × columns are built; 1M × 50 scrolls at ~1.3 ms/frame release), `.row_height`, `.row_style(\|r\| RowStyle::Inserted \| Deleted)`, `.cell_style(\|r, c\| CellStyle::Edited \| Success \| Error)` (`success`/`destructive`/`warning` at 0.15/0.18/0.22), `.loading(bool)` (skeleton rows), `.empty(el)`, `.cell_text(\|&v, cell\| Option<String>)`, `.editable(\|&v, cell\| bool)`, `.on_sort`, `.on_reach_end` (4 rows from the end, once per row count), `.on_edit`, `.on_context_menu(\|v, &Selection, Point, cx\|)`, `.on_copy`, `.on_follow`. `CellContent::Text \| Null \| Bool \| Link \| Custom`; `GridColumn::new(name).numeric().width(w).sortable(b)`. Fixed header and `#` column; drag a header border to resize, double click autofits (`cx.measure_text` over 64 rows, 72..380). Selection as DBeaver (click, Cmd/Ctrl toggles, Shift extends, row numbers pick rows, Cmd/Ctrl/Shift+header picks columns, drag), stored as rectangles (`Selection::blocks`), so select-all is one block. Keys: arrows, PgUp/PgDn, Home/End, Cmd/Ctrl+Home/End, Shift extends, Cmd/Ctrl+A, Cmd/Ctrl+C, Enter/F2 edit (Enter commits, Esc cancels, Tab/Shift+Tab move). `Selection::to_delimited(sep, headers, \|cell\| text)`, `rows_to_delimited`, `grid_html(&sel, headers, \|cell\| text)` (escaped `<table>` for rich paste; in `on_copy`: `cx.clipboard_write(&ClipboardItem::text(tsv.clone()).tsv(tsv).html(html))`). State: `widths()`/`set_widths()`, `sort`, `flash_row(row, now)` (600 ms green flash). | `DataGrid::new("res", &self.grid, \|v: &mut F\| &mut v.grid, cols, n, \|r, c\| CellContent::text(cell(r, c))).on_edit(\|v, cell, s, _\| v.save(cell, s)).render(cx)` |
+| `TreeView<'a, V>`, `TreeState`, `Children<'a>`, `FlatRow`, `NodeId = u64` | `new(id, &state, lens, &roots, \|id\| Children, \|id\| Cow<str>)` on `VirtualList::uniform` (26 px rows; 100k open nodes scroll at ~0.22 ms/frame release), `.generation(u64)` (bump when your tree changes), `.icon(\|id\| Option<&str>)`, `.status(\|id\| Option<NodeStatus>)` (dot pulses while `Connecting`, springs to the final color), `.draggable(\|id\| bool)`, `.empty(el)`, `.on_toggle(\|v, id, open, cx\|)`, `.on_activate`, `.on_select(\|v, &BTreeSet, cx\|)`, `.on_context_menu(\|v, id, Point, cx\|)`, `.on_retry`, `.on_load_more`, `.on_drop(\|v, &[NodeId], target, DropPosition::Before \| Inside \| After, cx\|)` (thirds of the row; Esc cancels; dragging a selected node drags the selection). `Children::Leaf \| Loading \| Error(msg) \| Nodes(&[id]) \| Partial(&[id], more)` adds the synthetic Loading (skeleton), Error (retry) and LoadMore(n) rows. Pure `flatten(roots, children, label, &expanded, filter)`; `TreeState::rows` caches it until `expanded`, the filter or `generation` change. `set_filter` is case-insensitive, keeps ancestors open and highlights the match (`match_span`). Keys: Up/Down, PgUp/PgDn, Home/End, Right opens or enters, Left closes or goes to the parent, Enter activates, letters type-ahead, Shift extends, Cmd/Ctrl+A; click with Cmd/Ctrl toggles and Shift extends over the flat list. State: `expand`/`collapse`/`toggle`/`set_expanded`, `selected`, `anchor`, `focus`. Chevron rotates, children fade and slide in (no height animation), all honoring `reduce_motion`. | `TreeView::new("db", &self.tree, \|v: &mut App\| &mut v.tree, &self.roots, \|id\| self.children(id), \|id\| self.name(id).into()).on_toggle(\|v, id, open, _\| if open { v.load(id) }).render(cx)` |
+| `LogView<'a, V>`, `LogState`, `LogLevel`, `LogFind`, `follows_end` | `new(id, &LogState, lens)`, `.line_height` (20), `.font_size`, `.show_level` (`INF`/`WRN`/`ERR` column), `.empty(text)`; `LogView::list_id(id)` for `cx.scroll_to`. `VirtualList::uniform` in `CODE_FONT`, colors from the theme (`destructive`, `warning`, `muted_foreground`). Follows the end while the scroll offset equals the max (pure `follows_end(offset, max)`), otherwise shows a "↓ ir ao fim" button. Click selects a line, Shift extends, Cmd/Ctrl+A selects all, Cmd/Ctrl+C copies the lines to the clipboard, Esc clears; Cmd/Ctrl+F opens the find bar (reuses `code::find_all`; Enter/F3 next, Shift+F3 previous, `Aa` case, Esc closes), matches highlighted and the current line revealed. `LogState::push(level, msg)` appends to one `String` and stores `(LogLevel, Range)` per line (`\n` splits, `\r` dropped), `.line(i)`, `.len`, `.text`, `.clear`, `.select_line(i, extend)`, `.selection()`, `.selected_text()`, `.open_find`, `.find_matches()` (`(line, range)`, cached), `.find_step(±1)` | `LogView::new("log", &self.log, \|v: &mut App\| &mut v.log).render(cx)` |
+| `DiffView<'a, V>`, `DiffState`, `DiffMode`, `DiffRow`, `RowKind`; `diff::{diff, diff_limited, diff_lines, diff_words, split_words, DiffOp, DiffTag}`, `segments` | `new(id, &DiffState, lens)`, `.language(impl Highlighter)` (per-line highlighting), `.syntax(SyntaxTheme)`, `.line_height` (20), `.font_size`, `.toolbar(bool)` (`+N −M`, expand/collapse, Unified/Side by side), `.empty(text)`, `.identical(text)`; `DiffView::scroll_id(id)`. Virtualized: one `scroll_xy` (two axes) builds only the visible rows, width from the longest line in `CODE_FONT`. Changed lines tinted with `destructive`/`success`, changed words stronger (word diff on paired lines). Equal runs longer than the context become "⋯ N linhas iguais" rows, click expands. `DiffState::new(old, new)`, `.context(n)` (3), `.mode(DiffMode)`, `.set_texts`, `.toggle_mode`, `.rows()`, `.stats()` (`(added, removed)`), `.is_empty`, `.is_identical`, `.expand(block)`, `.expand_all`, `.collapse_all`, `.word_changes(old, new)`. Own Myers (prefix/suffix trimmed, O(D²) trace, `MAX_EDITS` fallback) instead of the `similar` crate | `DiffView::new("diff", &self.diff, \|v: &mut App\| &mut v.diff).language(Language::sql()).render(cx)` |
+| `TreeTable<'a, V>`, `FlameGraph<'a>`, `PlanState`, `PlanNode`, `Plan`, `Metric`, `Trend`; `plan::{bar_fraction, compare, flame_layout, Delta, FlameRect, SAME_TOLERANCE}`, `PLAN_ROW_H`, `FLAME_ROW_H` | `TreeTable::new(id, &PlanState, lens)`, `.toolbar(bool)` (total, open/close all, Cost/Time), `.heatmap(bool)` (barra da métrica ativa colorida pela intensidade relativa: `success` → `warning` → `destructive` do tema, pura `heat_color(theme, frac)`; CPU, sem shader; padrão desligado), `.empty(text)`, `TreeTable::scroll_id(id)`; `FlameGraph::new(id, &PlanState)`, `.min_width(frac)` (0.002), `.empty(text)`. Query plan (EXPLAIN): own component over `TreeState` (expansion + cached flattening) rather than `DataGrid` with a tree column, since grid selection/edit/sort don't fit a plan and cells are bars. Virtualized rows in a `scroll_xy`; tree column width measured once per plan with `cx.measure_text`. Cost and time cells are bars growing from the left on the largest total (active metric in `primary`); the node with the largest self value is highlighted. Flame graph (icicle, root on top) with absolutely positioned `div`s in percent: width = total, children normalized when they exceed the parent, colour by self value. With a baseline, a Δ column (and a strip under flame nodes) shows `−35%`/`+120%`/`novo` in `success`/`destructive`, matched by structural path (labels + index among same-label siblings), ±5% counts as equal. `PlanState::new(PlanNode)`, `.with_baseline(PlanNode)`, `.set_plan(Option)`, `.set_baseline(Option)`, `.set_metric`, `.toggle(id)`, `.expand_all`, `.collapse_all`, `.rows()`, `.delta(id)` | `TreeTable::new("plano", &self.plan, \|v: &mut App\| &mut v.plan).render(cx)` |
+| `Sparkline<'a>`, `SparklineState`; `chart::{decimate, normalize, pack_points, SPARK_MAX_POINTS}` | `Sparkline::new(id, &SparklineState)`, `.w(px)` (default full width), `.h(px)` (32), `.line_width` (1.5), `.color` (`primary`), `.area(bool)`, `.empty(text)`. Line drawn by a WGSL polyline shader (`sparkline.wgsl`): `params` 0 = color, 1 = `(n, width, pad)`, 2..9 = up to 64 heights packed two per `f32` (12 bits each). Area under the line is a `polygon` (CPU, cached by shape). Series over 64 points go through `decimate` (min/max per bucket, keeps peaks and order). When `push` drops the oldest value the layer slides one step left with `animate_value` (shape unchanged, so the polygon cache holds); `reduce_motion` jumps; at rest nothing animates. Without the `shaders` feature only the area is drawn. `SparklineState::new(capacity)`, `.with_values`, `.set`, `.push`, `.clear`, `.values`, `.last`, `.seq` | `Sparkline::new("cpu", &self.cpu).w(120.0).render(cx)` |
+| `BarChart`; `chart::{nice_ticks, bar_span, fmt_tick}` | `BarChart::new(id, Vec<(label, f64)>)`, `.h(px)` (200, labels included), `.negative(bool)` (default off: negatives become 0), `.ticks(n)` (≈4), `.empty(text)`. Plain `div`s: Y axis from `nice_ticks` (1/2/5 × 10^k steps, always including zero) with grid lines and a stronger zero line, bars positioned in percent by `bar_span` (grow up from zero, down when negative, `primary`/`destructive`), X labels below. Bar top/height animate with `cx.animate` only when data changes (`reduce_motion` jumps). Hover (`on_hover` + `cx.is_hovered`) brightens the bar and shows its value (`fmt_tick`: `2,5`, `25k`, `1,5M`) | `BarChart::new("vendas", vec![("jan".into(), 12.0)]).render(cx)` |
+| `StatTile<'a>`, `StatTileState`, `StatTrend`; `chart::{odometer, format_number, format_delta, tween, Glyph, FLAT_TOLERANCE}` | `StatTile::new(id, label, &StatTileState)`, `.decimals(n)`, `.prefix`/`.suffix`, `.delta(pct)` (arrow + `+12,3%` badge), `.down_is_good(bool)` (inverts colors), `.caption(text)`, `.loading(bool)` (shows `—`). `StatTileState::set(v)` keeps the previous value and bumps a generation; the tile animates the generation with `cx.animate` and interpolates in `f64` (`tween`). While tweening each digit is a clipped column that rolls (`odometer`: last digit spins with the fraction, higher digits only turn when everything below is at 9); at rest it is plain text (`format_number`, pt-BR `1.234,50`). `StatTrend::of(delta)` (±0.05 is flat), `.color(theme, down_is_good)` → `success`/`destructive`/`muted_foreground`. `reduce_motion` jumps | `StatTile::new("receita", "Receita", &self.receita).prefix("R$ ").delta(12.5).render(cx)` |
+| `ChatPanel<'a, V>`, `ChatState`, `ChatMessage`, `ChatPart`, `ChatRole`; `chat::{split_segments, Segment, keep_following, dot_alpha, CHAT_ESTIMATE}` | `ChatPanel::new(id, &ChatState, lens)`, `.on_send(\|v, texto, cx\|)` (Enter or Enviar; input is trimmed and cleared, ignored while streaming), `.on_insert(\|v, código, cx\|)` (adds "Inserir no editor" to code blocks), `.on_stop(\|v, cx\|)` (Parar while streaming), `.empty(title, description)`, `ChatPanel::{list_id, message_id, input_id}`. Messages in a `VirtualList::axis` with variable heights: each message's height is read from the previous layout (`cx.bounds`) and cached in the state; only unmeasured messages and the last one while streaming are re-measured, one extra frame at most, nothing at rest; width change drops the cache. Markdown split into text (`RichTextState::from_markdown`, read-only, selectable) and fenced code blocks (`split_segments`; an unclosed fence runs to the end) with Copiar (clipboard) and Inserir no editor. Empty streaming reply shows three dots via `cx.animate_loop` (static with `reduce_motion`). Input is a `TextArea::submit_on_enter()` (Enter sends, Shift+Enter breaks). Follows the end while at the end; scrolling up stops it (`keep_following`). `ChatState::push(role, md)`, `.start_stream()`, `.append(delta)`, `.finish_stream()`, `.is_streaming()`, `.clear()`, `.take_input()` | `ChatPanel::new("chat", &self.chat, \|v: &mut App\| &mut v.chat).on_send(\|v, t, cx\| v.ask(t, cx)).render(cx)` |
+
+### `layout`
+
+| Component | Constructor and main methods | Example |
+| --- | --- | --- |
+| `Splitter<V>`, `Panel<V>`, `SplitterState` | `Splitter::horizontal(id, &state, lens)` / `vertical`, `.panel(Panel::new(el).size(PanelSize::Px(n) \| Fraction(f)).min.max.flex.collapsible)`, `.on_resize(\|v, &[f32], cx\|)`; `SplitterState::toggle(i, &specs)`. Handle: 8 px hit, 1 px line lit with `ring`, double click collapses/restores with a spring. Pure logic: `layout(total, specs, sizes, open)`, `drag(sizes, specs, collapsed, handle, delta)` | `Splitter::horizontal("main", &self.split, \|v: &mut F\| &mut v.split).panel(Panel::new(side).size(PanelSize::Px(240.0)).min(160.0).collapsible()).panel(Panel::new(body).flex()).render(cx)` |
+| `DocumentTabs<V>`, `DocTab`, `DocTabsState` | `DocumentTabs::new(id, &state, lens).tab(DocTab::new(id, title).icon(n).unsaved(b).loading(b)).empty(t)`, `.on_select(\|v, id, cx\|)`, `.on_close(\|v, id, cx\| -> bool)` (return `false` to veto), `.on_reorder(\|v, id, to, cx\|)`, `.on_rename(\|v, id, name, cx\|)`, `.on_pin(\|v, id, pinned, cx\|)`; `DocumentTabs::bind_keys(cx, lens, select, close)` for Ctrl+Tab, Cmd+1..9, Cmd+W. Close button on active/hover, middle click closes, unsaved dot, spinner, double click renames (Enter/Tab/click outside commit, Esc cancels), context menu (close, others, to the right, pin, rename), drag to reorder within the pinned/unpinned group with neighbors sliding on a spring, `scroll_x` overflow with arrows and an "all tabs" `Combobox`, width grows/collapses, active indicator slides as an animated `Rect`. Pure state: `next`, `prev`, `close`, `close_others`, `close_right`, `select_index`, `move_tab`, `set_pinned`, `start_rename`/`commit_rename` | `DocumentTabs::new("docs", &self.tabs, \|v: &mut F\| &mut v.tabs).tabs(docs).on_close(\|v, id, _\| v.can_close(id)).render(cx)` |
 
 ### `carousel`
 
@@ -822,9 +958,10 @@ Most apps never need this level. It is useful for tests, tools and custom render
   (`Stats { frame_ms, gpu_bytes, arena_bytes, draw_calls, atlas_entries }`). `enumerate()` returns
   `Vec<BackendInfo { kind, name, adapter }>`. `BackendKind::label()` gives a short name.
 - `Window::new(&ctx, &options)` with `poll_event`, `wait_event`, `wait_event_timeout`, `present`,
-  `scale`, `logical_size`, `physical_size`, `set_cursor`, `command`, `state`, `waker` and
+  `scale`, `logical_size`, `physical_size`, `set_cursor`, `set_title`, `placement`, `set_placement`, `command`, `state`, `waker` and
   `native_handle`. `Event` has the variants `Close`, `Resize`, `MouseMove`, `MouseDown`, `MouseUp`,
-  `Scroll`, `KeyDown`, `KeyUp`, `Char`, `WindowState` and `Wake`.
+  `Scroll`, `KeyDown`, `KeyUp`, `Char`, `WindowState`, `Wake`, `Appearance` and `FileHover { paths,
+  position }`, `FileDrop { paths, position }`, `FileLeave` (files dragged from the OS).
 - `DrawList` with `quad(&Quad)`, `image`, `text`, `shader(&GpuShader, &ShaderDraw)`, `layer`,
   `clip`, `push_clip` and `pop_clip`. A shader draw closes the current layer: earlier draws stay
   behind it and later draws go on top.
@@ -833,7 +970,7 @@ Most apps never need this level. It is useful for tests, tools and custom render
 - `paint::Canvas` is the painter's target trait (`quad`, `image`, `text`, `push_clip`, `pop_clip`,
   `layer`, `shader(rect, radius, &ShaderFill, opacity)`). `paint::GpuCanvas` implements it over a
   `DrawList`. `ShaderFill { shader, params }` is what `Styled::shader` stores.
-- `gfx::clipboard::{get_text, set_text}`, `Image` (GPU texture) and `VideoTarget` (D3D11/GL
+- `gfx::shell::{open_url, reveal_path}` (also re-exported at the crate root), `gfx::clipboard::{get_text, set_text, set_rich, get(Format)}`, `Image` (GPU texture) and `VideoTarget` (D3D11/GL
   interop for video).
 - `Tree<V>` and `layout::LayoutEngine` are the retained tree and the layout engine, exposed for
   tests.

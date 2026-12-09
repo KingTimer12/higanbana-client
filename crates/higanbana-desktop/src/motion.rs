@@ -1,8 +1,9 @@
 //! Movimento do produto: só para explicar uma mudança (algo entrou, saiu,
 //! trocou de lugar), curto e sempre com saída para "reduzir movimento".
 //!
-//! As transições saem daqui (`transition`): com as animações do Windows
-//! desligadas elas viram instantâneas.
+//! As transições saem daqui (`transition`): com as animações do sistema
+//! desligadas elas viram instantâneas (o `App` do higanbana-gpui segue a mesma
+//! preferência no `Animator`).
 
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -63,41 +64,11 @@ pub fn rise<V: 'static>(cx: &mut higanbana_gpui::RenderCx<'_, V>, key: impl Into
 }
 
 /// "Mostrar animações no Windows" (Acessibilidade › Efeitos visuais) ou o inverso de
-/// "Reduzir movimento" no macOS, lido uma vez.
+/// "Reduzir movimento" no macOS, lido uma vez. A consulta vem do higanbana-gpui, que também
+/// aplica a preferência a todo o `Animator` (e a acompanha ao vivo).
 pub fn animations_enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(system_animations_enabled)
-}
-
-#[cfg(windows)]
-fn system_animations_enabled() -> bool {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW};
-    let mut on: i32 = 1;
-    // SAFETY: o ponteiro aponta para um BOOL vivo durante a chamada, como a API pede.
-    let ok = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&mut on as *mut i32).cast(), 0) };
-    ok == 0 || on != 0
-}
-
-/// macOS: "Reduzir movimento" (Acessibilidade › Tela) desliga as animações.
-#[cfg(target_os = "macos")]
-fn system_animations_enabled() -> bool {
-    use objc2::runtime::AnyObject;
-    use objc2::{class, msg_send};
-    // SAFETY: NSWorkspace existe em todo app AppKit (o core já linka o Cocoa); os dois
-    // métodos não recebem argumentos e devolvem objeto e BOOL.
-    unsafe {
-        let ws: *mut AnyObject = msg_send![class!(NSWorkspace), sharedWorkspace];
-        if ws.is_null() {
-            return true;
-        }
-        let reduce: bool = msg_send![ws, accessibilityDisplayShouldReduceMotion];
-        !reduce
-    }
-}
-
-#[cfg(not(any(windows, target_os = "macos")))]
-fn system_animations_enabled() -> bool {
-    true
+    *ON.get_or_init(|| !higanbana_gpui::system_reduce_motion())
 }
 
 #[cfg(test)]

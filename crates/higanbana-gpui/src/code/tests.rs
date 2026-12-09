@@ -22,7 +22,7 @@ fn key(k: Key) -> KeyEvent {
 }
 
 fn mods(k: Key, ctrl: bool, shift: bool, alt: bool) -> KeyEvent {
-    KeyEvent::new(k, Modifiers { ctrl, shift, alt })
+    KeyEvent::new(k, Modifiers { ctrl, shift, alt, meta: ctrl && cfg!(target_os = "macos"), caps_lock: false })
 }
 
 fn press(s: &mut CodeEditorState, ev: KeyEvent) -> InputOutcome {

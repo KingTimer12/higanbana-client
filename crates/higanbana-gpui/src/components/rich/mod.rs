@@ -206,7 +206,7 @@ where
                     return true;
                 }
             let s = kl(v);
-            if ev.ctrl('k') {
+            if ev.command('k') {
                 s.open_link_editor();
                 cx.focus(link_input_id(id));
                 return true;

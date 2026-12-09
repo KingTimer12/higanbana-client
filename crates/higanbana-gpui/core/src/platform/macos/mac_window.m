@@ -7,6 +7,7 @@
  * pontos (= pixels lógicos); width/height da janela em pixels físicos (pontos * backingScale). */
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/CAMetalLayer.h>
+#import <Carbon/Carbon.h> /* EnableSecureEventInput */
 #include "window.h"
 #include "error.h"
 #include "hgui_internal.h"
@@ -25,10 +26,35 @@ static void push(hg_window* win, const hg_event* ev) { hg_queue_push(&win->event
 static uint32_t mods_from(NSEventModifierFlags f) {
     uint32_t m = 0;
     if (f & NSEventModifierFlagShift) m |= HG_MOD_SHIFT;
-    /* Command faz o papel do Ctrl do Windows (Cmd+C, Cmd+V...); Control também conta. */
-    if (f & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) m |= HG_MOD_CTRL;
+    /* Command vira META; na transição também liga CTRL (Cmd+C ainda passa por ev.ctrl). */
+    if (f & NSEventModifierFlagCommand) m |= HG_MOD_META | HG_MOD_CTRL;
+    if (f & NSEventModifierFlagControl) m |= HG_MOD_CTRL;
     if (f & NSEventModifierFlagOption) m |= HG_MOD_ALT;
+    if (f & NSEventModifierFlagCapsLock) m |= HG_MOD_CAPS;
     return m;
+}
+
+/* Entrada segura só com campo secreto focado E janela principal: o contador do SO é
+ * global, então cada janela liga/desliga uma vez só (secure_on). */
+static void sync_secure(hg_window* win) {
+    int want = win->text_input == HG_TEXT_INPUT_SECRET && win->active;
+    if (want == win->secure_on) return;
+    if (want) EnableSecureEventInput();
+    else DisableSecureEventInput();
+    win->secure_on = want;
+}
+
+hg_result hg_window_set_text_input(hg_window* win, hg_text_input mode) {
+    if (!win || (unsigned)mode > HG_TEXT_INPUT_SECRET) return hg__fail(HG_ERR_INVALID, "hg_window_set_text_input: argumento inválido");
+    win->text_input = mode;
+    sync_secure(win);
+    return HG_OK;
+}
+
+hg_text_input hg_window_text_input(const hg_window* win) { return win ? win->text_input : HG_TEXT_INPUT_NORMAL; }
+
+int hg_keyboard_caps_lock(void) {
+    return ([NSEvent modifierFlags] & NSEventModifierFlagCapsLock) != 0;
 }
 
 static void push_mouse(hg_window* win, hg_event_kind kind, float x, float y, uint32_t button, uint32_t mods) {
@@ -62,6 +88,89 @@ static void update_state(hg_window* win) {
     hg_event ev = { .kind = HG_EVENT_WINDOW_STATE };
     ev.u.state.flags = s;
     push(win, &ev);
+}
+
+/* ---- Posição salva -------------------------------------------------------- */
+
+/* Altura da tela principal: converte entre Cocoa (origem embaixo) e topo-esquerda. */
+static CGFloat primary_height(void) {
+    NSScreen* s = [NSScreen screens].firstObject;
+    return s ? s.frame.size.height : 0;
+}
+
+/* Guarda o frame "normal" (sem zoom, tela cheia ou minimizada) para get_placement. */
+static void remember_normal_frame(hg_window* win) {
+    NSWindow* w = ns_window(win);
+    NSRect f = w.frame;
+    if (win->zooming) {
+        /* Zoom animado: espera chegar ao destino (os quadros do meio não contam). */
+        NSRect t = NSMakeRect(win->zoom_target[0], win->zoom_target[1], win->zoom_target[2], win->zoom_target[3]);
+        if (!NSEqualRects(f, t)) return;
+        win->zooming = 0;
+    }
+    if (w.isZoomed || w.isMiniaturized || (w.styleMask & NSWindowStyleMaskFullScreen)) return;
+    win->normal_frame[0] = f.origin.x;
+    win->normal_frame[1] = f.origin.y;
+    win->normal_frame[2] = f.size.width;
+    win->normal_frame[3] = f.size.height;
+}
+
+/* Frame Cocoa da posição pedida, puxado para uma tela visível se a salva sumiu. */
+static NSRect frame_for(NSWindow* w, const hg_window_placement* p) {
+    NSRect r = NSMakeRect(p->x, primary_height() - p->y - (CGFloat)p->height, p->width, p->height);
+    NSScreen* target = nil;
+    for (NSScreen* s in [NSScreen screens])
+        if (NSIntersectsRect(s.visibleFrame, r)) { target = s; break; }
+    if (!target) {
+        /* Tela desconectada: centraliza na principal mantendo o tamanho (limitado a ela). */
+        target = [NSScreen mainScreen] ?: [NSScreen screens].firstObject;
+        NSRect v = target.visibleFrame;
+        r.size.width = MIN(r.size.width, v.size.width);
+        r.size.height = MIN(r.size.height, v.size.height);
+        r.origin.x = NSMidX(v) - r.size.width / 2;
+        r.origin.y = NSMidY(v) - r.size.height / 2;
+    }
+    return [w constrainFrameRect:r toScreen:target];
+}
+
+static void apply_placement(hg_window* win, const hg_window_placement* p) {
+    NSWindow* w = ns_window(win);
+    if (w.isZoomed) [w zoom:nil]; /* o frame normal vale sem zoom */
+    [w setFrame:frame_for(w, p) display:YES];
+    remember_normal_frame(win);
+    if (p->maximized && !w.isZoomed) [w zoom:nil];
+}
+
+hg_result hg_window_get_placement(const hg_window* win, hg_window_placement* out) {
+    if (!win || !out) return hg__fail(HG_ERR_INVALID, "hg_window_get_placement: argumento nulo");
+    NSWindow* w = ns_window(win);
+    int fullscreen = (w.styleMask & NSWindowStyleMaskFullScreen) != 0;
+    NSRect f = w.frame;
+    if (w.isZoomed || w.isMiniaturized || fullscreen)
+        f = NSMakeRect(win->normal_frame[0], win->normal_frame[1], win->normal_frame[2], win->normal_frame[3]);
+    out->x = (int32_t)lround(f.origin.x);
+    out->y = (int32_t)lround(primary_height() - f.origin.y - f.size.height);
+    out->width = (uint32_t)lround(f.size.width);
+    out->height = (uint32_t)lround(f.size.height);
+    out->maximized = w.isZoomed && !fullscreen;
+    return HG_OK;
+}
+
+hg_result hg_window_set_placement(hg_window* win, const hg_window_placement* p) {
+    if (!win || !p || !p->width || !p->height) return hg__fail(HG_ERR_INVALID, "hg_window_set_placement: argumento inválido");
+    NSWindow* w = ns_window(win);
+    if (w.styleMask & NSWindowStyleMaskFullScreen) {
+        /* Só guarda: o macOS restaura o frame dele ao sair da tela cheia. */
+        NSRect r = frame_for(w, p);
+        win->normal_frame[0] = r.origin.x;
+        win->normal_frame[1] = r.origin.y;
+        win->normal_frame[2] = r.size.width;
+        win->normal_frame[3] = r.size.height;
+        return HG_OK;
+    }
+    @autoreleasepool { apply_placement(win, p); }
+    update_state(win);
+    return HG_OK;
 }
 
 /* ---- Cursor ------------------------------------------------------------- */
@@ -121,6 +230,7 @@ static void caption_double_click(NSWindow* w) {
 @implementation HGView {
     NSTrackingArea*            _tracking;
     NSMutableAttributedString* _marked;
+    BOOL                       _dragAccepted; /* o arrasto atual traz arquivos */
 }
 
 - (instancetype)initWithFrame:(NSRect)frame {
@@ -171,6 +281,12 @@ static void caption_double_click(NSWindow* w) {
     [self syncSize];
 }
 
+/* Tema claro/escuro do sistema mudou (a view herda a aparência do app). */
+- (void)viewDidChangeEffectiveAppearance {
+    [super viewDidChangeEffectiveAppearance];
+    if (self.hg) hg__window_appearance_changed(self.hg);
+}
+
 - (void)updateTrackingAreas {
     if (_tracking) [self removeTrackingArea:_tracking];
     NSTrackingAreaOptions opts = NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited | NSTrackingCursorUpdate |
@@ -181,6 +297,52 @@ static void caption_double_click(NSWindow* w) {
 }
 
 - (NSPoint)pointOf:(NSEvent*)e { return [self convertPoint:e.locationInWindow fromView:nil]; }
+
+/* ---- Arquivos arrastados do Finder -------------------------------------- */
+/* Lê os caminhos (UTF-8) do pasteboard do arrasto para a lista da janela; devolve a contagem. */
+- (uint32_t)readDrag:(id<NSDraggingInfo>)info {
+    hg_window* win = self.hg;
+    hg__drop_clear(win);
+    NSArray<NSURL*>* urls = [info.draggingPasteboard readObjectsForClasses:@[ [NSURL class] ]
+                                                                   options:@{ NSPasteboardURLReadingFileURLsOnlyKey : @YES }];
+    for (NSURL* u in urls) {
+        const char* p = u.path.UTF8String;
+        if (p && p[0]) hg__drop_add(win, p, strlen(p));
+    }
+    return win->drop.count;
+}
+
+- (void)pushDrag:(id<NSDraggingInfo>)info kind:(hg_event_kind)kind {
+    NSPoint p = [self convertPoint:info.draggingLocation fromView:nil];
+    hg__drop_push(self.hg, kind, (float)p.x, (float)p.y);
+}
+
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)info {
+    _dragAccepted = self.hg && [self readDrag:info] > 0;
+    if (!_dragAccepted) return NSDragOperationNone;
+    [self pushDrag:info kind:HG_EVENT_FILE_HOVER];
+    return NSDragOperationCopy;
+}
+
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)info {
+    if (!_dragAccepted || !self.hg) return NSDragOperationNone;
+    [self pushDrag:info kind:HG_EVENT_FILE_HOVER]; /* a fila funde hovers seguidos */
+    return NSDragOperationCopy;
+}
+
+- (void)draggingExited:(id<NSDraggingInfo>)info {
+    if (_dragAccepted && self.hg) hg__drop_push(self.hg, HG_EVENT_FILE_LEAVE, 0, 0);
+    _dragAccepted = NO;
+}
+
+- (BOOL)prepareForDragOperation:(id<NSDraggingInfo>)info { return _dragAccepted; }
+
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)info {
+    _dragAccepted = NO;
+    if (!self.hg || [self readDrag:info] == 0) return NO;
+    [self pushDrag:info kind:HG_EVENT_FILE_DROP];
+    return YES;
+}
 
 - (void)mouse:(NSEvent*)e kind:(hg_event_kind)kind button:(uint32_t)button {
     if (!self.hg) return;
@@ -369,6 +531,7 @@ static NSString* plain(id s) { return [s isKindOfClass:[NSAttributedString class
 - (void)focusChanged:(BOOL)active {
     if (!self.hg) return;
     self.hg->active = active;
+    sync_secure(self.hg);
     update_state(self.hg);
 }
 - (void)windowDidBecomeKey:(NSNotification*)n { [self focusChanged:YES]; }
@@ -378,7 +541,26 @@ static NSString* plain(id s) { return [s isKindOfClass:[NSAttributedString class
 }
 - (void)windowDidMiniaturize:(NSNotification*)n { [self refreshState]; }
 - (void)windowDidDeminiaturize:(NSNotification*)n { [self refreshState]; }
-- (void)windowDidResize:(NSNotification*)n { [self refreshState]; }
+- (void)windowDidResize:(NSNotification*)n {
+    if (self.hg) remember_normal_frame(self.hg);
+    [self refreshState];
+}
+/* Antes de cada zoom (botão verde, duplo clique, [w zoom:]): o frame atual ainda é o normal
+ * se não havia zoom; os resize/move até o destino não o sobrescrevem. */
+- (BOOL)windowShouldZoom:(NSWindow*)window toFrame:(NSRect)frame {
+    hg_window* win = self.hg;
+    if (!win) return YES;
+    remember_normal_frame(win);
+    win->zooming = 1;
+    win->zoom_target[0] = frame.origin.x;
+    win->zoom_target[1] = frame.origin.y;
+    win->zoom_target[2] = frame.size.width;
+    win->zoom_target[3] = frame.size.height;
+    return YES;
+}
+- (void)windowDidMove:(NSNotification*)n {
+    if (self.hg) remember_normal_frame(self.hg);
+}
 - (void)windowDidEnterFullScreen:(NSNotification*)n { [self refreshState]; }
 /* Voltou a aparecer (descoberta, outro Space, mostrada pela 1ª vez): os quadros de quando
  * estava oculta não foram à tela, então pede um novo com um RESIZE do mesmo tamanho. */
@@ -444,6 +626,29 @@ static void ensure_app(void) {
 
 /* ---- API: ciclo de vida -------------------------------------------------- */
 
+/* Ícone do app no Dock (o macOS não tem ícone por janela): RGBA8 sem pré-multiplicar. */
+static void set_app_icon(const uint8_t* rgba, uint32_t w, uint32_t h) {
+    NSBitmapImageRep* rep = [[NSBitmapImageRep alloc]
+        initWithBitmapDataPlanes:NULL pixelsWide:w pixelsHigh:h bitsPerSample:8 samplesPerPixel:4
+                        hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace
+                    bitmapFormat:NSBitmapFormatAlphaNonpremultiplied bytesPerRow:(NSInteger)w * 4 bitsPerPixel:32];
+    if (!rep || !rep.bitmapData) return;
+    memcpy(rep.bitmapData, rgba, (size_t)w * h * 4);
+    NSImage* img = [[NSImage alloc] initWithSize:NSMakeSize(w, h)];
+    [img addRepresentation:rep];
+    NSApp.applicationIconImage = img;
+}
+
+hg_result hg_window_set_title(hg_window* win, const char* title_utf8) {
+    if (!win || !title_utf8) return hg__fail(HG_ERR_INVALID, "hg_window_set_title: argumento nulo");
+    @autoreleasepool {
+        NSString* t = [NSString stringWithUTF8String:title_utf8];
+        if (!t) return hg__fail(HG_ERR_INVALID, "hg_window_set_title: UTF-8 inválido");
+        ns_window(win).title = t;
+    }
+    return HG_OK;
+}
+
 static HGView* view_of(const hg_window* win) { return (__bridge HGView*)win->hwnd; }
 
 hg_result hg_window_create(hg_context* ctx, const hg_window_desc* desc, hg_window** out) {
@@ -464,11 +669,15 @@ hg_result hg_window_create(hg_context* ctx, const hg_window_desc* desc, hg_windo
         NSString* title = desc->title_utf8 ? [NSString stringWithUTF8String:desc->title_utf8] : nil;
         w.title = title ?: @"";
         if (!desc->resizable) [[w standardWindowButton:NSWindowZoomButton] setEnabled:NO];
+        if (desc->icon_rgba && desc->icon_width && desc->icon_height)
+            set_app_icon(desc->icon_rgba, desc->icon_width, desc->icon_height);
+        /* desc->app_id: sem equivalente em tempo de execução (bundle id do Info.plist). */
 
         HGView* v = [[HGView alloc] initWithFrame:rect];
         w.contentView = v;
+        [v registerForDraggedTypes:@[ NSPasteboardTypeFileURL ]];
         [w makeFirstResponder:v];
-        [w center];
+        if (!desc->placement || !desc->placement->width || !desc->placement->height) [w center];
 
         hg_window* win = calloc(1, sizeof *win);
         if (!win) return hg__fail(HG_ERR_OOM, "hg_window_create: sem memória");
@@ -479,6 +688,9 @@ hg_result hg_window_create(hg_context* ctx, const hg_window_desc* desc, hg_windo
         v.layer.contentsScale = win->dpi_scale;
         win->width = (uint32_t)lround(v.bounds.size.width * win->dpi_scale);
         win->height = (uint32_t)lround(v.bounds.size.height * win->dpi_scale);
+        remember_normal_frame(win);
+        /* Posição salva antes de mostrar; tamanho e escala reais vêm no syncSize abaixo. */
+        if (desc->placement && desc->placement->width && desc->placement->height) apply_placement(win, desc->placement);
 
         [w makeKeyAndOrderFront:nil];
         hg_result r = ctx->backend->attach(ctx, win);
@@ -496,6 +708,17 @@ hg_result hg_window_create(hg_context* ctx, const hg_window_desc* desc, hg_windo
         win->events.head = 0; /* o RESIZE da criação não interessa (o app já sabe o tamanho) */
         win->active = w.isKeyWindow;
         win->state = compute_state(win);
+        hg__window_appearance_init(win);
+        /* "Reduzir movimento" não passa pela aparência: notificação própria do NSWorkspace. */
+        __weak HGWindow* weak = w;
+        id obs = [[NSWorkspace sharedWorkspace].notificationCenter
+            addObserverForName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil
+                         queue:nil usingBlock:^(NSNotification* n) {
+                             (void)n;
+                             HGWindow* s = weak;
+                             if (s.hg) hg__window_appearance_changed(s.hg);
+                         }];
+        win->motion_observer = (void*)CFBridgingRetain(obs);
         win->next = ctx->windows;
         ctx->windows = win;
         *out = win;
@@ -513,6 +736,12 @@ void hg_window_destroy(hg_window* win) {
     if (!win) return;
     @autoreleasepool {
         HGWindow* w = (__bridge HGWindow*)win->nswindow;
+        win->text_input = HG_TEXT_INPUT_NORMAL;
+        sync_secure(win); /* nunca deixar a entrada segura ligada depois de fechar */
+        if (win->motion_observer) {
+            [[NSWorkspace sharedWorkspace].notificationCenter removeObserver:CFBridgingRelease(win->motion_observer)];
+            win->motion_observer = NULL;
+        }
         w.hg = NULL;
         view_of(win).hg = NULL;
         for (hg_window** p = &win->ctx->windows; *p; p = &(*p)->next)
@@ -525,6 +754,7 @@ void hg_window_destroy(hg_window* win) {
         CFBridgingRelease(win->nswindow);
     }
     free(win->regions);
+    hg__drop_free(win);
     free(win);
 }
 

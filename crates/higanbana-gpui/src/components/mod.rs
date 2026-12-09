@@ -6,14 +6,23 @@
 //! - `code`: CodeEditor (editor de código com realce e autocompletar).
 //! - `overlay`: Dialog, Tabs, Select, Tooltip, Toast.
 //! - `list`: VirtualList.
+//! - `data`: DataGrid.
+//! - `layout`: Splitter.
 //! - `nav`: Sidebar.
 //! - `window`: TitleBar (barra customizada).
 //! - `video` (feature `video`): VideoPlayer.
 pub mod basic;
+pub mod chart;
+pub mod chat;
 pub mod carousel;
 pub mod code;
+pub mod data;
 pub mod form;
+pub mod layout;
 pub mod list;
+pub mod diff;
+pub mod log;
+pub mod plan;
 pub mod nav;
 pub mod overlay;
 pub mod rich;
@@ -25,10 +34,17 @@ mod shared;
 mod tests_kit_extras;
 
 pub use basic::*;
+pub use chat::{ChatMessage, ChatPanel, ChatPart, ChatRole, ChatState};
+pub use chart::{BarChart, Sparkline, SparklineState, StatTile, StatTileState, StatTrend};
 pub use carousel::{Carousel, CarouselState};
+pub use data::*;
 pub use code::{CodeEditor, CodeEditorColors, KindColors};
 pub use form::*;
+pub use layout::{Panel, PanelSize, Splitter, SplitterState};
 pub use list::*;
+pub use diff::{DiffMode, DiffRow, DiffState, DiffView, RowKind};
+pub use log::{follows_end, LogLevel, LogFind, LogState, LogView};
+pub use plan::{FlameGraph, Metric, Plan, PlanNode, PlanState, TreeTable, Trend};
 pub use nav::*;
 pub use overlay::*;
 pub use rich::{RichEditor, ToolbarItems};

@@ -20,14 +20,12 @@ fn status_text(d: &Download) -> String {
     }
 }
 
-/// Mostra o arquivo selecionado no Explorer (Windows) ou no Finder (macOS).
+/// Mostra o arquivo selecionado no Explorer (Windows) ou no Finder (macOS). No Windows usa
+/// `SHOpenFolderAndSelectItems`: nomes com vírgula não quebram como no `explorer /select,`.
 fn reveal(path: &std::path::Path) {
-    #[cfg(windows)]
-    let _ = std::process::Command::new("explorer").arg(format!("/select,{}", path.display())).spawn();
-    #[cfg(target_os = "macos")]
-    let _ = std::process::Command::new("open").arg("-R").arg(path).spawn();
-    #[cfg(not(any(windows, target_os = "macos")))]
-    let _ = path;
+    if let Err(e) = higanbana_gpui::reveal_path(path) {
+        tracing::warn!(%e, path = %path.display(), "não foi possível mostrar o arquivo");
+    }
 }
 
 fn action(v: &Higanbana, cx: &mut RenderCx<'_, Higanbana>, d: &Download) -> Element<Higanbana> {

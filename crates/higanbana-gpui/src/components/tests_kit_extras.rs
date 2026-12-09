@@ -1,14 +1,14 @@
 //! Tag, Link, Breadcrumb, DropdownMenu e TabBar (visuais do kit usados pelo app).
 use crate::anim::Animator;
 use crate::components::form::test_util::{build, key, paint, with_cx};
-use crate::components::{Breadcrumb, Component, DropdownMenu, Link, PopoverState, Tag, TabBar};
+use crate::components::{Breadcrumb, Component, ContextMenu, DropdownMenu, Link, MenuItem, MenuState, Tag, TabBar};
 use crate::prelude::*;
 use crate::{point, Modifiers, MouseButton, Tree};
 
 #[derive(Default)]
 struct V {
     log: Vec<String>,
-    menu: PopoverState,
+    menu: MenuState,
 }
 
 fn click(t: &mut Tree<V>, v: &mut V, x: f32, y: f32) {
@@ -60,12 +60,18 @@ fn breadcrumb_ultimo_sem_clique() {
     assert_eq!(v.log, ["inicio"], "último item não navega");
 }
 
+fn opened() -> MenuState {
+    let mut s = MenuState::default();
+    s.open_with(Anchor::below("m"));
+    s
+}
+
 fn menu(v: &V) -> Element<V> {
     with(|cx| {
         div().child(
             DropdownMenu::new("m", &v.menu, |v: &mut V| &mut v.menu, text("Ordenar"))
-                .item("Nome", true, |v: &mut V, _| v.log.push("nome".into()))
-                .item("Ano", false, |v: &mut V, _| v.log.push("ano".into()))
+                .item(MenuItem::check("Nome", true, |v: &mut V, _| v.log.push("nome".into())))
+                .item(MenuItem::check("Ano", false, |v: &mut V, _| v.log.push("ano".into())))
                 .render(cx),
         )
     })
@@ -73,30 +79,30 @@ fn menu(v: &V) -> Element<V> {
 
 #[test]
 fn dropdown_fecha_ao_escolher() {
-    let mut v = V { menu: PopoverState { open: true }, ..V::default() };
+    let mut v = V { menu: opened(), ..V::default() };
     let mut t = build(menu(&v));
     let i = t.find(DropdownMenu::<V>::item_id("m", 1)).expect("item Ano");
     let r = t.rect(i);
     click(&mut t, &mut v, r.origin.x + 4.0, r.origin.y + 4.0);
     assert_eq!(v.log, ["ano"]);
-    assert!(!v.menu.open);
+    assert!(!v.menu.is_open());
 }
 
 #[test]
 fn dropdown_marca_o_escolhido() {
-    let v = V { menu: PopoverState { open: true }, ..V::default() };
+    let v = V { menu: opened(), ..V::default() };
     let t = build(menu(&v));
-    assert!(t.find(DropdownMenu::<V>::check_id("m", 0)).is_some());
-    assert!(t.find(DropdownMenu::<V>::check_id("m", 1)).is_none());
+    assert!(t.find(ContextMenu::<V>::mark_id("m", 0, 0)).is_some());
+    assert!(t.find(ContextMenu::<V>::mark_id("m", 0, 1)).is_none());
 }
 
 #[test]
 fn dropdown_esc_fecha() {
-    let mut v = V { menu: PopoverState { open: true }, ..V::default() };
+    let mut v = V { menu: opened(), ..V::default() };
     let mut t = build(menu(&v));
-    t.focus("m");
+    t.focus(ContextMenu::<V>::panel_id("m", 0));
     t.key_down(&key(Key::Escape), &mut v, &mut EventCx::default());
-    assert!(!v.menu.open);
+    assert!(!v.menu.is_open());
 }
 
 #[test]

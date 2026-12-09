@@ -46,6 +46,8 @@ pub type PointerHandler<V> = Box<dyn Fn(&mut V, &PointerEvent, &mut EventCx)>;
 pub type VisibleHandler<V> = Box<dyn FnOnce(&mut V, &mut EventCx)>;
 pub type HoverHandler<V> = Box<dyn Fn(&mut V, bool, &mut EventCx)>;
 pub type NavHandler<V> = Box<dyn Fn(&mut V, crate::gfx::NavDirection, &mut EventCx)>;
+/// Roda do mouse: delta em entalhes (x, y; y positivo = para cima) e modificadores.
+pub type WheelHandler<V> = Box<dyn Fn(&mut V, Point, crate::gfx::Modifiers, &mut EventCx)>;
 pub type DismissHandler<V> = Box<dyn Fn(&mut V, &mut EventCx)>;
 /// Transforma o estilo base num estilo de estado (hover, foco, desabilitado).
 pub type StyleFn = Box<dyn Fn(Style) -> Style>;
@@ -69,6 +71,15 @@ pub(crate) struct Interactivity<V> {
     pub on_navigate: Option<NavHandler<V>>,
     pub on_double_click: Option<ClickHandler<V>>,
     pub on_visible: Option<(f32, VisibleHandler<V>)>,
+    /// Fonte de arraste: gera o payload quando o arraste começa.
+    pub drag_source: Option<crate::input::DragStartHandler<V>>,
+    pub on_drag_end: Option<crate::input::DragEndHandler<V>>,
+    /// Alvo de soltura: filtro do payload e handler.
+    pub drop_target: Option<(crate::input::DropAccept, crate::input::DropHandler<V>)>,
+    /// Roda do mouse antes da rolagem; `stop_propagation` impede a rolagem.
+    pub on_wheel: Option<WheelHandler<V>>,
+    /// Alvo de arquivos arrastados do SO.
+    pub on_file_drop: Option<crate::input::FileDropHandler<V>>,
 }
 
 impl<V> Default for Interactivity<V> {
@@ -88,6 +99,11 @@ impl<V> Default for Interactivity<V> {
             on_navigate: None,
             on_double_click: None,
             on_visible: None,
+            drag_source: None,
+            on_drag_end: None,
+            drop_target: None,
+            on_wheel: None,
+            on_file_drop: None,
         }
     }
 }

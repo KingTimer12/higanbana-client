@@ -81,10 +81,31 @@ hg_backend_info hg_context_backend_info(const hg_context* ctx);
 /* ---- Janela e eventos ------------------------------------------------- */
 typedef struct hg_window hg_window;
 
+/* Posição e tamanho da janela para salvar e restaurar entre sessões, em coordenadas de tela
+ * nativas (opacas para o app: servem para devolver a hg_window_set_placement):
+ * Win32 = rcNormalPosition de WINDOWPLACEMENT (pixels físicos, coordenadas da área de trabalho);
+ * macOS = frame externo em pontos, origem no canto superior esquerdo da tela principal.
+ * x, y, width e height são sempre os da janela restaurada, mesmo maximizada ou em tela cheia. */
+typedef struct hg_window_placement {
+    int32_t  x, y;
+    uint32_t width, height;
+    int      maximized; /* maximizada (Win32) / com zoom (macOS) */
+} hg_window_placement;
+
 typedef struct hg_window_desc {
     const char* title_utf8;
     uint32_t    width, height; /* em pixels lógicos */
     int         resizable;
+    /* Ícone RGBA8 sem pré-multiplicar, linhas contíguas (width * 4 bytes); NULL ou tamanho
+     * zero = padrão. Win32: WM_SETICON (grande e pequeno); macOS: ícone do app no Dock. */
+    const uint8_t* icon_rgba;
+    uint32_t       icon_width, icon_height;
+    /* Win32: AppUserModelID do processo (agrupa na barra de tarefas, vale para o processo
+     * todo); macOS: ignorado (o bundle id vem do Info.plist). NULL = padrão. */
+    const char* app_id;
+    /* Posição salva (NULL = padrão: centralizada no macOS, CW_USEDEFAULT no Win32).
+     * Aplicada antes de mostrar a janela; o SO a puxa para uma tela visível se ela sumiu. */
+    const hg_window_placement* placement;
 } hg_window_desc;
 
 typedef enum hg_event_kind {
@@ -99,12 +120,20 @@ typedef enum hg_event_kind {
     HG_EVENT_KEY_UP,
     HG_EVENT_CHAR,
     HG_EVENT_WINDOW_STATE, /* u.state.flags (HG_WINDOW_*) mudou */
-    HG_EVENT_WAKE          /* hg_window_wake (outra thread pediu para acordar) */
+    HG_EVENT_WAKE,         /* hg_window_wake (outra thread pediu para acordar) */
+    HG_EVENT_APPEARANCE,   /* tema do sistema ou "reduzir movimento" mudou (u.appearance) */
+    /* Arquivos do SO arrastados sobre a janela (u.drop; caminhos em hg_window_dropped_path).
+     * HOVER repete enquanto o ponteiro anda; LEAVE = saiu ou cancelou; DROP = soltou. */
+    HG_EVENT_FILE_HOVER,
+    HG_EVENT_FILE_DROP,
+    HG_EVENT_FILE_LEAVE
 } hg_event_kind;
 
 #define HG_MOD_SHIFT 1u
 #define HG_MOD_CTRL  2u
 #define HG_MOD_ALT   4u
+#define HG_MOD_META  8u  /* Cmd no macOS, tecla Windows no Win32 */
+#define HG_MOD_CAPS  16u /* Caps Lock ligado (estado travado, não a tecla segurada) */
 
 typedef struct hg_event {
     hg_event_kind kind;
@@ -116,6 +145,8 @@ typedef struct hg_event {
         struct { uint32_t codepoint; } text;
         struct { uint32_t width, height; float dpi_scale; } resize;
         struct { uint32_t flags; } state;
+        struct { int dark; int reduce_motion; } appearance; /* valores novos (1/0) */
+        struct { float x, y; uint32_t count; } drop; /* pixels lógicos; count = nº de caminhos */
     } u;
 } hg_event;
 
@@ -181,15 +212,81 @@ typedef enum hg_cursor {
 hg_result hg_window_set_cursor(hg_window* win, hg_cursor cursor);
 hg_cursor hg_window_cursor(const hg_window* win);
 
+/* Modo de entrada de texto da janela (o runner troca quando o foco muda). */
+typedef enum hg_text_input {
+    HG_TEXT_INPUT_NORMAL = 0,
+    HG_TEXT_INPUT_SECRET  /* campo de senha: sem IME (Win32) e com entrada segura (macOS) */
+} hg_text_input;
+
+/* SECRET desliga o IME (Win32 `ImmAssociateContextEx`) ou liga `EnableSecureEventInput`
+ * (macOS, só enquanto a janela é a principal). Destruir a janela volta ao normal. */
+hg_result hg_window_set_text_input(hg_window* win, hg_text_input mode);
+hg_text_input hg_window_text_input(const hg_window* win);
+
 /* Tamanho mínimo da área cliente em pixels lógicos (0, 0 = sem limite). */
 hg_result hg_window_set_min_size(hg_window* win, float width, float height);
+
+/* Título da janela (UTF-8). */
+hg_result hg_window_set_title(hg_window* win, const char* title_utf8);
+
+/* Posição atual para salvar (ver hg_window_placement). */
+hg_result hg_window_get_placement(const hg_window* win, hg_window_placement* out);
+/* Restaura uma posição salva (width/height > 0). Em tela cheia só vale ao sair dela. */
+hg_result hg_window_set_placement(hg_window* win, const hg_window_placement* placement);
+
+/* Caminho `index` do último FILE_HOVER/FILE_DROP (UTF-8, sem terminador). Escreve em *out_len
+ * o tamanho; copia para `buf` só se `cap >= *out_len`. Os caminhos valem até o próximo evento de
+ * arquivo (ler logo ao tirar o evento da fila). Índice fora: HG_ERR_INVALID. */
+hg_result hg_window_dropped_path(const hg_window* win, uint32_t index, char* buf, size_t cap, size_t* out_len);
+
+/* ---- Preferências do sistema --------------------------------------------- */
+/* Mudanças de qualquer uma das duas chegam como HG_EVENT_APPEARANCE em cada janela
+ * (só quando o valor muda de fato). */
+/* 1 = tema escuro do sistema (Win32: AppsUseLightTheme == 0; macOS: aparência DarkAqua). */
+int hg_system_dark(void);
+/* 1 = o usuário pediu menos movimento (Win32: SPI_GETCLIENTAREAANIMATION desligado;
+ * macOS: accessibilityDisplayShouldReduceMotion). */
+int hg_system_reduce_motion(void);
 
 /* ---- Área de transferência -------------------------------------------- */
 /* Copia `len` bytes UTF-8 como CF_UNICODETEXT. */
 hg_result hg_clipboard_set_text(const char* utf8, size_t len);
+/* Caps Lock ligado agora (1/0): estado inicial, antes de qualquer evento de tecla. */
+int hg_keyboard_caps_lock(void);
 /* Escreve em *out_len o tamanho UTF-8 do texto da área de transferência (0 se vazia).
  * Copia para `out` só se `cap >= *out_len` (sem terminador); senão só informa o tamanho. */
 hg_result hg_clipboard_get_text(char* out, size_t cap, size_t* out_len);
+
+/* ---- Shell: abrir URL e mostrar arquivo ------------------------------------ */
+/* Abre `url_utf8` no app padrão (navegador, cliente de e-mail...). Exige esquema
+ * ("https:", "mailto:"...; letra de unidade "C:" não conta, e "file:" é recusado): caminho
+ * solto dá HG_ERR_INVALID, para nunca abrir nem executar um arquivo local. Win32: ShellExecuteW; macOS: NSWorkspace openURL. */
+hg_result hg_open_url(const char* url_utf8);
+/* Abre a pasta do arquivo com ele selecionado (Explorer/Finder). Caminho inexistente:
+ * HG_ERR_INVALID. Win32: SHOpenFolderAndSelectItems (vírgulas no nome não quebram, ao contrário
+ * de `explorer /select,`); macOS: activateFileViewerSelectingURLs. */
+hg_result hg_reveal_path(const char* path_utf8);
+
+/* Formatos da área de transferência rica. */
+typedef enum hg_clipboard_format {
+    HG_CLIPBOARD_TEXT = 0, /* texto puro (Win32 CF_UNICODETEXT; macOS public.utf8-plain-text) */
+    HG_CLIPBOARD_HTML,     /* fragmento HTML (Win32 "HTML Format" com cabeçalho CF_HTML; macOS public.html) */
+    HG_CLIPBOARD_TSV       /* tabela separada por tab (macOS public.utf8-tab-separated-values-text;
+                            * Win32 não tem formato padrão: vira o texto se não houver item TEXT) */
+} hg_clipboard_format;
+
+typedef struct hg_clipboard_item {
+    hg_clipboard_format format;
+    const char*         utf8; /* `len` bytes, sem terminador obrigatório */
+    size_t              len;
+} hg_clipboard_item;
+
+/* Troca o conteúdo da área de transferência por estes itens, de uma vez (um formato de cada;
+ * repetido: vale o último). count 0 só esvazia. */
+hg_result hg_clipboard_set(const hg_clipboard_item* items, uint32_t count);
+/* Como hg_clipboard_get_text, no formato pedido. HTML devolve só o fragmento (no Win32 sem o
+ * cabeçalho CF_HTML). Formato ausente: *out_len = 0 e HG_OK. */
+hg_result hg_clipboard_get(hg_clipboard_format format, char* out, size_t cap, size_t* out_len);
 
 /* ---- Frame ------------------------------------------------------------ */
 hg_result hg_frame_begin(hg_window* win, hg_color clear);

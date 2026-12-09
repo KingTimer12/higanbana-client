@@ -90,7 +90,7 @@ fn wheel_scrolls_and_caret_moves_scroll_into_view() {
     assert!(!r.texts.iter().any(|x| x == "1"), "linha 1 saiu: {:?}", r.texts);
     // Ctrl+End leva o cursor ao fim; o editor rola até ele.
     t.focus("ed");
-    t.key_down(&KeyEvent::new(Key::End, Modifiers { ctrl: true, ..Modifiers::default() }), &mut v, &mut EventCx::default());
+    t.key_down(&KeyEvent::new(Key::End, Modifiers::platform_command()), &mut v, &mut EventCx::default());
     rebuild(&mut t, &v);
     let r = paint(&t);
     assert!(r.texts.iter().any(|x| x == "100"), "{:?}", r.texts);
@@ -143,7 +143,7 @@ fn ctrl_f_opens_the_find_bar_and_highlights_matches() {
     let mut t = build(view(&v));
     t.focus("ed");
     v.s.set_selection(7..8);
-    let ctrl = Modifiers { ctrl: true, ..Modifiers::default() };
+    let ctrl = Modifiers::platform_command();
     t.key_down(&KeyEvent::new(Key::Char('f'), ctrl), &mut v, &mut EventCx::default());
     assert!(v.s.find().is_open());
     assert_eq!(v.s.find_matches().len(), 2);
@@ -165,7 +165,7 @@ fn ctrl_g_opens_goto_bar_and_enter_jumps() {
     let mut v = sql("a\nb\nc\nd");
     let mut t = build(view(&v));
     t.focus("ed");
-    let ctrl = Modifiers { ctrl: true, ..Modifiers::default() };
+    let ctrl = Modifiers::platform_command();
     t.key_down(&KeyEvent::new(Key::Char('g'), ctrl), &mut v, &mut EventCx::default());
     assert!(v.s.goto_open());
     rebuild(&mut t, &v);
@@ -199,7 +199,7 @@ fn ctrl_d_and_gutter_click() {
     let mut t = build(view(&v));
     t.focus("ed");
     v.s.set_caret(7, false);
-    let ctrl = Modifiers { ctrl: true, ..Modifiers::default() };
+    let ctrl = Modifiers::platform_command();
     t.key_down(&KeyEvent::new(Key::Char('d'), ctrl), &mut v, &mut EventCx::default());
     assert_eq!(v.s.selection(), 7..8);
     t.key_down(&KeyEvent::new(Key::Char('d'), ctrl), &mut v, &mut EventCx::default());

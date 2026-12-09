@@ -11,10 +11,11 @@ impl<V: View> Runner<'_, V> {
         let focus_before = self.tree.focus_info();
         let mut cx = EventCx::default();
         match ev {
-            Event::Close => return false,
+            Event::Close => super::close_requested(&mut self.view, &mut cx),
             Event::Resize { size, scale } => {
                 if scale != self.scale {
                     self.scale = scale;
+                    self.text_scale.set(scale);
                     self.tree.clear_measure_cache();
                 }
                 self.viewport = size;
@@ -22,17 +23,21 @@ impl<V: View> Runner<'_, V> {
             }
             Event::MouseMove { position, mods } => {
                 if self.tree.pointer_move(position, mods, &mut self.view, &mut cx) {
-                    self.mark(Dirty::Repaint);
+                    let d = if self.tree.take_scroll_rerender() { Dirty::Rebuild } else { Dirty::Repaint };
+                    self.mark(d);
                 }
             }
             Event::MouseDown { position, button, mods } => {
-                self.tree.mouse_down(position, button, mods, &mut self.view, &mut cx);
+                if self.tree.mouse_down(position, button, mods, &mut self.view, &mut cx) {
+                    let d = if self.tree.take_scroll_rerender() { Dirty::Rebuild } else { Dirty::Repaint };
+                    self.mark(d);
+                }
             }
             Event::MouseUp { position, button, mods } => {
                 self.tree.mouse_up(position, button, mods, &mut self.view, &mut cx);
             }
             Event::Scroll { delta, mods } => {
-                if self.tree.scroll_by(delta.x, delta.y, mods.shift) {
+                if self.tree.wheel(delta.x, delta.y, mods, &mut self.view, &mut cx) {
                     let d = if self.tree.take_scroll_rerender() { Dirty::Rebuild } else { Dirty::Repaint };
                     self.mark(d);
                 }
@@ -45,7 +50,22 @@ impl<V: View> Runner<'_, V> {
                 self.tree.char_input(c, &mut self.view, &mut cx);
             }
             Event::KeyUp { .. } => {}
+            Event::FileHover { ref paths, position } => {
+                if self.tree.file_hover(position, paths.clone()) {
+                    self.mark(Dirty::Rebuild);
+                }
+            }
+            Event::FileLeave => {
+                if self.tree.file_leave() {
+                    self.mark(Dirty::Rebuild);
+                }
+            }
+            Event::FileDrop { ref paths, position } => {
+                self.tree.file_drop(position, paths.clone(), &mut self.view, &mut cx);
+                self.mark(Dirty::Rebuild);
+            }
             Event::Wake => self.mark(Dirty::Rebuild),
+            Event::Appearance { dark, reduce_motion } => self.appearance(dark, reduce_motion),
             Event::WindowState(s) => {
                 if s != self.window_state {
                     self.window_state = s;
@@ -61,5 +81,21 @@ impl<V: View> Runner<'_, V> {
             self.mark(Dirty::Rebuild);
         }
         alive
+    }
+
+    /// Tema/movimento do sistema mudou: segue o que o app não fixou e reconstrói
+    /// (quem lê `cx.system_dark()` vê o valor novo).
+    pub(super) fn appearance(&mut self, dark: bool, reduce_motion: bool) {
+        if self.motion_follows_system {
+            self.animator.set_reduce_motion(reduce_motion);
+        }
+        if dark != self.system_dark {
+            self.system_dark = dark;
+            if let Some((light, dark_theme)) = &self.system_theme {
+                let to = if dark { dark_theme.clone() } else { light.clone() };
+                self.start_theme_fade(to);
+            }
+        }
+        self.mark(Dirty::Rebuild);
     }
 }

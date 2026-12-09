@@ -28,6 +28,8 @@ pub(crate) struct CodeNode {
     /// Rolagem (x, y) e o máximo de cada eixo, em pixels do layout.
     pub scroll: (f32, f32),
     pub max: (f32, f32),
+    /// Rolagem suave em curso (`smooth`): o pintor usa `anim.at(now)` no lugar de `scroll`.
+    pub anim: Option<crate::code::ScrollAnim>,
 }
 
 /// Texto fluido (text area / editor rico) já montado: layout e rolagem vertical.
@@ -73,6 +75,8 @@ pub(crate) struct Node<V> {
     pub clip: Rect,
     /// Rolagem máxima (só contêineres de rolagem).
     pub scroll_max: f32,
+    /// Rolagem máxima em x (só `ScrollXY`; nos de um eixo fica 0).
+    pub scroll_max_x: f32,
     /// Escala acumulada dos transforms deste nó e dos ancestrais (texto, raios, bordas).
     pub paint_scale: f32,
     /// Texto cortado pelo `line_clamp` (pintado no lugar do original).
@@ -119,7 +123,7 @@ fn push<V>(e: Element<V>, parent: u32, inherited: &TextStyle, disabled: bool, ou
         Kind::Polygon(points, color) => NodeKind::Polygon(points, color, None),
         Kind::TextField(data) => NodeKind::TextField(Box::new(FieldNode { data: *data, carets: Vec::new(), scroll: 0.0, line_h: 0.0 })),
         Kind::Flow(data) => NodeKind::Flow(Box::new(FlowNode { data: *data, layout: None, scroll: 0.0, max: 0.0 })),
-        Kind::Code(data) => NodeKind::Code(Box::new(CodeNode { data: *data, cell_w: 0.0, line_h: 0.0, text_h: 0.0, gutter_w: 0.0, scroll: (0.0, 0.0), max: (0.0, 0.0) })),
+        Kind::Code(data) => NodeKind::Code(Box::new(CodeNode { data: *data, cell_w: 0.0, line_h: 0.0, text_h: 0.0, gutter_w: 0.0, scroll: (0.0, 0.0), max: (0.0, 0.0), anim: None })),
     };
     let index = out.len() as u32;
     let text = inherited.refined(&e.style.text);
@@ -139,6 +143,7 @@ fn push<V>(e: Element<V>, parent: u32, inherited: &TextStyle, disabled: bool, ou
         content: Rect::default(),
         clip: Rect::default(),
         scroll_max: 0.0,
+        scroll_max_x: 0.0,
         paint_scale: 1.0,
         shown: None,
     });

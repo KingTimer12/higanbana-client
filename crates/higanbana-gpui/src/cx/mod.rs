@@ -3,6 +3,9 @@ mod event;
 mod render;
 mod timer;
 mod mailbox;
+pub(crate) mod services;
+#[cfg(test)]
+mod tests_services;
 mod task;
 #[cfg(test)]
 mod tests_mailbox;

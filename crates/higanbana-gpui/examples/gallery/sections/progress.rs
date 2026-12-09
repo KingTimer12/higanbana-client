@@ -1,4 +1,4 @@
-//! Progress e Spinner.
+//! Progress, Spinner e RunTimer.
 use super::{preview, row};
 use crate::Gallery;
 use higanbana_gpui::components::*;
@@ -24,5 +24,27 @@ pub fn progress(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gall
         .child(Spinner::new("sp-16").render(cx))
         .child(Spinner::new("sp-24").size(24.0).render(cx))
         .child(Spinner::new("sp-p").size(24.0).color(cx.theme().primary).render(cx));
-    vec![preview(cx, "Tamanhos", div().flex_col().gap(20.0).items_center().child(bars).child(buttons)), preview(cx, "Spinner", spinners)]
+    let mut ind = div().flex_col().gap(16.0).w(360.0);
+    for (i, s) in [ProgressSize::XSmall, ProgressSize::Medium].into_iter().enumerate() {
+        ind = ind.child(Progress::new(("pg-ind", i)).indeterminate().size(s).render(cx));
+    }
+    let go = Button::new("cr-go", "Iniciar").variant(Variant::Outline).on_click(|v: &mut Gallery, _, cx| {
+        v.cron.start(std::time::Instant::now());
+        cx.notify();
+    });
+    let stop = Button::new("cr-stop", "Parar").variant(Variant::Outline).on_click(|v: &mut Gallery, _, cx| {
+        v.cron.stop(std::time::Instant::now());
+        cx.notify();
+    });
+    let reset = Button::new("cr-zero", "Zerar").variant(Variant::Outline).on_click(|v: &mut Gallery, _, cx| {
+        v.cron.reset();
+        cx.notify();
+    });
+    let cron = div()
+        .flex_col()
+        .gap(12.0)
+        .items_center()
+        .child(RunTimer::new(&v.cron).size(28.0).render(cx))
+        .child(row().child(go.render(cx)).child(stop.render(cx)).child(reset.render(cx)));
+    vec![preview(cx, "Tamanhos", div().flex_col().gap(20.0).items_center().child(bars).child(buttons)), preview(cx, "Indeterminado (parado com movimento reduzido)", ind), preview(cx, "Spinner", spinners), preview(cx, "RunTimer (só repinta enquanto corre)", cron)]
 }

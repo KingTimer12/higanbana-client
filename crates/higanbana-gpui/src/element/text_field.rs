@@ -21,6 +21,16 @@ pub(crate) struct FieldData {
     pub caret_color: Option<Color>,
     pub selection_color: Color,
     pub placeholder_color: Option<Color>,
+    /// Campo de senha: com foco liga o modo secreto da janela e o texto é zerado ao soltar.
+    pub secret: bool,
+}
+
+impl Drop for FieldData {
+    fn drop(&mut self) {
+        if self.secret {
+            zeroize::Zeroize::zeroize(&mut self.text);
+        }
+    }
 }
 
 /// Campo de texto de uma linha ligado a `state` (lido agora) e a `lens`
@@ -36,7 +46,7 @@ pub fn text_field<V: 'static>(
     lens: impl Fn(&mut V) -> &mut TextInputState + Clone + 'static,
 ) -> Element<V> {
     let data = FieldData {
-        text: state.text.clone(),
+        text: String::clone(&state.text),
         caret: state.caret,
         anchor: state.anchor,
         placeholder: state.placeholder.clone(),
@@ -44,6 +54,7 @@ pub fn text_field<V: 'static>(
         caret_color: None,
         selection_color: rgba(0x3b82_f666),
         placeholder_color: None,
+        secret: state.is_secret(),
     };
     let mut e = element(Kind::TextField(Box::new(data)), Default::default());
     e.style.overflow = Overflow::Hidden;

@@ -62,6 +62,26 @@ mod tests {
 }
 
 #[cfg(test)]
+mod reduce_motion {
+    use crate::anim::{Animator, Transition};
+    use crate::element::ElementId;
+    use std::time::Instant;
+
+    #[test]
+    fn presence_sem_fade() {
+        let (t0, k) = (Instant::now(), ElementId::from("p"));
+        let mut a = Animator::default();
+        a.set_reduce_motion(true);
+        a.begin();
+        for tr in [Transition::ms(150), Transition::spring(300.0, 6.0)] {
+            assert_eq!(a.presence(k, true, tr, t0), Some(1.0), "entra inteiro");
+            assert_eq!(a.presence(k, false, tr, t0), None, "sai na hora");
+        }
+        assert!(!a.is_active() && a.next_frame().is_none());
+    }
+}
+
+#[cfg(test)]
 mod spring_exit {
     use crate::anim::{Animator, Transition};
     use crate::element::ElementId;

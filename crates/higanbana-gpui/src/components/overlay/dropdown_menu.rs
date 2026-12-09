@@ -1,100 +1,91 @@
-//! Menu suspenso do kit (`dropdown_menu` + `PopupMenuItem`): painel com p 4,
-//! itens de 26 px (px 8, texto sm), ✓ à esquerda no marcado, hover `accent`.
-//! Fecha ao escolher, com Esc ou clique fora (via `Popover`).
-use super::common::{sub_i, Lens};
-use super::popover::{Popover, PopoverAnchor, PopoverState};
+//! Menu suspenso: um gatilho que abre um [`ContextMenu`](super::ContextMenu) preso
+//! abaixo dele (vira para cima se não couber). Mesmos itens, submenus e teclado do
+//! menu de contexto; o gatilho abre com clique, ↓, Enter ou Espaço.
+use super::common::Lens;
+use super::context_menu::{layers, ContextMenu, MenuOpts};
+use super::menu_state::{MenuItem, MenuState};
 use crate::components::basic::Component;
-use crate::cx::{EventCx, RenderCx};
-use crate::element::{div, scroll, text, Element, ElementId};
-use crate::icon::icon;
+use crate::cx::RenderCx;
+use crate::element::{div, Anchor, AnchorAlign, Element, ElementId};
+use crate::input::Key;
 use crate::style::Styled;
-use std::borrow::Cow;
 use std::rc::Rc;
 
-type Pick<V> = Rc<dyn Fn(&mut V, &mut EventCx)>;
-
+/// `DropdownMenu::new("ordem", &v.menu, |v| &mut v.menu, botao).item(MenuItem::radio("Nome", true, f))`.
 pub struct DropdownMenu<V> {
     id: ElementId,
-    state: PopoverState,
-    lens: Lens<V, PopoverState>,
+    state: MenuState,
+    lens: Lens<V, MenuState>,
     trigger: Element<V>,
-    anchor: PopoverAnchor,
-    items: Vec<(Cow<'static, str>, bool, Pick<V>)>,
-    max_height: Option<f32>,
+    align: AnchorAlign,
+    items: Vec<MenuItem<V>>,
+    opts: MenuOpts,
 }
 
 impl<V: 'static> DropdownMenu<V> {
-    pub fn new(id: impl Into<ElementId>, state: &PopoverState, lens: impl Fn(&mut V) -> &mut PopoverState + 'static, trigger: Element<V>) -> Self {
-        DropdownMenu { id: id.into(), state: *state, lens: Rc::new(lens), trigger, anchor: PopoverAnchor::TopLeft, items: Vec::new(), max_height: None }
+    pub fn new(id: impl Into<ElementId>, state: &MenuState, lens: impl Fn(&mut V) -> &mut MenuState + 'static, trigger: impl Into<Element<V>>) -> Self {
+        DropdownMenu { id: id.into(), state: state.clone(), lens: Rc::new(lens), trigger: trigger.into(), align: AnchorAlign::Start, items: Vec::new(), opts: MenuOpts { min_width: 128.0, max_height: None } }
     }
 
-    pub fn anchor(mut self, a: PopoverAnchor) -> Self {
-        self.anchor = a;
+    /// Alinhamento do menu sob o gatilho (`End` = borda direita com a do gatilho).
+    pub fn align(mut self, a: AnchorAlign) -> Self {
+        self.align = a;
         self
     }
 
-    /// Item; `checked` mostra o ✓.
-    pub fn item(mut self, label: impl Into<Cow<'static, str>>, checked: bool, pick: impl Fn(&mut V, &mut EventCx) + 'static) -> Self {
-        self.items.push((label.into(), checked, Rc::new(pick)));
+    pub fn item(mut self, item: MenuItem<V>) -> Self {
+        self.items.push(item);
+        self
+    }
+
+    pub fn items(mut self, items: impl IntoIterator<Item = MenuItem<V>>) -> Self {
+        self.items.extend(items);
+        self
+    }
+
+    pub fn min_width(mut self, w: f32) -> Self {
+        self.opts.min_width = w;
         self
     }
 
     /// Rola a lista acima desta altura.
     pub fn max_height(mut self, h: f32) -> Self {
-        self.max_height = Some(h);
+        self.opts.max_height = Some(h);
         self
     }
 
+    /// Id do item `i` da raiz (submenus: `ContextMenu::item_id(id, nível, i)`).
     pub fn item_id(id: impl Into<ElementId>, i: usize) -> ElementId {
-        sub_i(id.into(), "item", i)
-    }
-
-    pub fn check_id(id: impl Into<ElementId>, i: usize) -> ElementId {
-        sub_i(id.into(), "marca", i)
+        ContextMenu::<V>::item_id(id, 0, i)
     }
 }
 
 impl<V: 'static> Component<V> for DropdownMenu<V> {
     fn render(self, cx: &mut RenderCx<'_, V>) -> Element<V> {
         let id = self.id;
-        let has_check = self.items.iter().any(|i| i.1);
-        let (items, lens, max_h) = (self.items, self.lens.clone(), self.max_height);
-        let close = self.lens.clone();
-        Popover::new(id, &self.state, move |v: &mut V| lens(v), self.trigger)
-            .anchor(self.anchor)
-            .padding(4.0)
-            .content(move |cx| {
-                let t = cx.theme();
-                let (accent, accent_fg) = (t.accent, t.accent_foreground);
-                let mut list = match max_h {
-                    Some(h) => scroll(sub_i(id, "lista", 0)).max_h(h),
-                    None => div().flex_col(),
-                };
-                list = list.gap(2.0).min_w(128.0).max_w(500.0);
-                for (i, (label, checked, pick)) in items.into_iter().enumerate() {
-                    let close = close.clone();
-                    let mut row = div()
-                        .id(Self::item_id(id, i))
-                        .h(26.0)
-                        .px(8.0)
-                        .gap(4.0)
-                        .items_center()
-                        .rounded(t.radius)
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(accent).text_color(accent_fg))
-                        .on_click(move |v: &mut V, _, cx| {
-                            close(v).open = false;
-                            pick(v, cx);
-                            cx.notify();
-                        });
-                    if has_check {
-                        let mark = div().w(12.0).h(12.0).flex_shrink_0();
-                        row = row.child(if checked { mark.id(Self::check_id(id, i)).child(icon("check").size(12.0)) } else { mark });
-                    }
-                    list = list.child(row.child(text(label)));
-                }
-                list
+        let anchor = Anchor::below(id).align(self.align);
+        let (lc, lk) = (self.lens.clone(), self.lens.clone());
+        let items: Rc<[MenuItem<V>]> = self.items.into();
+        let ik = items.clone();
+        let trigger = div()
+            .track_focus(id)
+            .cursor_pointer()
+            .child(self.trigger)
+            .on_click(move |v: &mut V, _, cx| {
+                let st = lc(v);
+                if st.is_open() { st.close() } else { st.open_with(anchor) }
+                cx.notify();
             })
-            .render(cx)
+            .on_key_down(move |v: &mut V, ev, cx| {
+                let st = lk(v);
+                if st.is_open() || !matches!(ev.key, Key::Down | Key::Enter | Key::Space) {
+                    return;
+                }
+                st.open_with(anchor);
+                st.key(Key::Down, &ik);
+                cx.notify();
+                cx.stop_propagation();
+            });
+        trigger.children(layers(cx, id, &self.state, &self.lens, items, self.opts))
     }
 }

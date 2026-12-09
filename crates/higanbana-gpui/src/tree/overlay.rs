@@ -11,13 +11,21 @@ pub fn place_overlay(anchor: &Anchor, gap: f32, size: Size, target: Option<Rect>
             gap + (viewport.width - size.width - 2.0 * gap) * x,
             gap + (viewport.height - size.height - 2.0 * gap) * y,
         ),
-        (Anchor::Point(p), _) => *p,
+        (Anchor::Point(p), _) => at_point(*p, size, viewport),
         (Anchor::Element { side, align, .. }, Some(t)) => beside(t, *side, *align, gap, size, viewport),
         (Anchor::Text { side, .. }, Some(t)) => beside(t, *side, AnchorAlign::Start, gap, size, viewport),
         (Anchor::Element { .. } | Anchor::Text { .. }, None) => point((viewport.width - size.width) / 2.0, (viewport.height - size.height) / 2.0),
     };
     let x = p.x.min(viewport.width - size.width).max(0.0);
     let y = p.y.min(viewport.height - size.height).max(0.0);
+    point(x, y)
+}
+
+/// Canto no ponto; espelhado para a esquerda/acima quando não cabe à direita/abaixo
+/// e o outro lado cabe (menu de contexto no canto inferior direito).
+fn at_point(p: Point, size: Size, vp: Size) -> Point {
+    let x = if p.x + size.width > vp.width && p.x - size.width >= 0.0 { p.x - size.width } else { p.x };
+    let y = if p.y + size.height > vp.height && p.y - size.height >= 0.0 { p.y - size.height } else { p.y };
     point(x, y)
 }
 
@@ -78,7 +86,29 @@ mod tests {
         let t = Rect::new(350.0, 100.0, 40.0, 20.0);
         let p = place_overlay(&a, 4.0, size(60.0, 30.0), Some(t), VP);
         assert_eq!(p, point(286.0, 95.0));
-        let huge = place_overlay(&Anchor::at(point(390.0, 290.0)), 0.0, size(60.0, 30.0), None, VP);
-        assert_eq!(huge, point(340.0, 270.0), "preso dentro da janela");
+        let huge = place_overlay(&Anchor::at(point(20.0, 20.0)), 0.0, size(500.0, 30.0), None, VP);
+        assert_eq!(huge, point(0.0, 20.0), "não cabe nem espelhado: preso dentro da janela");
+    }
+
+    #[test]
+    fn point_flips_at_each_edge() {
+        let s = size(60.0, 30.0);
+        let at = |x, y| place_overlay(&Anchor::at(point(x, y)), 0.0, s, None, VP);
+        assert_eq!(at(100.0, 100.0), point(100.0, 100.0), "cabe: canto no ponto");
+        assert_eq!(at(390.0, 100.0), point(330.0, 100.0), "borda direita: vira para a esquerda");
+        assert_eq!(at(100.0, 290.0), point(100.0, 260.0), "borda de baixo: vira para cima");
+        assert_eq!(at(390.0, 290.0), point(330.0, 260.0), "canto inferior direito: vira nos dois eixos");
+        assert_eq!(at(0.0, 0.0), point(0.0, 0.0), "canto superior esquerdo");
+    }
+
+    #[test]
+    fn submenu_right_of_flips_left() {
+        let a = Anchor::right_of("item").align(AnchorAlign::Start);
+        let near_right = Rect::new(250.0, 100.0, 120.0, 24.0);
+        assert_eq!(place_overlay(&a, 0.0, size(120.0, 80.0), Some(near_right), VP), point(130.0, 100.0));
+        let room = Rect::new(10.0, 100.0, 120.0, 24.0);
+        assert_eq!(place_overlay(&a, 0.0, size(120.0, 80.0), Some(room), VP), point(130.0, 100.0));
+        let low = Rect::new(250.0, 280.0, 120.0, 20.0);
+        assert_eq!(place_overlay(&a, 0.0, size(120.0, 80.0), Some(low), VP), point(130.0, 220.0), "vira e fica dentro da janela");
     }
 }

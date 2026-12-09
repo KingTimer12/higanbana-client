@@ -1,0 +1,290 @@
+//! Estado do `ChatPanel`: mensagens, trechos (markdown × código), cache de alturas e
+//! a regra de seguir o fim. Tudo puro, testável sem árvore.
+use crate::components::list::Axis1D;
+use crate::rich::RichTextState;
+use std::cell::{Cell, RefCell};
+
+/// Quem escreveu a mensagem.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChatRole {
+    User,
+    Assistant,
+}
+
+/// Pedaço do markdown de uma mensagem: texto corrido ou bloco cercado por ```.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Segment {
+    Text(String),
+    /// `lang` vem da linha de abertura (pode ser vazio). Bloco sem fechamento (ainda
+    /// chegando no streaming) vai até o fim.
+    Code { lang: String, code: String },
+}
+
+/// Divide o markdown em texto e blocos de código cercados (```), na ordem.
+/// Trechos de texto só com espaços somem.
+pub fn split_segments(md: &str) -> Vec<Segment> {
+    let mut out = Vec::new();
+    let mut text = String::new();
+    let mut code: Option<(String, String)> = None;
+    let flush = |t: &mut String, out: &mut Vec<Segment>| {
+        let s = t.trim_matches('\n');
+        if !s.trim().is_empty() {
+            out.push(Segment::Text(s.to_owned()));
+        }
+        t.clear();
+    };
+    for line in md.split('\n') {
+        let fence = line.trim_start().strip_prefix("```");
+        match (&mut code, fence) {
+            (None, Some(lang)) => {
+                flush(&mut text, &mut out);
+                code = Some((lang.trim().to_owned(), String::new()));
+            }
+            (Some(_), Some(rest)) if rest.trim().is_empty() => {
+                let (lang, c) = code.take().unwrap_or_default();
+                out.push(Segment::Code { lang, code: c });
+            }
+            (Some((_, c)), _) => {
+                if !c.is_empty() {
+                    c.push('\n');
+                }
+                c.push_str(line);
+            }
+            (None, None) => {
+                text.push_str(line);
+                text.push('\n');
+            }
+        }
+    }
+    flush(&mut text, &mut out);
+    if let Some((lang, c)) = code {
+        out.push(Segment::Code { lang, code: c });
+    }
+    out
+}
+
+/// Trecho já pronto para pintar: markdown vira documento somente leitura.
+pub enum ChatPart {
+    /// Índice em `ChatMessage::texts`.
+    Text(usize),
+    Code { lang: String, code: String },
+}
+
+/// Uma mensagem com o markdown original e os trechos montados.
+pub struct ChatMessage {
+    pub role: ChatRole,
+    source: String,
+    /// Respondendo ainda (streaming).
+    pub streaming: bool,
+    parts: Vec<ChatPart>,
+    /// (markdown do trecho, documento); reaproveitados entre pedaços do streaming.
+    texts: Vec<(String, RichTextState)>,
+}
+
+impl ChatMessage {
+    pub fn new(role: ChatRole, md: &str) -> Self {
+        let mut m = Self { role, source: String::new(), streaming: false, parts: Vec::new(), texts: Vec::new() };
+        m.set_text(md);
+        m
+    }
+
+    pub fn text(&self) -> &str {
+        &self.source
+    }
+
+    pub fn parts(&self) -> &[ChatPart] {
+        &self.parts
+    }
+
+    pub fn rich(&self, k: usize) -> Option<&RichTextState> {
+        self.texts.get(k).map(|t| &t.1)
+    }
+
+    /// Troca o markdown; só os trechos de texto que mudaram são reconvertidos.
+    pub fn set_text(&mut self, md: &str) {
+        self.source = md.to_owned();
+        self.parts.clear();
+        let mut k = 0;
+        for seg in split_segments(md) {
+            match seg {
+                Segment::Code { lang, code } => self.parts.push(ChatPart::Code { lang, code }),
+                Segment::Text(s) => {
+                    match self.texts.get_mut(k) {
+                        Some((old, _)) if *old == s => {}
+                        Some(slot) => {
+                            slot.1.set_markdown(&s);
+                            slot.0 = s;
+                        }
+                        None => self.texts.push((s.clone(), RichTextState::from_markdown(&s).read_only(true))),
+                    }
+                    self.parts.push(ChatPart::Text(k));
+                    k += 1;
+                }
+            }
+        }
+        self.texts.truncate(k);
+    }
+}
+
+/// Estado do `ChatPanel`: mora na view.
+///
+/// As alturas medidas ficam em `Cell`/`RefCell` porque são gravadas durante o render
+/// (que só vê `&ChatState`), lidas do layout do quadro anterior.
+pub struct ChatState {
+    messages: Vec<ChatMessage>,
+    /// Entrada de texto (TextArea).
+    pub input: RichTextState,
+    heights: RefCell<Vec<Option<f32>>>,
+    /// Largura em que as alturas foram medidas; mudou, mede tudo de novo.
+    width: Cell<f32>,
+    /// Última mensagem mudou e precisa ser medida de novo.
+    dirty_last: Cell<bool>,
+    pub(crate) following: Cell<bool>,
+    pub(crate) last_offset: Cell<f32>,
+    /// Documento vazio devolvido por `text_mut` quando o índice sumiu.
+    scratch: RichTextState,
+}
+
+impl Default for ChatState {
+    fn default() -> Self {
+        Self {
+            messages: Vec::new(),
+            input: RichTextState::new().placeholder("Escreva uma mensagem…"),
+            heights: RefCell::new(Vec::new()),
+            width: Cell::new(0.0),
+            dirty_last: Cell::new(false),
+            following: Cell::new(true),
+            last_offset: Cell::new(0.0),
+            scratch: RichTextState::new().read_only(true),
+        }
+    }
+}
+
+impl ChatState {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn messages(&self) -> &[ChatMessage] {
+        &self.messages
+    }
+
+    pub fn len(&self) -> usize {
+        self.messages.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.messages.is_empty()
+    }
+
+    /// Mensagem pronta (não streaming).
+    pub fn push(&mut self, role: ChatRole, md: &str) {
+        self.messages.push(ChatMessage::new(role, md));
+        self.heights.get_mut().push(None);
+    }
+
+    /// Abre uma resposta do assistente vazia, que recebe `append`.
+    pub fn start_stream(&mut self) {
+        self.push(ChatRole::Assistant, "");
+        if let Some(m) = self.messages.last_mut() {
+            m.streaming = true;
+        }
+    }
+
+    /// Acrescenta um pedaço à última mensagem (só ela é re-medida).
+    pub fn append(&mut self, delta: &str) {
+        let Some(m) = self.messages.last_mut() else { return };
+        let mut s = std::mem::take(&mut m.source);
+        s.push_str(delta);
+        m.set_text(&s);
+        self.dirty_last.set(true);
+    }
+
+    /// Fim do streaming.
+    pub fn finish_stream(&mut self) {
+        if let Some(m) = self.messages.last_mut() {
+            m.streaming = false;
+        }
+        self.dirty_last.set(true);
+    }
+
+    pub fn is_streaming(&self) -> bool {
+        self.messages.last().is_some_and(|m| m.streaming)
+    }
+
+    pub fn clear(&mut self) {
+        self.messages.clear();
+        self.heights.get_mut().clear();
+        self.dirty_last.set(false);
+        self.following.set(true);
+    }
+
+    /// Texto da entrada, aparado; esvazia a entrada. `None` se só havia espaços.
+    pub fn take_input(&mut self) -> Option<String> {
+        let t = self.input.text().trim().to_owned();
+        if t.is_empty() {
+            return None;
+        }
+        self.input.set_text("");
+        Some(t)
+    }
+
+    /// Documento do trecho `k` da mensagem `i` (lente dos trechos somente leitura).
+    pub fn text_mut(&mut self, i: usize, k: usize) -> &mut RichTextState {
+        match self.messages.get_mut(i).and_then(|m| m.texts.get_mut(k)) {
+            Some(t) => &mut t.1,
+            None => &mut self.scratch,
+        }
+    }
+
+    /// Altura usada para a mensagem `i`: a medida ou `estimate`.
+    pub fn height(&self, i: usize, estimate: f32) -> f32 {
+        self.heights.borrow().get(i).copied().flatten().unwrap_or(estimate)
+    }
+
+    /// Eixo com as alturas atuais (medidas ou estimadas).
+    pub fn axis(&self, estimate: f32, gap: f32) -> Axis1D {
+        let sizes: Vec<f32> = self.heights.borrow().iter().map(|h| h.unwrap_or(estimate)).collect();
+        Axis1D::from_sizes(&sizes, gap)
+    }
+
+    /// Avisa a largura do layout; se mudou, esquece todas as alturas.
+    pub fn set_width(&self, w: f32) {
+        if (self.width.get() - w).abs() > 0.5 {
+            self.width.set(w);
+            self.heights.borrow_mut().iter_mut().for_each(|h| *h = None);
+        }
+    }
+
+    /// Precisa medir `i`? Sem altura ainda, ou é a última e mudou.
+    pub fn needs_measure(&self, i: usize) -> bool {
+        let unknown = self.heights.borrow().get(i).is_some_and(Option::is_none);
+        unknown || (i + 1 == self.messages.len() && self.dirty_last.get())
+    }
+
+    /// Grava a altura medida de `i`. Devolve `true` se mudou (o layout precisa refazer).
+    pub fn record_height(&self, i: usize, h: f32) -> bool {
+        if i + 1 == self.messages.len() {
+            self.dirty_last.set(false);
+        }
+        let mut hs = self.heights.borrow_mut();
+        let Some(slot) = hs.get_mut(i) else { return false };
+        let changed = slot.is_none_or(|old| (old - h).abs() > 0.5);
+        *slot = Some(h);
+        changed
+    }
+}
+
+/// Continua seguindo o fim? Sim se está no fim, ou se seguia e o usuário não rolou para
+/// cima (o conteúdo cresceu embaixo, mas o deslocamento não diminuiu).
+pub fn keep_following(was: bool, prev_offset: f32, offset: f32, max: f32) -> bool {
+    offset >= max - 0.5 || (was && offset >= prev_offset - 0.5)
+}
+
+/// Opacidade do ponto `k` (0..3) do indicador "digitando", com `p` = fase 0..1 do loop.
+/// Cada ponto acende um terço de ciclo depois do anterior.
+pub fn dot_alpha(p: f32, k: usize) -> f32 {
+    let x = (p - k as f32 / 3.0).rem_euclid(1.0);
+    let wave = 1.0 - (x * 2.0 - 1.0).abs(); // 0 → 1 → 0
+    0.3 + 0.7 * wave
+}

@@ -114,6 +114,73 @@ mod cases {
         assert_ne!(win.native_handle(), 0, "NSView no macOS");
     }
 
+    /// Tema/movimento do sistema injetados chegam como `Event::Appearance`.
+    pub fn appearance_injetada_vira_evento() {
+        let ctx = setup();
+        let win = window(&ctx);
+        while win.poll_event().is_some() {}
+        win.inject_appearance(true, false);
+        assert_eq!(win.poll_event(), Some(Event::Appearance { dark: true, reduce_motion: false }));
+        win.inject_appearance(false, true);
+        assert_eq!(win.poll_event(), Some(Event::Appearance { dark: false, reduce_motion: true }));
+        let _ = (higanbana_gpui::system_dark(), higanbana_gpui::system_reduce_motion());
+    }
+
+    /// Arquivos arrastados injetados: hover (fundido na fila), saída e soltura com
+    /// caminhos não ASCII, lidos de volta da janela.
+    pub fn arquivos_soltos_viram_evento() {
+        use std::path::PathBuf;
+        let ctx = setup();
+        let win = window(&ctx);
+        while win.poll_event().is_some() {}
+        let paths = vec![PathBuf::from("/tmp/relatório ç 日本 😀.txt"), PathBuf::from("/tmp/a,b c.csv")];
+        let hover = |x: f32, y: f32| Event::FileHover { paths: paths.clone(), position: higanbana_gpui::point(x, y) };
+        win.inject_file_event(&hover(10.0, 20.0)).unwrap();
+        win.inject_file_event(&hover(30.0, 40.0)).unwrap();
+        assert_eq!(win.poll_event(), Some(hover(30.0, 40.0)), "hovers seguidos viram um");
+        win.inject_file_event(&Event::FileLeave).unwrap();
+        assert_eq!(win.poll_event(), Some(Event::FileLeave));
+        let drop = Event::FileDrop { paths: paths.clone(), position: higanbana_gpui::point(5.0, 6.0) };
+        win.inject_file_event(&drop).unwrap();
+        assert_eq!(win.poll_event(), Some(drop));
+        assert!(win.inject_file_event(&Event::Close).is_err());
+    }
+
+    /// Ícone e app id na criação; título trocado depois.
+    pub fn icone_app_id_e_titulo() {
+        let ctx = setup();
+        let icon = higanbana_gpui::WindowIcon::from_rgba(16, 16, (0..16 * 16).flat_map(|_| [200u8, 40, 40, 255]).collect()).unwrap();
+        let opts = WindowOptions { title: "ícone".into(), size: size(200.0, 120.0), icon: Some(icon), app_id: Some("Higanbana.Teste".into()), ..Default::default() };
+        let win = Window::new(&ctx, &opts).expect("janela");
+        win.set_title("título novo 日本").expect("set_title");
+        assert!(win.set_title("com\0nul").is_err());
+    }
+
+    /// Posição salva aplicada na criação, lida de volta, trocada e com zoom.
+    pub fn placement_ida_e_volta() {
+        use higanbana_gpui::WindowPlacement;
+        let ctx = setup();
+        let want = WindowPlacement { x: 60, y: 80, width: 420, height: 300, maximized: false };
+        let opts = WindowOptions { title: "posição".into(), placement: Some(want), ..Default::default() };
+        let win = Window::new(&ctx, &opts).expect("janela");
+        let got = win.placement().expect("placement");
+        assert_eq!((got.width, got.height, got.maximized), (420, 300, false), "{got:?}");
+        assert!((got.x - 60).abs() <= 1 && (got.y - 80).abs() <= 40, "dentro da tela (barra de menus pode empurrar): {got:?}");
+        let moved = WindowPlacement { x: 100, y: 120, width: 500, height: 360, maximized: false };
+        win.set_placement(moved).expect("set");
+        let got = win.placement().unwrap();
+        assert_eq!((got.x, got.width, got.height), (100, 500, 360), "{got:?}");
+        win.set_placement(WindowPlacement { maximized: true, ..moved }).expect("zoom");
+        let z = win.placement().unwrap();
+        assert!(z.maximized, "{z:?}");
+        assert_eq!((z.width, z.height), (500, 360), "o tamanho salvo é o normal, não o do zoom");
+        assert!(win.set_placement(WindowPlacement { width: 0, ..moved }).is_err());
+        // Tela que não existe mais: volta para uma visível.
+        win.set_placement(WindowPlacement { x: -90000, y: -90000, width: 400, height: 300, maximized: false }).unwrap();
+        let back = win.placement().unwrap();
+        assert!(back.x > -10000 && back.y > -10000, "{back:?}");
+    }
+
     /// Texto moldado em cache (2º frame) e deslocado: os mesmos pixels do primeiro frame.
     pub fn cached_text_draws_same_pixels() {
         let ctx = setup();
@@ -218,6 +285,10 @@ mod cases {
         ("cached_text_draws_same_pixels", cached_text_draws_same_pixels),
         ("switch_backend_at_runtime_keeps_drawing", switch_backend_at_runtime_keeps_drawing),
         ("janela_tem_handle_nativo_e_aceita_minimo", janela_tem_handle_nativo_e_aceita_minimo),
+        ("appearance_injetada_vira_evento", appearance_injetada_vira_evento),
+        ("arquivos_soltos_viram_evento", arquivos_soltos_viram_evento),
+        ("icone_app_id_e_titulo", icone_app_id_e_titulo),
+        ("placement_ida_e_volta", placement_ida_e_volta),
         ("dynamic_image_update_in_place", dynamic_image_update_in_place),
         ("dynamic_image_resize_recreates", dynamic_image_resize_recreates),
         ("waker_wakes_window_from_thread", waker_wakes_window_from_thread),

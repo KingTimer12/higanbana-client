@@ -1,8 +1,19 @@
 //! Testes dos overlays sem GPU: render com relógio controlado + árvore + eventos.
+mod combobox;
 mod command;
+mod confirm_dialog;
+mod context_menu;
 mod dialog;
+mod dialog_f2;
+mod doc_tabs;
+mod file_field;
+mod form;
+mod key_value;
 mod notifier;
+mod number;
+mod overlay_focus;
 mod popover;
+mod segmented;
 mod select;
 mod tabs;
 mod toast;
@@ -43,6 +54,7 @@ impl Harness {
             .with_focus(FocusInfo { focused: tree.focused(), visible: false });
         cx.now = self.now;
         cx.viewport = size(800.0, 600.0);
+        cx.bounds = tree.tracked_bounds();
         let root = f(&mut cx);
         self.wake = cx.wake;
         self.anim.end();

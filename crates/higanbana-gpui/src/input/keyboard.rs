@@ -1,5 +1,7 @@
-//! Teclado: borbulha do focado até a raiz; depois os padrões (Tab, Escape, Enter/Espaço).
+//! Teclado: atalhos com modificador do mapa da janela; depois borbulha do focado até a raiz;
+//! depois os padrões (Tab, Escape, Enter/Espaço); por fim os atalhos de tecla simples.
 use super::key::{Key, KeyEvent};
+use super::keystroke::Keystroke;
 use crate::cx::EventCx;
 use crate::element::MouseEvent;
 use crate::geometry::point;
@@ -19,6 +21,38 @@ impl<V> Tree<V> {
 
     /// Tecla pressionada. Devolve `true` se alguém tratou.
     pub fn key_down(&mut self, ev: &KeyEvent, view: &mut V, cx: &mut EventCx) -> bool {
+        if ev.key == Key::Escape && self.drag.is_some() && self.drag_cancel(view, cx) {
+            return true;
+        }
+        // Mapa vazio: nem normaliza o evento.
+        let bound = (!self.keymap.is_empty()).then(|| Keystroke::from_event(ev)).and_then(|ks| self.keymap.find(&ks).map(|c| (ks.has_modifier(), c)));
+        if let Some((true, cmd)) = &bound {
+            cmd(view, cx);
+            return true;
+        }
+        if self.bubble_key(ev, view, cx) {
+            return true;
+        }
+        let handled = match ev.key {
+            Key::Tab if !ev.mods.ctrl && !ev.mods.alt => self.focus_next(ev.mods.shift),
+            Key::Escape => self.dismiss_top(view, cx),
+            Key::Enter | Key::Space if !ev.repeat => self.activate_focused(ev.mods, view, cx),
+            _ => false,
+        };
+        if handled {
+            return true;
+        }
+        match bound {
+            Some((_, cmd)) => {
+                cmd(view, cx);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// `on_key_down` do alvo até a raiz. `true` se alguém parou a propagação.
+    fn bubble_key(&mut self, ev: &KeyEvent, view: &mut V, cx: &mut EventCx) -> bool {
         let mut cur = self.key_target().map_or(NO_PARENT, |i| i as u32);
         while cur != NO_PARENT {
             let n = &self.nodes[cur as usize];
@@ -30,12 +64,7 @@ impl<V> Tree<V> {
             }
             cur = n.parent;
         }
-        match ev.key {
-            Key::Tab if !ev.mods.ctrl && !ev.mods.alt => self.focus_next(ev.mods.shift),
-            Key::Escape => self.dismiss_top(view, cx),
-            Key::Enter | Key::Space if !ev.repeat => self.activate_focused(ev.mods, view, cx),
-            _ => false,
-        }
+        false
     }
 
     /// Caractere digitado: `on_char` do focado (ou da raiz, sem foco) para cima. Controles são ignorados.

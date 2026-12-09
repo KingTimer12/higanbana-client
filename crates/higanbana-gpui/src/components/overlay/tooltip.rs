@@ -26,6 +26,8 @@ pub struct Tooltip<V> {
     side: Side,
     delay: Duration,
     kit: bool,
+    /// Atalho mostrado com `Kbd` à direita do texto.
+    shortcut: Option<String>,
 }
 
 impl<V: 'static> Tooltip<V> {
@@ -37,7 +39,7 @@ impl<V: 'static> Tooltip<V> {
         label: impl Into<Cow<'static, str>>,
     ) -> Self {
         let (id, visible) = (id.into(), state.visible);
-        Self { id, visible, lens: Rc::new(lens), trigger: trigger.into(), label: label.into(), side: Side::Top, delay: Duration::from_millis(500), kit: false }
+        Self { id, visible, lens: Rc::new(lens), trigger: trigger.into(), label: label.into(), side: Side::Top, delay: Duration::from_millis(500), kit: false, shortcut: None }
     }
 
     /// Lado do balão (padrão: em cima; vira se não couber).
@@ -56,6 +58,12 @@ impl<V: 'static> Tooltip<V> {
     /// Atraso até aparecer (padrão 500 ms).
     pub fn delay(mut self, d: Duration) -> Self {
         self.delay = d;
+        self
+    }
+
+    /// Atalho (`"ctrl-b"`, mesmo formato de `Kbd::new`) mostrado com `Kbd` depois do texto.
+    pub fn shortcut(mut self, stroke: impl Into<String>) -> Self {
+        self.shortcut = Some(stroke.into());
         self
     }
 
@@ -88,7 +96,10 @@ impl<V: 'static> Component<V> for Tooltip<V> {
         if t <= 0.001 {
             return wrapper;
         }
-        let bubble = div().id(sub(id, "balao")).whitespace_nowrap().opacity(t).child(text(self.label));
+        let mut bubble = div().id(sub(id, "balao")).items_center().gap(6.0).whitespace_nowrap().opacity(t).child(text(self.label));
+        if let Some(k) = self.shortcut {
+            bubble = bubble.child(crate::components::basic::Kbd::new(k).render(cx));
+        }
         let bubble = if self.kit {
             bubble
                 .px(8.0)

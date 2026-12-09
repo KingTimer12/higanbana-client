@@ -171,7 +171,27 @@ impl Higanbana {
     }
 }
 
+/// Arquivo com a posição da janela (`WindowPlacement::encode`) entre sessões.
+const PLACEMENT_FILE: &str = "janela.txt";
+
+/// Posição salva na sessão anterior (ausente ou inválida = padrão do sistema).
+pub fn load_placement(data: &std::path::Path) -> Option<higanbana_gpui::WindowPlacement> {
+    let text = std::fs::read_to_string(data.join(PLACEMENT_FILE)).ok()?;
+    higanbana_gpui::WindowPlacement::decode(&text)
+}
+
 impl View for Higanbana {
+    /// Fechar: grava onde a janela estava para reabrir no mesmo lugar.
+    fn on_close(&mut self, cx: &mut EventCx) -> bool {
+        if let Some(p) = cx.window_placement() {
+            let path = self.state.core.paths().data.join(PLACEMENT_FILE);
+            if let Err(e) = std::fs::write(&path, p.encode()) {
+                tracing::warn!(erro = %e, "posição da janela");
+            }
+        }
+        true
+    }
+
     fn render(&mut self, cx: &mut RenderCx<'_, Self>) -> Element<Self> {
         self.drain_events();
         self.window_fullscreen = cx.window_state().fullscreen;

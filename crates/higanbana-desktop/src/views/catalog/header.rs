@@ -2,7 +2,7 @@
 //! de filtros, linha de status e as obras achadas dentro de franquias.
 
 use higanbana_core::library::join_path;
-use higanbana_gpui::components::{Button, Component, DropdownMenu, Input, PopoverAnchor, Variant};
+use higanbana_gpui::components::{Button, Component, DropdownMenu, Input, MenuItem, Variant};
 use higanbana_gpui::prelude::*;
 
 use super::filters::bar::filter_bar;
@@ -20,32 +20,32 @@ fn caret_button(cx: &mut RenderCx<'_, Higanbana>, id: &'static str, label: Strin
 
 fn sort_menu(v: &mut Higanbana, cx: &mut RenderCx<'_, Higanbana>) -> Element<Higanbana> {
     let c = ui(v);
-    let (sort, state) = (c.sort, c.menus.sort);
+    let (sort, state) = (c.sort, c.menus.sort.clone());
     let trigger = caret_button(cx, "catalogo-ordenar", format!("Ordenar: {}", sort_label(sort)), false);
-    let mut menu = DropdownMenu::new("catalogo-ordem", &state, |v: &mut Higanbana| &mut ui(v).menus.sort, trigger).anchor(PopoverAnchor::TopRight);
+    let mut menu = DropdownMenu::new("catalogo-ordem", &state, |v: &mut Higanbana| &mut ui(v).menus.sort, trigger).align(AnchorAlign::End);
     for s in SORTS {
-        menu = menu.item(sort_label(s), s == sort, move |v: &mut Higanbana, cx| {
+        menu = menu.item(MenuItem::radio(sort_label(s), s == sort, move |v: &mut Higanbana, cx| {
             if ui(v).sort != s {
                 ui(v).sort = s;
                 restart(v, cx);
             }
-        });
+        }));
     }
     menu.render(cx)
 }
 
 fn collections_menu(v: &mut Higanbana, cx: &mut RenderCx<'_, Higanbana>) -> Element<Higanbana> {
     let c = ui(v);
-    let (media, root, state) = (c.series.media, c.series.root, c.menus.collections);
+    let (media, root, state) = (c.series.media, c.series.root, c.menus.collections.clone());
     let names = v.state.catalog_collections(media);
     let trigger = caret_button(cx, "catalogo-colecoes", "Coleções".into(), names.is_empty());
     if names.is_empty() {
         return trigger;
     }
-    let mut menu = DropdownMenu::new("catalogo-colecao", &state, |v: &mut Higanbana| &mut ui(v).menus.collections, trigger).anchor(PopoverAnchor::TopRight).max_height(420.0);
+    let mut menu = DropdownMenu::new("catalogo-colecao", &state, |v: &mut Higanbana| &mut ui(v).menus.collections, trigger).align(AnchorAlign::End).max_height(420.0);
     for name in names {
         let target = join_path(root, &name);
-        menu = menu.item(name, false, move |v: &mut Higanbana, _| v.state.go(target.clone()));
+        menu = menu.item(MenuItem::action(name, move |v: &mut Higanbana, _| v.state.go(target.clone())));
     }
     menu.render(cx)
 }
