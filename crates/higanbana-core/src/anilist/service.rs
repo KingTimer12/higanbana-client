@@ -39,8 +39,8 @@ pub struct LookupRequest {
     pub media_type: MediaType,
 }
 
-/// Arquivo do cache de matches. `-v2`: os `null` da versão anterior (sem fallback MAL) não valem mais.
-const MATCHES_FILE: &str = "anilist-matches-v2.json";
+/// Arquivo do cache de matches. `-v3`: `&` passou a casar com `und`/`and` (Girls & Panzer).
+const MATCHES_FILE: &str = "anilist-matches-v3.json";
 
 /// Resultado de casar uma pasta com uma mídia.
 #[derive(Debug, Clone, PartialEq)]
@@ -391,6 +391,6 @@ mod tests {
 
     #[test]
     fn match_cache_is_versioned() {
-        assert!(MATCHES_FILE.ends_with("-v2.json"));
+        assert!(MATCHES_FILE.ends_with("-v3.json"));
     }
 }
