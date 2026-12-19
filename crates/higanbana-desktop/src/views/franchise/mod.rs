@@ -4,7 +4,7 @@
 
 use higanbana_core::anilist::MediaType;
 use higanbana_core::franchise::{franchise_span, franchise_tabs};
-use higanbana_core::library::{base_name, folder_title, join_path, natural_cmp, parse_work_name, raw_path};
+use higanbana_core::library::{base_name, folder_title, join_path, natural_cmp, parse_work_name, raw_path, work_query};
 use higanbana_gpui::components::{Button, Component, ComponentSize, TabBar, Variant};
 use higanbana_gpui::prelude::*;
 use higanbana_gpui::ElementId;
@@ -27,12 +27,14 @@ pub fn page(v: &mut Higanbana, cx: &mut RenderCx<'_, Higanbana>, m: &Model) -> E
     let franchise = base_name(&m.title_path).to_owned();
     // Todas as obras de uma vez: o formato do AniList/MAL decide a aba (poucos lotes).
     v.state.want_lookup(&franchise, MediaType::Anime);
-    for n in &names {
-        v.state.want_lookup(n, MediaType::Anime);
+    // Busca pelo nome da obra; `1. Season 1` / `2. Movie` levam o nome da franquia.
+    let queries: Vec<String> = names.iter().map(|n| work_query(&franchise, n)).collect();
+    for q in &queries {
+        v.state.want_lookup(q, MediaType::Anime);
     }
     v.state.set_inner_works_if_changed(&m.title_path, &names);
     let hero_media = v.state.lookup(&franchise, MediaType::Anime).flatten();
-    let looked: Vec<_> = names.iter().map(|n| v.state.lookup(n, MediaType::Anime)).collect();
+    let looked: Vec<_> = queries.iter().map(|q| v.state.lookup(q, MediaType::Anime)).collect();
     let parsed: Vec<_> = names.iter().map(|n| parse_work_name(n)).collect();
     let input: Vec<_> = parsed.iter().zip(&looked).map(|(w, l)| (w, l.clone().flatten().and_then(|m| m.format.clone()))).collect();
     let input_ref: Vec<_> = input.iter().map(|(w, f)| (*w, f.as_deref())).collect();
@@ -68,13 +70,15 @@ pub fn page(v: &mut Higanbana, cx: &mut RenderCx<'_, Higanbana>, m: &Model) -> E
         let episodes = meta.as_ref().and_then(|m| m.episodes).filter(|&e| e > 1).map(|e| format!("{e} ep"));
         let line = [year, episodes].into_iter().flatten().collect::<Vec<_>>().join(" · ");
         let target = join_path(&m.title_path, name);
-        let card = poster(v, cx, PosterProps { id: ElementId::from(("obra", name.as_str())), name: name.clone(), media: meta, loading: pending, width: card_w, badge: false, dimmed: false, meta: Some(line) }).on_click(move |v: &mut Higanbana, _, cx| {
+        // Numerada mostra o título sem o número (`1. Season 1` → `Season 1`).
+        let label = if work.numbered { work.title.clone() } else { name.clone() };
+        let card = poster(v, cx, PosterProps { id: ElementId::from(("obra", name.as_str())), name: label, media: meta, loading: pending, width: card_w, badge: false, dimmed: false, meta: Some(line) }).on_click(move |v: &mut Higanbana, _, cx| {
             v.state.go(target.clone());
             cx.notify();
         });
         let mut cell = div().relative().child(card);
         if pending {
-            cell = cell.child(want_lookup(name.clone(), MediaType::Anime));
+            cell = cell.child(want_lookup(queries[i].clone(), MediaType::Anime));
         }
         grid = grid.child(cell);
     }

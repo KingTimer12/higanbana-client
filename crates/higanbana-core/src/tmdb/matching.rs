@@ -309,13 +309,26 @@ pub fn is_generic_title(s: &str) -> bool {
     GENERIC.is_match(s.trim())
 }
 
-/// Texto pt-BR; se vazio ou genérico, o en-US; senão "Episódio N".
+/// Texto pt-BR; se vazio, genérico ou em japonês/chinês, o en-US; senão "Episódio N".
 pub fn pick_text(pt: &str, en: &str, n: u32) -> String {
     [pt, en]
         .into_iter()
         .map(str::trim)
-        .find(|t| !t.is_empty() && !is_generic_title(t))
+        .find(|t| !t.is_empty() && !is_generic_title(t) && !is_cjk(t))
         .map_or_else(|| format!("Episódio {n}"), str::to_owned)
+}
+
+/// Nome pt-BR; se vazio ou em japonês/chinês (o TMDB manda o original quando não
+/// há tradução), o en-US; sem nenhum legível, o pt-BR mesmo.
+pub fn pick_name(pt: &str, en: &str) -> String {
+    let (pt, en) = (pt.trim(), en.trim());
+    if !pt.is_empty() && !is_cjk(pt) { return pt.to_owned() }
+    if !en.is_empty() && !is_cjk(en) { en.to_owned() } else { pt.to_owned() }
+}
+
+/// Tem kana ou ideograma (japonês/chinês).
+pub fn is_cjk(s: &str) -> bool {
+    s.chars().any(|c| matches!(c, '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{ff66}'..='\u{ff9f}'))
 }
 
 /// Sinopse pt-BR; se vazia, a en-US; senão vazia (nunca "Episódio N").
@@ -600,6 +613,17 @@ mod tests {
         assert!(is_generic_title("Episode 12"));
         assert!(is_generic_title(" episódio 7 "));
         assert!(!is_generic_title("O fim da aventura"));
+    }
+
+    /// Sem tradução pt-BR o TMDB manda o título original (japonês): vale o en-US.
+    #[test]
+    fn japanese_title_falls_back_to_english() {
+        let jp = "ガールズ＆パンツァー 最終章 第1話";
+        assert_eq!(pick_name(jp, "Girls und Panzer das Finale: Part I"), "Girls und Panzer das Finale: Part I");
+        assert_eq!(pick_name(jp, ""), jp);
+        assert_eq!(pick_name("Garotas e Tanques", "Girls und Panzer"), "Garotas e Tanques");
+        assert_eq!(pick_text("第一話の題名", "The first", 1), "The first");
+        assert_eq!(pick_text("O ataque!", "x", 1), "O ataque!");
     }
 
     fn weekly(season: u32, first: u32, dates: &[&str]) -> (u32, Vec<Episode>) {

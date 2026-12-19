@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use higanbana_core::anilist::MediaType;
-use higanbana_core::library::{base_name, folder_title, folder_year, is_extra_folder, is_franchise, join_path, natural_cmp, resolution_rank, strip_numbered, version_label, VersionLabel, LOOSE_FILES_VERSION};
+use higanbana_core::library::{base_name, folder_title, folder_year, is_extra_folder, is_franchise, join_path, natural_cmp, resolution_rank, version_label, work_query, VersionLabel, LOOSE_FILES_VERSION};
 use higanbana_core::nuvem::FileEntry;
 use higanbana_core::player::logic::video_files;
 
@@ -128,8 +128,9 @@ impl Model {
 
     pub fn lookup_name(&self) -> String {
         match self.season_name() {
-            // Obra de franquia numerada (`01 Nisemonogatari`): o número não faz parte do título.
-            Some(s) if self.franchise => strip_numbered(&s).to_owned(),
+            // Obra de franquia: sem o número (`01 Nisemonogatari`), e com o nome da
+            // franquia quando a pasta só diz o tipo (`1. Season 1`, `2. Movie`).
+            Some(s) if self.franchise => work_query(base_name(&self.title_path), &s),
             Some(s) => s,
             None => base_name(&self.title_path).to_owned(),
         }
@@ -242,6 +243,16 @@ mod tests {
         let franchise = is_franchise(&title_dirs.iter().map(|d| d.name.as_str()).collect::<Vec<_>>());
         let title: Arc<[FileEntry]> = title_dirs.clone().into();
         Model { title_path: "Animes/Letra P/Precure".into(), rest: rest.iter().map(|s| s.to_string()).collect(), media: MediaType::Anime, title: Some(Ok(title)), title_dirs, franchise, season: None, work_split: Default::default() }
+    }
+
+    #[test]
+    fn obra_generica_da_franquia_busca_com_nome_da_franquia() {
+        let mut m = model(&["1. Season 1", "2. Movie ", "3.  Girls & Panzer Movie Specials"], &["2. Movie "]);
+        m.title_path = "Animes/Letra G/Girls & Panzer".into();
+        assert!(m.franchise);
+        assert_eq!(m.lookup_name(), "Girls & Panzer Movie");
+        m.rest = vec!["1. Season 1".into()];
+        assert_eq!(m.work_title(), "Girls & Panzer");
     }
 
     #[test]

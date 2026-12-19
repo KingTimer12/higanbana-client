@@ -13,10 +13,10 @@ pub enum FranchiseTab {
 }
 
 impl FranchiseTab {
-    /// Aba de uma obra. Sem ano → Outros; com ano, o formato do AniList/MAL
-    /// (`format`) vence a tag do nome, e obra sem formato conhecido conta como série.
+    /// Aba de uma obra. Sem ano nem número → Outros; senão o formato do AniList/MAL
+    /// (`format`) vence o tipo do nome, e obra sem formato conhecido conta como série.
     pub fn of(name: &WorkName, format: Option<&str>) -> Self {
-        if name.year.is_none() {
+        if name.year.is_none() && !name.numbered {
             return FranchiseTab::Others;
         }
         match format.and_then(WorkKind::from_anilist).or(name.kind) {
@@ -104,6 +104,19 @@ mod tests {
             ("[2013] Curta [TV]", Some("OVA")),
         ]);
         assert_eq!(got, vec![(FranchiseTab::Tv, vec![2, 3]), (FranchiseTab::Movies, vec![4]), (FranchiseTab::Specials, vec![0, 1, 5])]);
+    }
+
+    /// Obras numeradas sem ano vão pela aba do tipo, não para Outros.
+    #[test]
+    fn numbered_works_without_year_by_kind() {
+        let got = tabs(&[
+            ("1. Season 1", None),
+            ("2. Movie ", None),
+            ("3.  Girls & Panzer Movie Specials", None),
+            ("4. Girls & Panzer - Saishuushou", Some("MOVIE")),
+            ("Extras", None),
+        ]);
+        assert_eq!(got, vec![(FranchiseTab::Tv, vec![0]), (FranchiseTab::Movies, vec![1, 3]), (FranchiseTab::Specials, vec![2]), (FranchiseTab::Others, vec![4])]);
     }
 
     #[test]

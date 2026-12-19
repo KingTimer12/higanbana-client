@@ -8,7 +8,7 @@ use super::{
     TmdbError, TmdbResult,
     client::TmdbClient,
     matching::{
-        Anchor, WorkKind, WorkQuery, foreign_seasons, map_file, pick_anchor, pick_movie, pick_overview, pick_text,
+        Anchor, WorkKind, WorkQuery, foreign_seasons, map_file, pick_anchor, pick_movie, pick_name, pick_overview, pick_text, is_cjk,
         rank_shows, season_numbered,
     },
     types::{Episode, TvShow},
@@ -105,7 +105,7 @@ pub fn work_key(q: &WorkQuery) -> String {
         None => String::new(),
     };
     // `v2`: regras novas (filmes, obras ligadas) não herdam os "não tem" antigos.
-    format!("{}|{year}|{start}|{kind}|v2", titles.join("|"))
+    format!("{}|{year}|{start}|{kind}|v3", titles.join("|"))
 }
 
 pub struct Tmdb {
@@ -253,15 +253,13 @@ impl Tmdb {
             let hits = self.client.search_movie(title, PT).await?;
             let Some(id) = pick_movie(&hits, q) else { continue };
             let pt = self.client.movie(id, PT).await?;
-            let en_overview = if pt.overview.trim().is_empty() {
-                self.client.movie(id, EN).await?.overview
-            } else {
-                String::new()
-            };
+            // Sem tradução vem o original (japonês) no título, ou sinopse vazia: completa com o en-US.
+            let en = if pt.overview.trim().is_empty() || is_cjk(&pt.title) { Some(self.client.movie(id, EN).await?) } else { None };
+            let (en_title, en_overview) = en.map_or_else(Default::default, |m| (m.title, m.overview));
             let view = EpisodeView {
                 season: 0,
                 number: 1,
-                title: pt.title.trim().to_owned(),
+                title: pick_name(&pt.title, &en_title),
                 overview: pick_overview(&pt.overview, &en_overview),
                 air_date: pt.release_date.filter(|d| !d.is_empty()),
                 still_path: pt.backdrop_path.filter(|p| !p.is_empty()),
