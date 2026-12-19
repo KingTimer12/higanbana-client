@@ -19,6 +19,10 @@ impl FranchiseTab {
         if name.year.is_none() && !name.numbered {
             return FranchiseTab::Others;
         }
+        // Pasta numerada que se diz temporada (`1. Season 1`) é série, seja qual for o casamento.
+        if name.numbered && name.kind == Some(WorkKind::Tv) {
+            return FranchiseTab::Tv;
+        }
         match format.and_then(WorkKind::from_anilist).or(name.kind) {
             Some(WorkKind::Movie) => FranchiseTab::Movies,
             Some(WorkKind::Ova | WorkKind::Special) => FranchiseTab::Specials,
@@ -117,6 +121,13 @@ mod tests {
             ("Extras", None),
         ]);
         assert_eq!(got, vec![(FranchiseTab::Tv, vec![0]), (FranchiseTab::Movies, vec![1, 3]), (FranchiseTab::Specials, vec![2]), (FranchiseTab::Others, vec![4])]);
+    }
+
+    /// `1. Season 1` é série mesmo se o AniList casou com especial/filme.
+    #[test]
+    fn numbered_season_is_always_tv() {
+        let got = tabs(&[("1. Season 1", Some("SPECIAL")), ("2. Movie ", Some("MOVIE"))]);
+        assert_eq!(got, vec![(FranchiseTab::Tv, vec![0]), (FranchiseTab::Movies, vec![1])]);
     }
 
     #[test]

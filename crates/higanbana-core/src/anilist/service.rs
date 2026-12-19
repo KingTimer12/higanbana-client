@@ -24,7 +24,8 @@ const ALIAS_COMPLEXITY: usize = 27;
 const MAX_COMPLEXITY: usize = 500;
 /// Buscas por requisição (aliases): o máximo que cabe no teto de complexidade.
 const BATCH_SIZE: usize = MAX_COMPLEXITY / ALIAS_COMPLEXITY;
-const CANDIDATES_PER_SEARCH: u32 = 6;
+// 10: em `Girls & Panzer` a série TV vem em 7º no SEARCH_MATCH.
+const CANDIDATES_PER_SEARCH: u32 = 10;
 const MATCH_TTL: i64 = 7 * 24 * 3600;
 const DETAIL_TTL: i64 = 24 * 3600;
 const RANKING_TTL: i64 = 12 * 3600;
@@ -39,8 +40,8 @@ pub struct LookupRequest {
     pub media_type: MediaType,
 }
 
-/// Arquivo do cache de matches. `-v3`: `&` passou a casar com `und`/`and` (Girls & Panzer).
-const MATCHES_FILE: &str = "anilist-matches-v3.json";
+/// Arquivo do cache de matches. `-v4`: `&` casa com `und`/`and` e a busca traz 10 candidatos (Girls & Panzer).
+const MATCHES_FILE: &str = "anilist-matches-v4.json";
 
 /// Resultado de casar uma pasta com uma mídia.
 #[derive(Debug, Clone, PartialEq)]
@@ -391,6 +392,6 @@ mod tests {
 
     #[test]
     fn match_cache_is_versioned() {
-        assert!(MATCHES_FILE.ends_with("-v3.json"));
+        assert!(MATCHES_FILE.ends_with("-v4.json"));
     }
 }
