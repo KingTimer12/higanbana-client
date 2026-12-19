@@ -51,6 +51,38 @@ pub struct Episode {
     pub runtime: Option<u32>,
 }
 
+/// Coleção de um filme (`belongs_to_collection`): filmes em partes, sequências.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CollectionRef {
+    pub id: u64,
+}
+
+/// Detalhe de `/collection/{id}`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Collection {
+    #[serde(default)]
+    pub parts: Vec<CollectionPart>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CollectionPart {
+    pub id: u64,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub original_title: String,
+    #[serde(default)]
+    pub overview: String,
+    #[serde(default)]
+    pub release_date: Option<String>,
+    #[serde(default)]
+    pub backdrop_path: Option<String>,
+    #[serde(default)]
+    pub vote_average: f32,
+    #[serde(default)]
+    pub vote_count: u32,
+}
+
 /// Resultado de `/search/movie`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MovieHit {
@@ -81,4 +113,6 @@ pub struct Movie {
     pub vote_count: u32,
     #[serde(default)]
     pub runtime: Option<u32>,
+    #[serde(default)]
+    pub belongs_to_collection: Option<CollectionRef>,
 }

@@ -8,7 +8,7 @@ use super::{
     TmdbError, TmdbResult,
     client::TmdbClient,
     matching::{
-        Anchor, WorkKind, WorkQuery, foreign_seasons, map_file, pick_anchor, pick_movie, pick_name, pick_overview, pick_text, is_cjk,
+        Anchor, WorkKind, WorkQuery, foreign_seasons, map_file, pick_anchor, pick_movie, pick_name, pick_overview, pick_text, is_cjk, part_number, collection_views,
         rank_shows, season_numbered,
     },
     types::{Episode, TvShow},
@@ -51,6 +51,9 @@ pub struct WorkEpisodes {
     /// Obra de um episódio só (filme, especial único): todo vídeo da pasta é ele.
     #[serde(default)]
     pub single: bool,
+    /// Filme em partes (coleção do TMDB, `number` = parte): o arquivo `Part N` é a parte N.
+    #[serde(default)]
+    pub parts: Vec<EpisodeView>,
 }
 
 impl WorkEpisodes {
@@ -63,7 +66,11 @@ impl WorkEpisodes {
         let anchor = self.anchor;
         if self.single {
             let only = self.episodes.iter().find(|e| e.season == anchor.season && e.number == anchor.offset + 1);
-            return vec![only; file_names.len()];
+            if self.parts.is_empty() {
+                return vec![only; file_names.len()];
+            }
+            // Arquivo com parte que a coleção não tem não liga; sem parte no nome, é o filme.
+            return file_names.iter().map(|f| part_number(f).map_or(only, |n| self.parts.iter().find(|p| p.number == n))).collect();
         }
         let parsed: Vec<(Option<u32>, Option<u32>)> =
             file_names.iter().map(|f| (episode_season(f), episode_number(f))).collect();
@@ -105,7 +112,7 @@ pub fn work_key(q: &WorkQuery) -> String {
         None => String::new(),
     };
     // `v2`: regras novas (filmes, obras ligadas) não herdam os "não tem" antigos.
-    format!("{}|{year}|{start}|{kind}|v3", titles.join("|"))
+    format!("{}|{year}|{start}|{kind}|v4", titles.join("|"))
 }
 
 pub struct Tmdb {
@@ -113,6 +120,8 @@ pub struct Tmdb {
     works: DiskCache<(u64, Anchor)>,
     /// Obras casadas com um filme do TMDB: id e o filme já como episódio único.
     movies: DiskCache<(u64, EpisodeView)>,
+    /// Partes do filme (coleção do TMDB), pela mesma chave de `movies`.
+    parts: DiskCache<Vec<EpisodeView>>,
     /// Obras sem série ou sem âncora no TMDB (`DAY_TTL`).
     misses: DiskCache<bool>,
     shows: DiskCache<TvShow>,
@@ -125,6 +134,7 @@ impl Tmdb {
             client: TmdbClient::new(),
             works: DiskCache::open(cache_dir.join("tmdb-works.json"), WORKS_TTL),
             movies: DiskCache::open(cache_dir.join("tmdb-movies.json"), WORKS_TTL),
+            parts: DiskCache::open(cache_dir.join("tmdb-movie-parts.json"), WORKS_TTL),
             misses: DiskCache::open(cache_dir.join("tmdb-works-miss.json"), DAY_TTL),
             shows: DiskCache::open(cache_dir.join("tmdb-shows.json"), DAY_TTL),
             seasons: DiskCache::open(cache_dir.join("tmdb-seasons.json"), DAY_TTL),
@@ -149,7 +159,7 @@ impl Tmdb {
 
     async fn resolve(&self, key: &str, q: &WorkQuery) -> TmdbResult<Option<WorkEpisodes>> {
         if let Some((id, view)) = self.movies.get(key) {
-            return Ok(Some(movie_work(id, view)));
+            return Ok(Some(movie_work(id, view, self.parts.get(key).unwrap_or_default())));
         }
         match self.cached(key) {
             Some(None) => return Ok(None),
@@ -244,6 +254,7 @@ impl Tmdb {
             show,
             episodes,
             single: q.single,
+            parts: Vec::new(),
         }))
     }
 
@@ -267,8 +278,13 @@ impl Tmdb {
                 vote_count: pt.vote_count,
                 runtime: pt.runtime.filter(|&m| m > 0),
             };
+            let parts = match pt.belongs_to_collection.as_ref() {
+                Some(c) => self.collection_parts(c.id).await?,
+                None => Vec::new(),
+            };
             self.movies.insert(key.to_owned(), (id, view.clone()));
-            return Ok(Some(movie_work(id, view)));
+            self.parts.insert(key.to_owned(), parts.clone());
+            return Ok(Some(movie_work(id, view, parts)));
         }
         Ok(None)
     }
@@ -288,6 +304,15 @@ impl Tmdb {
             Some(hit) => self.works.insert(key.to_owned(), hit),
             None => self.misses.insert(key.to_owned(), true),
         }
+    }
+
+    /// Partes de uma coleção (filme em partes); menos de duas → nenhuma. O en-US
+    /// completa título em japonês e sinopse vazia.
+    async fn collection_parts(&self, id: u64) -> TmdbResult<Vec<EpisodeView>> {
+        let pt = self.client.collection(id, PT).await?.parts;
+        let en = if pt.iter().any(|p| is_cjk(&p.title) || p.overview.trim().is_empty()) { self.client.collection(id, EN).await?.parts } else { Vec::new() };
+        let views = collection_views(&pt, &en);
+        Ok(if views.len() > 1 { views } else { Vec::new() })
     }
 
     async fn show(&self, id: u64) -> TmdbResult<TvShow> {
@@ -316,7 +341,7 @@ impl Tmdb {
 }
 
 /// O filme como obra: um episódio só, na "temporada 0", que todo vídeo da pasta usa.
-fn movie_work(id: u64, view: EpisodeView) -> WorkEpisodes {
+fn movie_work(id: u64, view: EpisodeView, parts: Vec<EpisodeView>) -> WorkEpisodes {
     WorkEpisodes {
         show_id: id,
         show_vote: (view.vote_average, view.vote_count),
@@ -330,6 +355,7 @@ fn movie_work(id: u64, view: EpisodeView) -> WorkEpisodes {
         },
         episodes: vec![view],
         single: true,
+        parts,
     }
 }
 
@@ -384,6 +410,7 @@ mod tests {
             show,
             episodes: (13..=24).map(|n| view(1, n)).collect(),
             single: false,
+            parts: Vec::new(),
         };
         let first = |names: &[&str]| w.links(names)[0].map(|e| e.number);
         assert_eq!(first(&["[G] X - 01 [1080p].mkv", "[G] X - 02 [1080p].mkv"]), Some(13));
@@ -408,6 +435,7 @@ mod tests {
             show,
             episodes: (1..=25).map(|n| view(1, n)).collect(),
             single: false,
+            parts: Vec::new(),
         };
         let numbers = |names: Vec<String>| {
             let refs: Vec<&str> = names.iter().map(String::as_str).collect();
@@ -434,14 +462,32 @@ mod tests {
             show,
             episodes: (1..=9).map(|n| view(0, n)).collect(),
             single: true,
+            parts: Vec::new(),
         };
         let got: Vec<Option<u32>> =
             w.links(&["[G] X - Episódio da Nami [720p].mkv", "Filme 02 [BD].mkv"]).iter().map(|e| e.map(|e| e.number)).collect();
         assert_eq!(got, [Some(7), Some(7)]);
         // Filme: um episódio só, qualquer nome de arquivo.
-        let m = movie_work(5, view(0, 1));
+        let m = movie_work(5, view(0, 1), Vec::new());
         assert_eq!(m.links(&["One.Piece.Film.Red.2022.1080p.mkv"])[0].map(|e| e.number), Some(1));
         assert!(m.single);
+    }
+
+    /// Filme em partes (Girls & Panzer das Finale): cada arquivo `Part N` liga à parte N.
+    #[test]
+    fn movie_parts_link_by_part_number() {
+        let part = |n: u32| EpisodeView { title: format!("Part {n}"), ..view(0, n) };
+        let mut m = movie_work(5, view(0, 1), Vec::new());
+        m.parts = (1..=4).map(part).collect();
+        let names = [
+            "[FILME]Girls & Panzer - Saishuushou Part 1 - TEST-KUN-[IQU81].mkv",
+            "[FILME]Girls & Panzer - Saishuushou Part 3 - TEST-KUN-[1V96T].mkv",
+            "[FILME]Girls & Panzer - Saishuushou Part 4 - TEST-KUN-[5L7GY].mkv",
+            "[FILME]Girls & Panzer - Saishuushou Part 9 - TEST-KUN-[XXXXX].mkv",
+            "Extra sem parte.mkv",
+        ];
+        let got: Vec<Option<String>> = m.links(&names).iter().map(|e| e.map(|e| e.title.clone())).collect();
+        assert_eq!(got, [Some("Part 1".into()), Some("Part 3".into()), Some("Part 4".into()), None, Some("T1".into())]);
     }
 
     #[test]
@@ -462,6 +508,7 @@ mod tests {
             show,
             episodes: (1..=14).map(|n| view(3, n)).chain((1..=16).map(|n| view(2, n))).collect(),
             single: false,
+            parts: Vec::new(),
         };
         let numbers = |names: Vec<String>| {
             let refs: Vec<&str> = names.iter().map(String::as_str).collect();
