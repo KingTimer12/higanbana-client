@@ -4,7 +4,8 @@ use crate::tree::Tree;
 
 /// Overlay ativo visto na reconstrução anterior.
 pub(crate) struct Entry {
-    /// Identidade entre frames: o `autofocus` ou o id da raiz do conteúdo.
+    /// Identidade entre frames: o painel de um overlay com `exit` (o `autofocus` dele pode mudar
+    /// enquanto aberto), o `autofocus` ou o id da raiz do conteúdo.
     key: ElementId,
     modal: bool,
     /// Foco quando o modal abriu (devolvido ao fechar).
@@ -20,7 +21,7 @@ impl<V> Tree<V> {
         if !modal && o.spec.autofocus.is_none() {
             return None;
         }
-        o.spec.autofocus.or(self.nodes[o.root as usize].id).map(|key| (key, modal))
+        o.spec.exit.map(|x| x.key).or(o.spec.autofocus).or(self.nodes[o.root as usize].id).map(|key| (key, modal))
     }
 
     /// Compara os overlays ativos com os do frame anterior: foca os novos e devolve
