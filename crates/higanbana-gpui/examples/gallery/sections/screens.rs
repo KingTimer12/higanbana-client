@@ -279,7 +279,7 @@ fn sample_plan(tuned: bool) -> PlanNode {
     let orders = if tuned {
         PlanNode::new("Index Scan", 310.0, 4.1, 1840).detail("pedidos_cliente_idx on pedidos p")
     } else {
-        PlanNode::new("Seq Scan", 1890.0, 38.6, 1840).detail("pedidos p · Filter: status = 'pago'")
+        PlanNode::new("Seq Scan", 1890.0, 38.6, 1840).detail("pedidos p").detail_lines(["Filter: status = 'pago'", "Rows Removed by Filter: 48 160"]).badge(PlanBadge::warning("Tabela inteira").hint("falta um índice"))
     };
     let join_cost = if tuned { 520.0 } else { 2140.0 };
     let join_ms = if tuned { 9.8 } else { 47.2 };
@@ -297,14 +297,17 @@ fn sample_plan(tuned: bool) -> PlanNode {
 
 /// Plano largo para ver a virtualização: `n` ramos de Append com dois níveis cada.
 fn big_plan(n: usize) -> PlanNode {
-    let mut root = PlanNode::new("Append", 0.0, 0.0, 0).detail(format!("{n} partições"));
+    let mut root = PlanNode::new("Append", None, None, None).detail(format!("{n} partições"));
+    let (mut cost, mut time) = (0.0, 0.0);
     for i in 0..n {
         let c = 10.0 + (i % 37) as f64 * 3.0;
         let ms = 0.2 + (i % 11) as f64 * 0.15;
-        root.cost += c;
-        root.time_ms += ms;
+        cost += c;
+        time += ms;
         root = root.child(PlanNode::new("Bitmap Heap Scan", c, ms, 100).detail(format!("eventos_p{i}")).child(PlanNode::new("Bitmap Index Scan", c * 0.3, ms * 0.4, 100)));
     }
+    root.cost = Some(cost);
+    root.time_ms = Some(time);
     root
 }
 
@@ -329,7 +332,7 @@ pub fn tree_table(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Ga
     let (sample, big) = (sample.render(cx), big.render(cx));
     let frame = |body: Element<Gallery>, h: f32| div().w(860.0).h(h).flex_col().rounded(t.radius).border(1.0, t.border).overflow_hidden().child(body);
     let main = TreeTable::new("plan-demo", &d.main, |v: &mut Gallery| &mut v.screens.plan.main).heatmap(true).render(cx);
-    let flame = FlameGraph::new("plan-flame", &d.main).render(cx);
+    let flame = FlameGraph::new("plan-flame", &d.main).tooltip(true).render(cx);
     let cmp = TreeTable::new("plan-cmp", &d.cmp, |v: &mut Gallery| &mut v.screens.plan.cmp).render(cx);
     let cmp_flame = FlameGraph::new("plan-cmp-flame", &d.cmp).render(cx);
     let empty = TreeTable::new("plan-vazio", &d.empty, |v: &mut Gallery| &mut v.screens.plan.empty).render(cx);

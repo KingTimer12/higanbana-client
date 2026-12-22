@@ -131,3 +131,173 @@ fn heat_color_prende_e_tolera_valores_invalidos() {
     let q = heat_color(&t, 0.75);
     assert!(q.r != t.warning.r || q.g != t.warning.g, "entre o aviso e o destrutivo");
 }
+
+#[test]
+fn varias_raizes_dividem_o_flame_e_comparam_pela_posicao() {
+    let roots = || [PlanNode::new("A", 30.0, 1.0, 1).child(PlanNode::new("Scan", 30.0, 1.0, 1)), PlanNode::new("B", 10.0, 1.0, 1)];
+    let p = Plan::from_roots(roots());
+    assert_eq!(p.roots(), &[0, 2]);
+    assert_eq!(p.total(Metric::Cost), Some(40.0));
+    let r = flame_layout(&p, Metric::Cost, 0.0);
+    let get = |id| *r.iter().find(|f| f.id == id).unwrap();
+    assert_eq!((get(0).x, get(0).w, get(2).x, get(2).w), (0.0, 0.75, 0.75, 0.25));
+    assert_eq!(get(1).w, 0.75);
+    let mut s = PlanState::from_roots(roots());
+    assert_eq!(s.rows().len(), 3);
+    s.set_baseline_roots([PlanNode::new("A", 30.0, 1.0, 1), PlanNode::new("outra", 5.0, 1.0, 1)]);
+    assert_eq!(s.delta(2), Some(Some(Delta { before: 5.0, after: 10.0 })));
+    assert_eq!(s.delta(1), Some(None), "Scan é novo");
+    s.set_baseline_roots([]);
+    assert!(!s.has_baseline());
+}
+
+#[test]
+fn valores_ausentes_nao_somam_nem_comparam() {
+    let n = PlanNode::new("Scan", None, 5.0, None);
+    assert_eq!((n.cost, n.time_ms, n.rows), (None, Some(5.0), None));
+    let mut s = PlanState::new(n);
+    assert_eq!(s.metric(), Metric::Time, "sem custo, usa o tempo");
+    assert!(!s.plan().has(Metric::Cost));
+    assert_eq!(s.plan().total(Metric::Cost), None);
+    s.set_baseline(Some(PlanNode::new("Scan", 1.0, None, 1)));
+    assert_eq!(s.delta(0), None, "o anterior não tinha tempo");
+    assert_eq!(Plan::new(PlanNode::new("x", None, None, None)).hottest(Metric::Cost), None);
+}
+
+#[test]
+fn flame_sem_valor_usa_os_filhos_ou_divide_por_igual() {
+    // O pai não tem custo: pesa o que os filhos pesam.
+    let p = Plan::from_roots([PlanNode::new("pai", None, None, None).child(PlanNode::new("f", 30.0, None, None)), PlanNode::new("b", 10.0, None, None)]);
+    let r = flame_layout(&p, Metric::Cost, 0.0);
+    assert_eq!(r.iter().map(|f| f.w).collect::<Vec<_>>(), [0.75, 0.75, 0.25]);
+    // Ninguém tem (SQLite).
+    let leaf = || PlanNode::new("f", None, None, None);
+    let r = flame_layout(&Plan::new(leaf().child(leaf()).child(leaf())), Metric::Cost, 0.0);
+    assert_eq!(r.iter().map(|f| (f.x, f.w)).collect::<Vec<_>>(), [(0.0, 1.0), (0.0, 0.5), (0.5, 0.5)]);
+}
+
+#[test]
+fn selos_dao_a_gravidade_do_no() {
+    let n = PlanNode::new("Scan", 1.0, None, None).badge(PlanBadge::info("índice")).badge("tabela inteira").badge(PlanBadge::error("x").hint("y"));
+    assert_eq!(n.badges.iter().map(|b| b.tone).collect::<Vec<_>>(), [BadgeTone::Info, BadgeTone::Warning, BadgeTone::Error]);
+    assert_eq!(n.tone(), Some(BadgeTone::Error));
+}
+
+mod tela {
+    use super::*;
+    use crate::anim::Animator;
+    use crate::components::basic::Component;
+    use crate::components::form::test_util::{key, paint, with_cx};
+    use crate::components::plan::{FlameGraph, TreeTable, PLAN_ROW_H};
+    use crate::layout::FakeMeasurer;
+    use crate::prelude::*;
+    use crate::{size, Modifiers, MouseButton, TextStyle, Tree};
+
+    #[derive(Default)]
+    struct V {
+        plan: PlanState,
+    }
+
+    const W: f32 = 900.0;
+    const H: f32 = 160.0;
+
+    fn frame(t: &mut Tree<V>, v: &V, f: impl Fn(&V, &mut RenderCx<'_, V>) -> Element<V>) {
+        let mut a = Animator::default();
+        let root = with_cx(&mut a, |cx| {
+            cx.load_tree_state(t, size(W, H));
+            div().size_full().child(f(v, cx))
+        });
+        t.rebuild(root, &TextStyle::default(), size(W, H), &mut FakeMeasurer);
+    }
+
+    fn table(v: &V, cx: &mut RenderCx<'_, V>) -> Element<V> {
+        TreeTable::new("p", &v.plan, |v: &mut V| &mut v.plan).toolbar(false).render(cx)
+    }
+
+    fn y_of(t: &Tree<V>, s: &str) -> f32 {
+        (0..t.len()).find(|&i| t.text_shown(i) == s).map(|i| t.rect(i).origin.y).unwrap_or_else(|| panic!("{s} não está na tela"))
+    }
+
+    #[test]
+    fn linhas_de_detalhe_empurram_a_linha_seguinte_e_ausente_vira_traco() {
+        let v = V { plan: PlanState::new(PlanNode::new("Join", 10.0, 1.0, 5).detail_lines(["a = b", "c > 1"]).badge(PlanBadge::warning("Lento").hint("muitas linhas")).child(PlanNode::new("Scan", None, 1.0, None))) };
+        let mut t = Tree::new();
+        frame(&mut t, &v, table);
+        let r = paint(&t);
+        for s in ["a = b", "c > 1", "Lento", "muitas linhas"] {
+            assert!(r.texts.iter().any(|x| x == s), "{s}: {:?}", r.texts);
+        }
+        assert_eq!(r.texts.iter().filter(|s| *s == "—").count(), 2, "custo e linhas do Scan");
+        assert!(y_of(&t, "Scan") - y_of(&t, "Join") > PLAN_ROW_H + 2.0 * 17.0, "altura cabe os detalhes");
+        assert!(y_of(&t, "c > 1") < y_of(&t, "Scan"));
+    }
+
+    #[test]
+    fn coluna_que_ninguem_preenche_some() {
+        let v = V { plan: PlanState::new(PlanNode::new("SCAN t", None, None, None)) };
+        let mut t = Tree::new();
+        frame(&mut t, &v, table);
+        let r = paint(&t);
+        assert!(!r.texts.iter().any(|s| ["Custo", "Tempo", "Linhas", "—"].contains(&s.as_str())), "{:?}", r.texts);
+    }
+
+    #[test]
+    fn setas_andam_fecham_e_rolam() {
+        let mut root = PlanNode::new("Append", 100.0, 1.0, 1);
+        for i in 0..30 {
+            root = root.child(PlanNode::new(format!("Scan {i}"), 1.0, 1.0, 1));
+        }
+        let mut v = V { plan: PlanState::new(root) };
+        let mut t = Tree::new();
+        frame(&mut t, &v, table);
+        t.focus("p");
+        let mut cx = EventCx::default();
+        t.key_down(&key(Key::Down), &mut v, &mut cx);
+        assert_eq!(v.plan.selected(), Some(0));
+        t.key_down(&key(Key::Down), &mut v, &mut cx);
+        assert_eq!(v.plan.selected(), Some(1));
+        assert!(cx.scroll_requests.is_empty(), "já à vista");
+        t.key_down(&key(Key::End), &mut v, &mut cx);
+        assert_eq!(v.plan.selected(), Some(30));
+        assert_eq!(cx.scroll_requests.len(), 1, "rola até a última");
+        t.key_down(&key(Key::Left), &mut v, &mut cx);
+        assert_eq!(v.plan.selected(), Some(0), "← numa folha vai ao pai");
+        t.key_down(&key(Key::Left), &mut v, &mut cx);
+        assert_eq!(v.plan.rows().len(), 1);
+        t.key_down(&key(Key::Enter), &mut v, &mut cx);
+        assert_eq!(v.plan.rows().len(), 31, "Enter abre");
+        v.plan.set_plan(Some(PlanNode::new("x", 1.0, 1.0, 1)));
+        assert_eq!(v.plan.selected(), None, "plano novo esquece a escolha");
+    }
+
+    #[test]
+    fn clique_escolhe_a_linha_e_foca() {
+        let mut v = V { plan: PlanState::new(sample(50.0)) };
+        let mut t = Tree::new();
+        frame(&mut t, &v, table);
+        let p = crate::point(300.0, y_of(&t, "Hash Join") + 4.0);
+        t.mouse_down(p, MouseButton::Left, Modifiers::default(), &mut v, &mut EventCx::default());
+        assert_eq!(v.plan.selected(), Some(1));
+    }
+
+    #[test]
+    fn tooltip_do_flame_segue_o_mouse_sem_estado_no_app() {
+        let mut v = V { plan: PlanState::new(PlanNode::new("Join", 10.0, None, 5).child(PlanNode::new("Scan", 10.0, None, 7).detail_lines(["x = 1"]).badge("Lento"))) };
+        let flame = |on: bool| move |v: &V, cx: &mut RenderCx<'_, V>| FlameGraph::new("f", &v.plan).tooltip(on).render(cx);
+        let mut t = Tree::new();
+        frame(&mut t, &v, flame(true));
+        assert_eq!(t.overlay_count(), 0);
+        // Segundo nível: o Scan.
+        let mut cx = EventCx::default();
+        t.pointer_move(crate::point(50.0, 30.0), Modifiers::default(), &mut v, &mut cx);
+        assert!(cx.is_notified());
+        frame(&mut t, &v, flame(true));
+        assert_eq!(t.overlay_count(), 1);
+        let r = paint(&t);
+        for s in ["x = 1", "Lento", "Custo 10.00 · Linhas 7"] {
+            assert!(r.texts.iter().any(|x| x == s), "{s}: {:?}", r.texts);
+        }
+        frame(&mut t, &v, flame(false));
+        assert_eq!(t.overlay_count(), 0);
+    }
+}

@@ -44,7 +44,7 @@ pub use layout::{split_fractions, Panel, PanelSize, Splitter, SplitterState};
 pub use list::*;
 pub use diff::{DiffMode, DiffRow, DiffState, DiffView, RowKind};
 pub use log::{follows_end, LogLevel, LogFind, LogState, LogView};
-pub use plan::{FlameGraph, Metric, Plan, PlanNode, PlanState, TreeTable, Trend};
+pub use plan::{BadgeTone, FlameGraph, Metric, Plan, PlanBadge, PlanNode, PlanState, TreeTable, Trend};
 pub use nav::*;
 pub use overlay::*;
 pub use rich::{RichEditor, ToolbarItems};

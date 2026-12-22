@@ -101,6 +101,8 @@ pub struct Labels {
     pub expand_nodes: &'static str,
     /// "Fechar tudo"
     pub collapse_nodes: &'static str,
+    /// "novo" (nó sem par no plano anterior)
+    pub plan_new: &'static str,
     // Diff
     /// "Nada para comparar."
     pub diff_empty: &'static str,
@@ -212,6 +214,7 @@ impl Labels {
             rows: "Linhas",
             expand_nodes: "Abrir tudo",
             collapse_nodes: "Fechar tudo",
+            plan_new: "novo",
             diff_empty: "Nada para comparar.",
             diff_identical: "Sem diferenças.",
             diff_unified: "Unificado",
@@ -289,6 +292,7 @@ impl Labels {
             rows: "Rows",
             expand_nodes: "Expand all",
             collapse_nodes: "Collapse all",
+            plan_new: "new",
             diff_empty: "Nothing to compare.",
             diff_identical: "No differences.",
             diff_unified: "Unified",
