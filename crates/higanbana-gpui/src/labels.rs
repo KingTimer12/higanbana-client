@@ -155,6 +155,8 @@ pub struct Labels {
     pub line_range: fn(usize) -> String,
     /// `{n} linhas iguais (clique para expandir)`
     pub equal_lines: fn(usize) -> String,
+    /// `{n} linhas iguais` (sem o convite ao clique)
+    pub equal_lines_fixed: fn(usize) -> String,
     /// `custo total {n}`
     pub total_cost: fn(&str) -> String,
     /// `tempo total {n}`
@@ -239,6 +241,7 @@ impl Labels {
             found: |n| format!("{n} encontrados"),
             line_range: |n| format!("1 a {n}"),
             equal_lines: |n| format!("{n} linhas iguais (clique para expandir)"),
+            equal_lines_fixed: |n| format!("{n} linhas iguais"),
             total_cost: |n| format!("custo total {n}"),
             total_time: |n| format!("tempo total {n}"),
             words: |n| format!("{n} {}", if n == 1 { "palavra" } else { "palavras" }),
@@ -317,6 +320,7 @@ impl Labels {
             found: |n| format!("{n} found"),
             line_range: |n| format!("1 to {n}"),
             equal_lines: |n| format!("{n} equal lines (click to expand)"),
+            equal_lines_fixed: |n| format!("{n} equal lines"),
             total_cost: |n| format!("total cost {n}"),
             total_time: |n| format!("total time {n}"),
             words: |n| format!("{n} {}", if n == 1 { "word" } else { "words" }),

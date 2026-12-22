@@ -31,6 +31,8 @@ pub struct DiffView<'a, V> {
     line_height: f32,
     font_size: f32,
     toolbar: bool,
+    expandable: bool,
+    show_identical: bool,
     empty: Cow<'static, str>,
     identical: Cow<'static, str>,
 }
@@ -59,6 +61,8 @@ impl<'a, V: 'static> DiffView<'a, V> {
             line_height: 20.0,
             font_size: 12.5,
             toolbar: true,
+            expandable: true,
+            show_identical: false,
             empty: labels().diff_empty.into(),
             identical: labels().diff_identical.into(),
         }
@@ -86,9 +90,24 @@ impl<'a, V: 'static> DiffView<'a, V> {
         self
     }
 
-    /// Barra com `+N −M`, modo e expandir/recolher (padrão sim).
+    /// Barra com `+N −M`, modo e expandir/recolher (padrão sim). Sem ela, o app controla pelo
+    /// estado: `set_mode`, `set_context`, `expand_all`, `collapse_all`.
     pub fn toolbar(mut self, on: bool) -> Self {
         self.toolbar = on;
+        self
+    }
+
+    /// Clique no trecho recolhido mostra as linhas (padrão sim). Desligado, o trecho só diz
+    /// quantas são e a barra perde expandir/recolher.
+    pub fn expandable(mut self, on: bool) -> Self {
+        self.expandable = on;
+        self
+    }
+
+    /// Textos iguais mostram as linhas em vez do aviso (padrão não). Com os dois lados iguais
+    /// o componente vira um leitor do texto, no mesmo visual.
+    pub fn show_identical(mut self, on: bool) -> Self {
+        self.show_identical = on;
         self
     }
 
@@ -147,8 +166,7 @@ impl<'a, V: 'static> DiffView<'a, V> {
             .child(div().text_color(t.success).child(text(format!("+{added}"))))
             .child(div().px(4.0).text_color(t.destructive).child(text(format!("−{removed}"))))
             .child(div().flex_1())
-            .child(expand.render(cx))
-            .child(collapse.render(cx))
+            .when(self.expandable, |e| e.child(expand.render(cx)).child(collapse.render(cx)))
             .child(unified)
             .child(split)
     }
@@ -193,7 +211,7 @@ impl<V: 'static> Component<V> for DiffView<'_, V> {
             let bar = self.bar(cx);
             root = root.child(bar);
         }
-        if st.is_identical() {
+        if st.is_identical() && !self.show_identical {
             return root.child(message(&self.identical));
         }
 
@@ -230,15 +248,13 @@ impl<V: 'static> Component<V> for DiffView<'_, V> {
             let el = match kind {
                 RowKind::Fold { block, hidden } => {
                     let lens = self.lens.clone();
-                    base.bg(t.muted.alpha(0.5))
-                        .px(num_w)
-                        .text_color(muted)
-                        .cursor_pointer()
-                        .child(text(format!("⋯ {}", (labels().equal_lines)(hidden))))
-                        .on_click(move |v: &mut V, _, cx| {
+                    let label = if self.expandable { labels().equal_lines } else { labels().equal_lines_fixed };
+                    base.bg(t.muted.alpha(0.5)).px(num_w).text_color(muted).child(text(format!("⋯ {}", label(hidden)))).when(self.expandable, |e| {
+                        e.cursor_pointer().on_click(move |v: &mut V, _, cx| {
                             lens(v).expand(block);
                             cx.notify();
                         })
+                    })
                 }
                 RowKind::Equal if !split => base
                     .child(num(old))
