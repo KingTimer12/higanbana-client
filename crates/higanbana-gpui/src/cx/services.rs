@@ -29,7 +29,6 @@ impl Services {
     }
 
     /// Troca a área de transferência (testes).
-    #[cfg(test)]
     pub fn with_clipboard(mut self, c: impl Clipboard + 'static) -> Self {
         self.clipboard = RefCell::new(Box::new(c));
         self

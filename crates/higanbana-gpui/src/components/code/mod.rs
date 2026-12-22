@@ -452,10 +452,9 @@ where
             eat_char: Cell::new(false),
         });
         if st.take_refresh() && sh.hooks.completion.is_some() {
-            // O provedor precisa da view, que o render só tem emprestada para leitura: uma tarefa
-            // vazia traz a consulta de volta como evento.
+            // O provedor precisa da view, que o render só tem emprestada para leitura.
             let sh = sh.clone();
-            cx.spawn(|| (), move |v: &mut V, (), cx| sh.refresh(v, cx));
+            cx.defer(move |v: &mut V, cx| sh.refresh(v, cx));
         }
         let decs = decorations(st, &colors, &diags, self.brackets, self.occurrences, self.decorations);
         let marks = gutter_marks(st, &colors, &diags);

@@ -185,14 +185,9 @@ impl<V: View> Runner<'_, V> {
         cx.now = now;
         cx.system_dark = self.system_dark;
         cx.window = self.window_state;
-        cx.viewport = self.viewport;
         cx.scale = self.scale;
         cx.waker = self.win.waker();
-        (cx.scroll, cx.scroll_view, cx.scroll_xy) = self.tree.scroll_info();
-        cx.bounds = self.tree.tracked_bounds();
-        cx.hovered = self.tree.hovered_ids();
-        cx.drag = self.tree.drag_info();
-        cx.file_drag = self.tree.file_drag_info();
+        cx.load_tree_state(&self.tree, self.viewport);
         let root = self.view.render(&mut cx);
         let wake = cx.wake;
         let waker = cx.waker.clone();
@@ -318,7 +313,7 @@ impl<V: View> Runner<'_, V> {
 
 /// Roda o que esperava o layout: primeiro `on_visible`, depois `cx.defer` (o último a pedir
 /// foco vence). `None` = nada rodou.
-fn run_after_layout<V>(view: &mut V, visible: Vec<crate::element::VisibleHandler<V>>, deferred: Vec<Deferred<V>>) -> Option<crate::cx::EventCx> {
+pub(crate) fn run_after_layout<V>(view: &mut V, visible: Vec<crate::element::VisibleHandler<V>>, deferred: Vec<Deferred<V>>) -> Option<crate::cx::EventCx> {
     if visible.is_empty() && deferred.is_empty() {
         return None;
     }

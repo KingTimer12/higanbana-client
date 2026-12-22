@@ -149,7 +149,6 @@ impl Tasks {
     }
 
     /// Espera até `timeout` por um resultado e entrega o que houver (testes).
-    #[cfg(test)]
     pub(crate) fn drain_blocking(&mut self, view: &mut dyn Any, timeout: std::time::Duration) -> Option<EventCx> {
         let mut cx = None;
         let t0 = std::time::Instant::now();
