@@ -239,6 +239,38 @@ fn passos_que_sumiram_ficam_no_lugar_de_onde_sairam() {
 }
 
 #[test]
+fn folha_que_ganha_so_filhos_que_sumiram_abre() {
+    let n = |l: &str| PlanNode::new(l, 1.0, None, None);
+    let mut s = PlanState::from_roots([n("Raiz").child(n("Folha")).child(n("Pai").child(n("Filho")))]);
+    let before = || n("Raiz").child(n("Folha").child(n("Sumiu"))).child(n("Pai").child(n("Filho")));
+    s.toggle(2);
+    s.set_baseline(Some(before()));
+    let labels = |s: &PlanState| s.rows().iter().map(|r| s.node(r.id).unwrap().label.clone()).collect::<Vec<_>>();
+    assert_eq!(labels(&s), ["Raiz", "Folha", "Sumiu", "Pai"], "a folha abre; o que o usuário fechou, não");
+    // Fechada pelo usuário, outra comparação não a reabre; sem comparação ela volta a ser folha.
+    s.toggle(1);
+    s.set_baseline(Some(before()));
+    assert_eq!(labels(&s), ["Raiz", "Folha", "Pai"]);
+    s.set_baseline(None);
+    s.set_baseline(Some(before()));
+    assert_eq!(labels(&s), ["Raiz", "Folha", "Sumiu", "Pai"]);
+}
+
+#[test]
+fn delta_de_cada_medida_nao_depende_da_metrica_ativa() {
+    let mut s = PlanState::new(PlanNode::new("Scan", 50.0, None, 30).child(PlanNode::new("Novo", 1.0, 1.0, 1)));
+    assert_eq!((s.delta_in(0, Metric::Cost), s.delta_rows(0)), (None, None), "sem plano anterior");
+    s.set_baseline(Some(PlanNode::new("Scan", 100.0, 5.0, 10)));
+    for m in [Metric::Cost, Metric::Time] {
+        s.set_metric(m);
+        assert_eq!(s.delta_in(0, Metric::Cost), Some(Some(Delta { before: 100.0, after: 50.0 })));
+        assert_eq!(s.delta_in(0, Metric::Time), None, "o novo não tem tempo");
+        assert_eq!(s.delta_rows(0), Some(Some(Delta { before: 10.0, after: 30.0 })));
+        assert_eq!((s.delta(0), s.delta_rows(1)), (s.delta_in(0, m), Some(None)));
+    }
+}
+
+#[test]
 fn plano_vazio_mostra_so_se_houver_plano() {
     let mut s = PlanState::default();
     s.set_baseline(Some(sample(1.0)));
@@ -311,6 +343,30 @@ mod tela {
         t.mouse_down(p, MouseButton::Left, Modifiers::default(), &mut v, &mut EventCx::default());
         assert_eq!((v.plan.selected(), v.plan.selected_node().map(|n| n.label.as_str())), (None, Some("Hash")));
         frame(&mut t, &v, table);
+    }
+
+    #[test]
+    fn all_deltas_mostra_uma_coluna_por_medida() {
+        let all = |v: &V, cx: &mut RenderCx<'_, V>| TreeTable::new("p", &v.plan, |v: &mut V| &mut v.plan).toolbar(false).all_deltas(true).render(cx);
+        let new = PlanNode::new("Join", 50.0, 3.0, 7).child(PlanNode::new("Extra", 1.0, 1.0, 1));
+        let old = PlanNode::new("Join", 100.0, 1.0, 0);
+        let v = V { plan: PlanState::new(new).with_baseline(old) };
+        let mut t = Tree::new();
+        frame(&mut t, &v, all);
+        let r = paint(&t);
+        for s in ["Δ Custo", "Δ Tempo", "Δ Linhas", "−50%", "+200%", "+7"] {
+            assert!(r.texts.iter().any(|x| x == s), "{s}: {:?}", r.texts);
+        }
+        assert_eq!(r.texts.iter().filter(|s| *s == "novo").count(), 1, "uma vez por passo");
+        frame(&mut t, &v, table);
+        let r = paint(&t);
+        assert!(r.texts.iter().any(|s| s == "Δ") && !r.texts.iter().any(|s| s == "+200%"), "{:?}", r.texts);
+        // Sem medida nenhuma, sobra a coluna que diz o que é novo.
+        let bare = |l: &str| PlanNode::new(l, None, None, None);
+        let v = V { plan: PlanState::new(bare("SCAN").child(bare("Extra"))).with_baseline(bare("SCAN")) };
+        frame(&mut t, &v, all);
+        let r = paint(&t);
+        assert!(["Δ", "novo"].iter().all(|s| r.texts.iter().any(|x| x == s)), "{:?}", r.texts);
     }
 
     #[test]

@@ -333,7 +333,7 @@ pub fn tree_table(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Ga
     let frame = |body: Element<Gallery>, h: f32| div().w(860.0).h(h).flex_col().rounded(t.radius).border(1.0, t.border).overflow_hidden().child(body);
     let main = TreeTable::new("plan-demo", &d.main, |v: &mut Gallery| &mut v.screens.plan.main).heatmap(true).render(cx);
     let flame = FlameGraph::new("plan-flame", &d.main).tooltip(true).render(cx);
-    let cmp = TreeTable::new("plan-cmp", &d.cmp, |v: &mut Gallery| &mut v.screens.plan.cmp).render(cx);
+    let cmp = TreeTable::new("plan-cmp", &d.cmp, |v: &mut Gallery| &mut v.screens.plan.cmp).all_deltas(true).render(cx);
     let cmp_flame = FlameGraph::new("plan-cmp-flame", &d.cmp).render(cx);
     let empty = TreeTable::new("plan-vazio", &d.empty, |v: &mut Gallery| &mut v.screens.plan.empty).render(cx);
     let flame_frame = |body: Element<Gallery>| div().w(860.0).p(4.0).rounded(t.radius).border(1.0, t.border).child(body);
