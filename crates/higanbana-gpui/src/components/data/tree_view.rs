@@ -290,7 +290,7 @@ impl<'a, V: 'static> TreeView<'a, V> {
     }
 
     /// Cor do ponto de `status` por nó, no lugar de `status_color(status, tema)`; `None` mantém a
-    /// do status. O ponto continua pulsando em `Connecting`.
+    /// do status. A transparência da cor vale. O ponto continua pulsando em `Connecting`.
     pub fn status_color(mut self, f: impl Fn(NodeId) -> Option<Color> + 'a) -> Self {
         self.status_color = Some(Box::new(f));
         self
@@ -695,7 +695,7 @@ impl<V: 'static> TreeView<'_, V> {
             let color = self.status_color.as_ref().and_then(|f| f(node)).unwrap_or_else(|| status_color(s, t));
             let color = cx.animate_value(node_key(id, "dot", node), color, STATUS_SPRING);
             let alpha = if s == NodeStatus::Connecting { 0.35 + 0.65 * cx.animate_loop(node_key(id, "pulse", node), PULSE) } else { 1.0 };
-            el = el.child(div().w(8.0).h(8.0).flex_shrink_0().rounded(4.0).bg(color.alpha(alpha)));
+            el = el.child(div().w(8.0).h(8.0).flex_shrink_0().rounded(4.0).bg(color.alpha(color.a * alpha)));
         }
         if let Some(name) = self.icon.as_ref().and_then(|f| f(node)) {
             let color = self.icon_color.as_ref().and_then(|f| f(node)).unwrap_or(t.muted_foreground);

@@ -57,7 +57,7 @@ pub struct Tree<V> {
     /// Nó mais profundo sob o mouse.
     pub(crate) hovered: Option<u32>,
     /// Nó clicável que recebeu o botão pressionado.
-    pub(crate) pressed: Option<u32>,
+    pub(crate) pressed: Option<NodeKey>,
     /// Nó que capturou o ponteiro (arraste) até o botão subir.
     pub(crate) captured: Option<NodeKey>,
     /// Arraste de elemento armado ou em curso (`draggable`/`drop_target`).
@@ -129,7 +129,6 @@ impl<V> Tree<V> {
         node::flatten(root, base, &mut self.nodes, &mut self.overlays);
         self.keep_leaving(previous);
         self.restore_selections(selections);
-        self.pressed = self.pressed.filter(|&p| (p as usize) < self.nodes.len());
         self.barrier = self.overlays.iter().rev().find(|o| o.spec.modal).map_or(0, |o| o.root as usize);
         self.sync_overlay_focus();
         self.relayout(viewport, measurer);

@@ -84,7 +84,7 @@ impl<V> Tree<V> {
             self.focus_from_click(hit);
             self.drag_arm(hit, p);
         }
-        self.pressed = if button == MouseButton::Left { self.clickable_at(p).map(|i| i as u32) } else { None };
+        self.pressed = if button == MouseButton::Left { self.clickable_at(p).map(|i| self.key_of(i)) } else { None };
         let pointer = |n: &crate::tree::node::Node<V>| !n.disabled && n.interact.as_ref().is_some_and(|x| x.has_pointer());
         let Some(t) = hit.and_then(|i| self.nearest(i, pointer)) else { return false };
         let ev = self.pointer_event(t, p, button, mods);
@@ -146,7 +146,7 @@ impl<V> Tree<V> {
             return false;
         }
         match (pressed, self.clickable_at(p)) {
-            (Some(a), Some(b)) if a as usize == b => {
+            (Some(a), Some(b)) if a == self.key_of(b) => {
                 let ev = MouseEvent { position: p, button, mods };
                 if let Some(h) = &self.nodes[b].on_click {
                     h(view, &ev, cx);

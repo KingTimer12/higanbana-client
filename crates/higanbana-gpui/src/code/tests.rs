@@ -504,3 +504,16 @@ fn cartao_do_mouse_junta_problemas_e_dica() {
     assert_eq!(HoverCard::at(30, &diags, None).unwrap().problems.len(), 1, "problema vazio");
     assert_eq!(HoverCard::at(25, &diags, info(24..26, "só dica")).unwrap().range, 24..26);
 }
+
+#[test]
+fn simbolos_de_varios_bytes_nao_quebram_o_sql() {
+    let l = Language::sql();
+    for text in ["select — 1", "“a” :nome", "€", "é ≠ $1", "日本 😀 @x"] {
+        let mut out = Vec::new();
+        l.highlight(text, &mut out);
+        assert!(out.iter().all(|t| text.get(t.start as usize..t.end as usize).is_some()), "{text}: {out:?}");
+    }
+    let mut out = Vec::new();
+    l.highlight("— :nome", &mut out);
+    assert!(out.iter().any(|t| t.kind == TokenKind::Parameter && (t.start, t.end) == (4, 9)), "{out:?}");
+}

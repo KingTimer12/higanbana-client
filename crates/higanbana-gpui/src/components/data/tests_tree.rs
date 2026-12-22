@@ -768,7 +768,7 @@ fn cor_do_detalhe_e_do_ponto() {
         fn pop_clip(&mut self) {}
         fn layer(&mut self) {}
     }
-    let (a, b) = (Color::from_hex("#123456").unwrap(), Color::from_hex("#654321").unwrap());
+    let (a, b) = (Color::from_hex("#123456").unwrap(), Color::from_hex("#654321").unwrap().alpha(0.4));
     let mut v = closed();
     let mut h = crate::testing::Headless::with_render(400.0, 300.0, move |v: &mut G, cx| {
         TreeView::new("t", &v.tree, |v: &mut G| &mut v.tree, &v.roots, |_| Children::Leaf, |n| format!("nó {n}").into())
