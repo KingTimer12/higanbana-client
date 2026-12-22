@@ -40,7 +40,7 @@ pub use carousel::{Carousel, CarouselState};
 pub use data::*;
 pub use code::{CodeEditor, CodeEditorColors, KindColors};
 pub use form::*;
-pub use layout::{Panel, PanelSize, Splitter, SplitterState};
+pub use layout::{split_fractions, Panel, PanelSize, Splitter, SplitterState};
 pub use list::*;
 pub use diff::{DiffMode, DiffRow, DiffState, DiffView, RowKind};
 pub use log::{follows_end, LogLevel, LogFind, LogState, LogView};

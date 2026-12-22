@@ -147,8 +147,28 @@ pub fn drag(sizes: &[f32], panels: &[PanelSpec], collapsed: &[bool], handle: usi
     out
 }
 
+/// Tamanhos em px (como chegam em `on_resize`/`on_resize_end`) como frações `0..1` da soma,
+/// prontas para guardar em `PanelSize::Fraction`. Soma zero devolve zeros.
+pub fn split_fractions(sizes: &[f32]) -> Vec<f32> {
+    let sum: f32 = sizes.iter().sum();
+    sizes.iter().map(|s| if sum > 0.0 { s / sum } else { 0.0 }).collect()
+}
+
 impl SplitterState {
     /// Estado com tamanhos iniciais explícitos (senão vale `PanelSpec::size`).
+    ///
+    /// É o jeito de restaurar larguras salvas: monte o estado uma vez, ao criar a view, e
+    /// deixe o `.size(..)` dos painéis só como padrão. Os painéis além de `sizes` usam a
+    /// própria spec, e `min`/`max` continuam valendo.
+    ///
+    /// ```ignore
+    /// split: SplitterState::with_sizes(vec![PanelSize::Px(cfg.sidebar)]),
+    /// // ao desenhar, grava só no fim do arraste:
+    /// .on_resize_end(|v, px, _| v.save_sidebar(px[0]))
+    /// ```
+    ///
+    /// Um painel recolhido chega nos callbacks com 0; o tamanho a que ele volta continua em
+    /// `sizes`, e recolhido ou não em `collapsed` (os dois campos são públicos).
     pub fn with_sizes(sizes: Vec<PanelSize>) -> Self {
         Self { sizes, ..Self::default() }
     }
@@ -209,6 +229,19 @@ impl SplitterState {
 
     pub fn end_drag(&mut self) {
         self.drag = None;
+    }
+
+    /// Termina o arraste e devolve os tamanhos finais em px, ou `None` se não havia arraste
+    /// ou se ele não mudou nada (clique sem mover, ou voltou ao ponto de partida).
+    pub fn finish_drag(&mut self, total: f32, panels: &[PanelSpec]) -> Option<Vec<f32>> {
+        let start = self.drag.take()?.start;
+        let now = self.layout(total, panels);
+        now.iter().zip(&start).any(|(a, b)| (a - b).abs() >= 0.01).then_some(now)
+    }
+
+    /// Frações `0..1` de cada painel no espaço `total` (ver [`split_fractions`]).
+    pub fn fractions(&self, total: f32, panels: &[PanelSpec]) -> Vec<f32> {
+        split_fractions(&self.layout(total, panels))
     }
 
     pub fn dragging(&self) -> Option<usize> {
