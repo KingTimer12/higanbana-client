@@ -279,3 +279,44 @@ fn ocupado_mostra_parar_e_pontos_e_desligado_nao_envia() {
         assert_eq!(v.inserted.len(), want, "desligado: {off}");
     }
 }
+
+#[test]
+fn texto_do_usuario_pode_aparecer_como_foi_digitado() {
+    let said = "select a * b * c\n# não é título\n```sql\nx\n```";
+    let mut s = ChatState::new().plain_user(true);
+    s.push(ChatRole::User, said);
+    s.push(ChatRole::Assistant, "**oi**");
+    let shown = |s: &ChatState, i: usize| s.messages()[i].rich(0).unwrap().text().to_owned();
+    assert_eq!(shown(&s, 0), said);
+    assert_eq!((s.messages()[0].parts().len(), shown(&s, 1).as_str()), (1, "oi"), "a resposta segue em markdown");
+    s.set_text(0, "2 * 3 * 4");
+    assert_eq!(shown(&s, 0), "2 * 3 * 4");
+    s.set_text(0, "  \n");
+    assert!(s.messages()[0].parts().is_empty());
+    // Ligar depois refaz o que já estava lá e mede de novo.
+    s.set_text(0, "**x**");
+    s.record_height(0, 10.0);
+    s.set_plain_user(false);
+    assert_eq!((shown(&s, 0).as_str(), s.messages()[0].text()), ("x", "**x**"));
+    assert!(s.needs_measure(0));
+}
+
+#[test]
+fn placeholder_da_entrada_muda_a_cada_render() {
+    let v = V::default();
+    let shown = |p: Option<&'static str>| {
+        let mut a = Animator::default();
+        let e = with_cx(&mut a, |cx| {
+            cx.viewport = crate::size(300.0, 200.0);
+            let mut c = ChatPanel::new("c", &v.chat, |v: &mut V| &mut v.chat);
+            if let Some(p) = p {
+                c = c.placeholder(p);
+            }
+            div().w(300.0).h(200.0).child(c.render(cx))
+        });
+        paint(&build(e)).texts
+    };
+    assert!(shown(None).iter().any(|s| s == "Escreva uma mensagem…"), "{:?}", shown(None));
+    let off = shown(Some("Ligue o agente"));
+    assert!(off.iter().any(|s| s == "Ligue o agente") && !off.iter().any(|s| s == "Escreva uma mensagem…"), "{off:?}");
+}

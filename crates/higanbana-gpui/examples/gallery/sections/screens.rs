@@ -344,7 +344,7 @@ pub fn tree_table(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Ga
             div().flex_col().gap(12.0).items_center().child(row().child(sample).child(big)).child(frame(main, 300.0)),
         ),
         preview(cx, "Flame graph (largura = total na métrica; cor = valor próprio)", flame_frame(flame)),
-        preview(cx, "Comparação com o plano anterior (índice novo): Δ verde melhorou, vermelho piorou", div().flex_col().gap(12.0).child(frame(cmp, 240.0)).child(flame_frame(cmp_flame))),
+        preview(cx, "Comparação com o plano anterior (índice novo): Δ verde melhorou, vermelho piorou; o que foi trocado diz o que era e o que sumiu fica apagado", div().flex_col().gap(12.0).child(frame(cmp, 240.0)).child(flame_frame(cmp_flame))),
         preview(cx, "Vazio", frame(empty, 120.0)),
     ]
 }

@@ -48,6 +48,7 @@ pub struct ChatPanel<'a, V> {
     entry: Option<EntryFn<'a, V>>,
     accessory: Option<Element<V>>,
     disabled: bool,
+    placeholder: Option<Cow<'static, str>>,
     empty_title: Cow<'static, str>,
     empty_desc: Option<Cow<'static, str>>,
 }
@@ -65,6 +66,7 @@ impl<'a, V: 'static> ChatPanel<'a, V> {
             entry: None,
             accessory: None,
             disabled: false,
+            placeholder: None,
             empty_title: labels().chat_empty.into(),
             empty_desc: None,
         }
@@ -105,6 +107,13 @@ impl<'a, V: 'static> ChatPanel<'a, V> {
     /// Não envia (agente desligado). A conversa continua legível.
     pub fn disabled(mut self, on: bool) -> Self {
         self.disabled = on;
+        self
+    }
+
+    /// Texto da entrada vazia neste render (ex.: outro com o agente desligado). Vence o que
+    /// estiver em `ChatState::input`.
+    pub fn placeholder(mut self, p: impl Into<Cow<'static, str>>) -> Self {
+        self.placeholder = Some(p.into());
         self
     }
 
@@ -280,15 +289,18 @@ impl<V: 'static> Component<V> for ChatPanel<'_, V> {
             }
         });
         let s1 = submit.clone();
-        let input = TextArea::new(Self::input_id(id), &st.input, {
+        let mut input = TextArea::new(Self::input_id(id), &st.input, {
             let lens = self.lens.clone();
             move |v: &mut V| &mut lens(v).input
         })
         .rows(1)
         .max_rows(6)
         .submit_on_enter()
-        .on_submit(move |v, _, cx| s1(v, cx))
-        .render(cx);
+        .on_submit(move |v, _, cx| s1(v, cx));
+        if let Some(p) = self.placeholder.clone() {
+            input = input.placeholder(p);
+        }
+        let input = input.render(cx);
         let action = match (&self.stop, busy) {
             (Some(stop), true) => {
                 let stop = stop.clone();
