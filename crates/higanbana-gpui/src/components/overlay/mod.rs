@@ -36,7 +36,7 @@ pub use context_menu::ContextMenu;
 pub use confirm_dialog::ConfirmDialog;
 pub use dialog::{Dialog, DialogSize, DIALOG_MARGIN};
 pub use dropdown_menu::DropdownMenu;
-pub use menu_state::{MenuItem, MenuKind, MenuState, SafeZone, SAFE_ZONE_TIMEOUT, SUBMENU_DELAY};
+pub use menu_state::{MenuItem, MenuKind, MenuState, MenuTarget, SafeZone, SAFE_ZONE_TIMEOUT, SUBMENU_DELAY};
 pub use popover::{Popover, PopoverAnchor, PopoverState};
 pub use select::Select;
 pub use select_state::SelectState;

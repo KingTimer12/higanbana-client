@@ -9,11 +9,11 @@
 //! `reduce_motion`). A escala parte do centro do painel: o transform do runtime ainda
 //! não aceita origem.
 use super::common::{panel, sub, sub_i, Lens};
-use super::menu_state::{HoverOutcome, MenuItem, MenuKind, MenuOutcome, MenuState, SAFE_ZONE_TIMEOUT, SUBMENU_DELAY};
+use super::menu_state::{HoverOutcome, MenuItem, MenuKind, MenuOutcome, MenuState, MenuTarget, SAFE_ZONE_TIMEOUT, SUBMENU_DELAY};
 use crate::anim::Transition;
 use crate::components::basic::{Component, Kbd};
 use crate::cx::{EventCx, RenderCx};
-use crate::element::{div, overlay, scroll, text, Anchor, Element, ElementId};
+use crate::element::{div, on_visible, overlay, scroll, text, Anchor, Element, ElementId};
 use crate::gfx::MouseButton;
 use crate::icon::icon;
 use crate::style::Styled;
@@ -32,6 +32,8 @@ pub struct ContextMenu<V> {
     lens: Lens<V, MenuState>,
     target: Option<Element<V>>,
     items: Vec<MenuItem<V>>,
+    /// `items_for` rodou e não deu nenhum item: não há o que mostrar.
+    nothing: bool,
     opts: MenuOpts,
 }
 
@@ -51,7 +53,7 @@ impl Default for MenuOpts {
 impl<V: 'static> ContextMenu<V> {
     /// `state` é uma cópia do estado atual; `lens` aponta para ele na view.
     pub fn new(id: impl Into<ElementId>, state: &MenuState, lens: impl Fn(&mut V) -> &mut MenuState + 'static) -> Self {
-        ContextMenu { id: id.into(), state: state.clone(), lens: Rc::new(lens), target: None, items: Vec::new(), opts: MenuOpts::default() }
+        ContextMenu { id: id.into(), state: state.clone(), lens: Rc::new(lens), target: None, items: Vec::new(), nothing: false, opts: MenuOpts::default() }
     }
 
     /// Área que abre o menu com o botão direito (sem ela, abra com `MenuState::open_at`).
@@ -67,6 +69,24 @@ impl<V: 'static> ContextMenu<V> {
 
     pub fn items(mut self, items: impl IntoIterator<Item = MenuItem<V>>) -> Self {
         self.items.extend(items);
+        self
+    }
+
+    /// Itens conforme o alvo, montados só enquanto o menu está aberto (`f` nem roda com ele
+    /// fechado). O alvo traz o ponto do clique e a chave de `MenuState::open_for`. Entram
+    /// depois dos já dados com `.item`/`.items`; se no fim não houver nenhum, o menu fecha
+    /// sem desenhar um painel vazio.
+    ///
+    /// ```ignore
+    /// // no evento: v.menu.open_for(ev.position, linha as u64)
+    /// ContextMenu::new("linhas", &self.menu, |v: &mut App| &mut v.menu)
+    ///     .items_for(|t| t.key.map_or_else(Vec::new, |linha| self.itens_da_linha(linha)))
+    /// ```
+    pub fn items_for(mut self, f: impl FnOnce(MenuTarget) -> Vec<MenuItem<V>>) -> Self {
+        if self.state.is_open() {
+            self.items.extend(f(self.state.target()));
+            self.nothing = self.items.is_empty();
+        }
         self
     }
 
@@ -110,6 +130,15 @@ impl<V: 'static> Component<V> for ContextMenu<V> {
         });
         if let Some(t) = self.target {
             root = root.child(t);
+        }
+        if self.nothing {
+            // Fecha o estado no próximo evento, senão o menu surgiria sozinho quando
+            // houvesse itens. A margem enorme faz valer onde quer que a raiz (vazia) esteja.
+            let l = self.lens.clone();
+            return root.child(on_visible(1e6, move |v: &mut V, cx| {
+                l(v).close();
+                cx.notify();
+            }));
         }
         root.children(layers(cx, id, &self.state, &self.lens, self.items.into(), self.opts))
     }
