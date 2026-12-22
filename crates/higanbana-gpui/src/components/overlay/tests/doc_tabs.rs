@@ -1,6 +1,6 @@
 //! DocumentTabs: clique ativa, fechar (botão, meio, veto), renomear, menu, arraste e lista.
 use super::{center, click, key, Harness};
-use crate::components::{Component, ContextMenu, DocTab, DocTabsState, DocumentTabs};
+use crate::components::{Component, ContextMenu, DocTab, DocTabsState, DocumentTabs, MenuItem};
 use crate::prelude::*;
 use crate::{point, Modifiers, MouseButton, Tree};
 use std::time::Duration;
@@ -16,6 +16,9 @@ struct V {
     renamed: Vec<(u64, String)>,
     reordered: Vec<(u64, usize)>,
     pinned: Vec<(u64, bool)>,
+    batch: bool,
+    batches: Vec<Vec<u64>>,
+    saved: Vec<u64>,
 }
 
 fn v(n: u64) -> V {
@@ -35,7 +38,16 @@ fn frame(h: &mut Harness, t: &mut Tree<V>, v: &V) {
             .on_rename(|v: &mut V, t, n, _| v.renamed.push((t, n)))
             .on_reorder(|v: &mut V, t, i, _| v.reordered.push((t, i)))
             .on_pin(|v: &mut V, t, p, _| v.pinned.push((t, p)))
-            .render(cx);
+            .menu_items(|t| vec![MenuItem::action("Salvar", move |v: &mut V, _| v.saved.push(t))]);
+        let e = if v.batch {
+            e.on_close_many(|v: &mut V, ids, _| {
+                v.batches.push(ids.to_vec());
+                !v.veto
+            })
+        } else {
+            e
+        };
+        let e = e.render(cx);
         div().size_full().flex_col().child(e)
     });
 }
@@ -160,6 +172,44 @@ fn context_menu_close_others_and_pin() {
     { let p = center(&t, ContextMenu::<V>::item_id(menu, 0, 1)); click(&mut t, &mut v, p); }
     assert_eq!(v.s.order, [3, 1], "fixada fica");
     assert_eq!(v.s.active, Some(1));
+}
+
+/// Abre o menu da aba `id` e clica no item `i`.
+fn pick(h: &mut Harness, t: &mut Tree<V>, v: &mut V, id: u64, i: usize) {
+    settle(h, t, v);
+    let (p, mut cx) = (center(t, tab(id)), EventCx::default());
+    t.mouse_down(p, MouseButton::Right, Modifiers::default(), v, &mut cx);
+    t.mouse_up(p, MouseButton::Right, Modifiers::default(), v, &mut cx);
+    settle(h, t, v);
+    let p = center(t, ContextMenu::<V>::item_id(DocumentTabs::<V>::menu_id(ID), 0, i));
+    click(t, v, p);
+}
+
+#[test]
+fn close_batch_asks_once_and_veto_keeps_all() {
+    let (mut h, mut t, mut v) = (Harness::new(), Tree::new(), v(5));
+    v.batch = true;
+    v.veto = true;
+    pick(&mut h, &mut t, &mut v, 3, 1);
+    assert_eq!(v.batches, [vec![1, 2, 4, 5]]);
+    assert_eq!((v.s.order.len(), v.s.active), (5, Some(1)), "vetado: nada muda");
+    v.veto = false;
+    pick(&mut h, &mut t, &mut v, 3, 2);
+    assert_eq!(v.batches[1], [4, 5]);
+    assert_eq!((v.s.order.clone(), v.s.active), (vec![1, 2, 3], Some(1)), "a ativa à esquerda fica");
+    assert!(v.selected.is_empty());
+    pick(&mut h, &mut t, &mut v, 2, 1);
+    assert_eq!((v.s.order.clone(), v.s.active), (vec![2], Some(2)));
+    assert_eq!(v.selected, [2], "um aviso só");
+    assert!(v.closed.is_empty(), "on_close não roda no lote");
+}
+
+#[test]
+fn app_items_go_after_the_default_ones() {
+    let (mut h, mut t, mut v) = (Harness::new(), Tree::new(), v(3));
+    // fechar, outras, à direita, —, fixar, renomear, —, Salvar
+    pick(&mut h, &mut t, &mut v, 2, 7);
+    assert_eq!(v.saved, [2]);
 }
 
 #[test]
