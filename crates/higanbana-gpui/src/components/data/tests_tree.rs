@@ -600,3 +600,56 @@ fn arrastar_a_selecao_solta_por_tercos_e_esc_cancela() {
     tree.mouse_up(Point { x, y: y(4.5) }, MouseButton::Left, Modifiers::default(), &mut v, &mut cx);
     assert_eq!(v.dropped.len(), 1);
 }
+
+#[test]
+fn linha_com_a_aparencia_do_app() {
+    use crate::components::form::test_util::paint;
+    let tinta = Color::from_hex("#123456").unwrap();
+    let v = {
+        let mut v = big();
+        v.tree.set_expanded([0]);
+        v.tree.entering = None;
+        v.tree.selected.insert(1000);
+        v
+    };
+    let build = |tree: &mut Tree<G>, custom: bool| {
+        let theme = Theme::dark();
+        let mut anim = Animator::default();
+        anim.begin();
+        let mut cx = RenderCx::new(&theme, BackendKind::Auto, &[], Stats::default(), &mut anim);
+        cx.load_tree_state(tree, size(300.0, 200.0));
+        let mut t = TreeView::new("t", &v.tree, |v: &mut G| &mut v.tree, &v.roots, |n| if n < 100 { Children::Nodes(&v.kids[n as usize]) } else { Children::Leaf }, |n| format!("nó {n}").into())
+            .icon(|_| Some("folder"))
+            .detail(|n| (n == 1000).then(|| "42".into()));
+        if custom {
+            t = t.icon_color(move |n| (n == 1000).then_some(tinta)).label_weight(|n| (n == 0).then_some(600)).detail_right(true).detail_font("Mono").indent(14.0).row_inset(6.0, 1.0);
+        }
+        let root = div().size_full().child(t.render(&mut cx));
+        drop(cx);
+        tree.rebuild(root, &TextStyle::default(), size(300.0, 200.0), &mut FakeMeasurer);
+    };
+    let of = |t: &Tree<G>, s: &str| (0..t.len()).find(|&i| t.text_shown(i) == s).map(|i| t.rect(i)).unwrap_or_else(|| panic!("{s} não está na tela"));
+    let sel = |t: &Tree<G>| paint(t).quads.iter().map(|q| q.0).find(|r| r.origin.y >= TREE_ROW_H && r.origin.y < 2.0 * TREE_ROW_H && r.size.width > 200.0).expect("fundo da escolhida");
+
+    let mut t = Tree::new();
+    build(&mut t, false);
+    build(&mut t, false);
+    let (r, d, l) = (sel(&t), of(&t, "42"), of(&t, "nó 1000"));
+    assert_eq!((r.origin.x, r.origin.y, r.size.width, r.size.height), (0.0, TREE_ROW_H, 300.0, TREE_ROW_H));
+    assert!(d.origin.x < 200.0, "logo depois do rótulo");
+    let step = l.origin.x - of(&t, "nó 0").origin.x;
+    assert_eq!(step, 16.0);
+
+    build(&mut t, true);
+    let (r, d) = (sel(&t), of(&t, "42"));
+    assert_eq!((r.origin.x, r.origin.y, r.size.width, r.size.height), (6.0, TREE_ROW_H + 1.0, 288.0, TREE_ROW_H - 2.0));
+    assert_eq!(d.origin.x + d.size.width, 300.0 - 6.0 - 8.0, "encostado à direita");
+    assert_eq!(of(&t, "nó 1000").origin.x - of(&t, "nó 0").origin.x, 14.0);
+    // A faixa inteira é clicável, também fora do fundo.
+    let mut w = big();
+    let mut cx = EventCx::default();
+    w.tree.set_expanded([0]);
+    let _ = w.tree.rows(0, &w.roots, |n| if n < 100 { Children::Nodes(&w.kids[n as usize]) } else { Children::Leaf }, |_| "");
+    t.mouse_down(Point { x: 2.0, y: TREE_ROW_H * 2.0 + 0.5 }, MouseButton::Left, Modifiers::default(), &mut w, &mut cx);
+    assert_eq!(w.tree.focus, Some(1001));
+}

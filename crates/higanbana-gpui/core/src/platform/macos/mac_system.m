@@ -18,6 +18,7 @@ int hg_system_dark(void) {
             return [m isEqualToString:NSAppearanceNameDarkAqua] ? 1 : 0;
         }
         NSString* style = [[NSUserDefaults standardUserDefaults] stringForKey:@"AppleInterfaceStyle"];
-        return [style caseInsensitiveCompare:@"Dark"] == NSOrderedSame ? 1 : 0;
+        /* No claro a chave não existe: mensagem a nil devolve 0, que é NSOrderedSame. */
+        return style && [style caseInsensitiveCompare:@"Dark"] == NSOrderedSame ? 1 : 0;
     }
 }
