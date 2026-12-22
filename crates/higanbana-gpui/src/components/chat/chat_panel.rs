@@ -10,9 +10,11 @@ use crate::components::list::VirtualList;
 use crate::components::overlay::common::{sub, sub_i};
 use crate::components::shared::{ComponentSize, Variant};
 use crate::cx::{EventCx, RenderCx};
-use crate::element::{div, flow_view, text, Element, ElementId, CODE_FONT};
+use crate::element::{div, flow_view, text, Element, ElementId, Kind, CODE_FONT};
 use crate::style::{pct, Styled};
 use std::borrow::Cow;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 /// Altura estimada de uma mensagem ainda não medida.
@@ -23,6 +25,7 @@ const DOTS: Transition = Transition::ms(1200).easing(Easing::Linear);
 type Lens<V> = Rc<dyn Fn(&mut V) -> &mut ChatState>;
 type TextFn<V> = Rc<dyn Fn(&mut V, &str, &mut EventCx)>;
 type StopFn<V> = Rc<dyn Fn(&mut V, &mut EventCx)>;
+type EntryFn<'a, V> = Box<dyn Fn(u64, &mut RenderCx<'_, V>) -> Element<V> + 'a>;
 
 /// Painel de chat. O `ChatState` mora na view; `lens` diz onde.
 ///
@@ -30,6 +33,8 @@ type StopFn<V> = Rc<dyn Fn(&mut V, &mut EventCx)>;
 /// ChatPanel::new("chat", &self.chat, |v: &mut App| &mut v.chat)
 ///     .on_send(|v, texto, cx| v.perguntar(texto, cx))
 ///     .on_insert(|v, codigo, cx| v.editor.insert(codigo))
+///     .insert_when(|lang| lang == "sql")
+///     .entry(|chave, cx| self.ferramenta(chave, cx)) // de `ChatState::push_entry(chave)`
 ///     .render(cx)
 /// ```
 pub struct ChatPanel<'a, V> {
@@ -39,6 +44,10 @@ pub struct ChatPanel<'a, V> {
     send: Option<TextFn<V>>,
     insert: Option<TextFn<V>>,
     stop: Option<StopFn<V>>,
+    insert_when: Option<Box<dyn Fn(&str) -> bool + 'a>>,
+    entry: Option<EntryFn<'a, V>>,
+    accessory: Option<Element<V>>,
+    disabled: bool,
     empty_title: Cow<'static, str>,
     empty_desc: Option<Cow<'static, str>>,
 }
@@ -52,6 +61,10 @@ impl<'a, V: 'static> ChatPanel<'a, V> {
             send: None,
             insert: None,
             stop: None,
+            insert_when: None,
+            entry: None,
+            accessory: None,
+            disabled: false,
             empty_title: labels().chat_empty.into(),
             empty_desc: None,
         }
@@ -66,6 +79,32 @@ impl<'a, V: 'static> ChatPanel<'a, V> {
     /// Mostra "Inserir no editor" nos blocos de código; recebe o código.
     pub fn on_insert(mut self, f: impl Fn(&mut V, &str, &mut EventCx) + 'static) -> Self {
         self.insert = Some(Rc::new(f));
+        self
+    }
+
+    /// Em quais blocos o botão de inserir aparece, pela linguagem escrita depois de ``` (vazia
+    /// quando não há). Padrão: todos.
+    pub fn insert_when(mut self, f: impl Fn(&str) -> bool + 'a) -> Self {
+        self.insert_when = Some(Box::new(f));
+        self
+    }
+
+    /// Desenha os itens de `ChatState::push_entry` (chamada de ferramenta, plano, aviso), pela
+    /// chave. Ficam na mesma lista virtualizada, com a altura que o conteúdo tiver.
+    pub fn entry(mut self, f: impl Fn(u64, &mut RenderCx<'_, V>) -> Element<V> + 'a) -> Self {
+        self.entry = Some(Box::new(f));
+        self
+    }
+
+    /// Linha do app abaixo da entrada (ex.: uma caixa "enviar o esquema junto").
+    pub fn accessory(mut self, e: impl Into<Element<V>>) -> Self {
+        self.accessory = Some(e.into());
+        self
+    }
+
+    /// Não envia (agente desligado). A conversa continua legível.
+    pub fn disabled(mut self, on: bool) -> Self {
+        self.disabled = on;
         self
     }
 
@@ -116,7 +155,7 @@ impl<'a, V: 'static> ChatPanel<'a, V> {
             .child(text(if lang.is_empty() { labels().code.to_owned() } else { lang.to_owned() }).text_size(t.typography.xs).text_color(t.muted_foreground))
             .child(div().flex_1())
             .child(copy);
-        if let Some(f) = self.insert.clone() {
+        if let Some(f) = self.insert.clone().filter(|_| self.insert_when.as_ref().is_none_or(|w| w(lang))) {
             let c = code_owned.clone();
             let ins = Button::new(sub_i(sub_i(self.id, "insert", i), "p", j), labels().insert)
                 .size(ComponentSize::Compact)
@@ -146,6 +185,13 @@ impl<'a, V: 'static> ChatPanel<'a, V> {
         let t = cx.theme();
         let st = self.state;
         let m = &st.messages()[i];
+        let row = div().flex_row().w(pct(100.0)).px(16.0).flex_shrink_0().id(Self::message_id(self.id, i)).track_bounds();
+        if let ChatRole::Entry(key) = m.role {
+            let el = self.entry.as_ref().map_or_else(div, |f| f(key, cx));
+            st.built(i, Some(outline(&el)));
+            return row.text_size(t.typography.sm).text_color(t.foreground).child(div().flex_col().flex_1().min_w(0.0).child(el));
+        }
+        st.built(i, None);
         let mut col = div().flex_col().gap(8.0).text_size(t.typography.sm).text_color(t.foreground);
         for (j, part) in m.parts().iter().enumerate() {
             col = col.child(match part {
@@ -162,7 +208,6 @@ impl<'a, V: 'static> ChatPanel<'a, V> {
         }
         let user = m.role == ChatRole::User;
         let bubble = if user { col.max_w(pct(80.0)).px(12.0).py(8.0).rounded(t.radius_lg).bg(t.secondary).text_color(t.secondary_foreground) } else { col.w(pct(100.0)) };
-        let row = div().flex_row().w(pct(100.0)).px(16.0).flex_shrink_0().id(Self::message_id(self.id, i));
         if user { row.justify_end() } else { row }.child(bubble)
     }
 }
@@ -174,13 +219,13 @@ impl<V: 'static> Component<V> for ChatPanel<'_, V> {
         let id = self.id;
         let list = Self::list_id(id);
 
-        // Alturas do quadro anterior: grava as que faltavam (e a última, se mudou).
+        // Alturas do quadro anterior: grava as que faltavam e as que mudaram.
         if let Some(sz) = cx.scroll_view_size(list) {
             st.set_width(sz.width);
         }
         let mut pending = false;
         for i in 0..st.len() {
-            if !st.needs_measure(i) {
+            if !st.can_measure(i) {
                 continue;
             }
             // Sem bounds = não construída (fora da faixa): fica com a estimativa.
@@ -219,10 +264,11 @@ impl<V: 'static> Component<V> for ChatPanel<'_, V> {
         };
 
         // Entrada: Enter envia, Shift+Enter quebra a linha.
+        let (busy, disabled) = (st.is_busy(), self.disabled);
         let send = self.send.clone();
         let lens = self.lens.clone();
         let submit = Rc::new(move |v: &mut V, cx: &mut EventCx| {
-            if lens(v).is_streaming() {
+            if disabled || lens(v).is_busy() {
                 return;
             }
             if let Some(text) = lens(v).take_input() {
@@ -243,18 +289,41 @@ impl<V: 'static> Component<V> for ChatPanel<'_, V> {
         .submit_on_enter()
         .on_submit(move |v, _, cx| s1(v, cx))
         .render(cx);
-        let action = match (&self.stop, st.is_streaming()) {
+        let action = match (&self.stop, busy) {
             (Some(stop), true) => {
                 let stop = stop.clone();
                 Button::new(sub(id, "stop"), labels().stop).variant(Variant::Outline).on_click(move |v: &mut V, _, cx| stop(v, cx)).render(cx)
             }
-            (_, streaming) => Button::new(sub(id, "send"), labels().send)
-                .disabled(streaming || st.input.text().trim().is_empty())
+            _ => Button::new(sub(id, "send"), labels().send)
+                .disabled(busy || disabled || st.input.text().trim().is_empty())
                 .on_click(move |v: &mut V, _, cx| submit(v, cx))
                 .render(cx),
         };
         let footer = div().flex_row().items_end().gap(8.0).p(12.0).flex_shrink_0().child(div().flex_1().min_w(0.0).child(input)).child(action);
 
-        div().flex_col().size_full().min_h(0.0).bg(t.background).child(body).child(div().h(1.0).flex_shrink_0().bg(t.border)).child(footer)
+        // Ocupado sem texto chegando: os pontos ficam entre a conversa e a entrada (a resposta
+        // vazia já mostra os dela).
+        let dots = (busy && !st.messages().last().is_some_and(|m| m.streaming && m.parts().is_empty())).then(|| div().px(16.0).flex_shrink_0().child(self.typing(cx)));
+        let footer = match self.accessory {
+            Some(a) => div().flex_col().flex_shrink_0().child(footer).child(div().flex_row().items_center().px(12.0).pb(12.0).child(a)),
+            None => footer,
+        };
+        div().flex_col().size_full().min_h(0.0).bg(t.background).child(body).children(dots).child(div().h(1.0).flex_shrink_0().bg(t.border)).child(footer)
     }
+}
+
+/// Resumo do que muda a altura de um item do app: textos e a forma da árvore. O estilo
+/// fica de fora (`ChatState::entry_changed` cobre esse caso).
+fn outline<V>(e: &Element<V>) -> u64 {
+    fn walk<V>(e: &Element<V>, h: &mut DefaultHasher) {
+        std::mem::discriminant(&e.kind).hash(h);
+        if let Kind::Text(s) = &e.kind {
+            s.hash(h);
+        }
+        e.children.len().hash(h);
+        e.children.iter().for_each(|c| walk(c, h));
+    }
+    let mut h = DefaultHasher::new();
+    walk(e, &mut h);
+    h.finish()
 }

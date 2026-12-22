@@ -138,3 +138,144 @@ fn streaming_vazio_mostra_pontos() {
     let dots = (0..t.len()).filter(|&i| t.rect(i).size.width == 6.0 && t.rect(i).size.height == 6.0).count();
     assert_eq!(dots, 3);
 }
+
+/// Dois ou mais quadros de verdade: o painel lê o layout do quadro anterior.
+struct Screen {
+    t: crate::Tree<V>,
+    /// O último render pediu outro quadro.
+    again: bool,
+}
+
+impl Screen {
+    fn new() -> Self {
+        Self { t: crate::Tree::new(), again: false }
+    }
+
+    fn frame(&mut self, f: impl FnOnce(&mut RenderCx<'_, V>) -> Element<V>) {
+        let mut a = Animator::default();
+        let view = crate::size(300.0, 400.0);
+        let root = with_cx(&mut a, |cx| {
+            cx.load_tree_state(&self.t, view);
+            let e = f(cx);
+            self.again = cx.wake.is_some();
+            div().w(300.0).h(400.0).child(e)
+        });
+        self.t.rebuild(root, &crate::TextStyle::default(), view, &mut crate::layout::FakeMeasurer);
+    }
+
+    /// Quadros até ninguém pedir mais (falha se nunca sossega).
+    fn settle(&mut self, v: &V, lines: usize) {
+        for _ in 0..6 {
+            self.frame(|cx| tools(v, lines, cx));
+            if !self.again {
+                return;
+            }
+        }
+        panic!("pede quadros sem parar");
+    }
+
+    fn y_of(&self, i: usize) -> f32 {
+        self.t.rect(self.t.find(ChatPanel::<V>::message_id("c", i)).expect("mensagem na tela")).origin.y
+    }
+}
+
+/// O item do app tem `lines` linhas de 20 px.
+fn tools(v: &V, lines: usize, cx: &mut RenderCx<'_, V>) -> Element<V> {
+    ChatPanel::new("c", &v.chat, |v: &mut V| &mut v.chat)
+        .entry(|key, _| div().flex_col().children((0..lines).map(|i| div().h(20.0).flex_shrink_0().child(text(format!("ferramenta {key}.{i}"))))))
+        .render(cx)
+}
+
+#[test]
+fn item_do_app_fica_na_lista_com_a_altura_do_conteudo() {
+    let mut v = V::default();
+    v.chat.push(ChatRole::User, "pergunta");
+    v.chat.push_entry(7);
+    v.chat.push(ChatRole::Assistant, "depois");
+    let mut s = Screen::new();
+    s.settle(&v, 5);
+    assert_eq!(v.chat.height(1, 0.0), 100.0);
+    assert!(s.y_of(2) >= s.y_of(1) + 100.0);
+    // Abrir uma dobra: o app não avisa nada, o painel percebe.
+    s.settle(&v, 8);
+    assert_eq!(v.chat.height(1, 0.0), 160.0);
+    s.settle(&v, 1);
+    assert_eq!(v.chat.height(1, 0.0), 20.0);
+    assert!(s.y_of(2) < s.y_of(1) + 60.0, "encolheu junto");
+}
+
+#[test]
+fn texto_que_cresce_uma_vez_so_e_medido_com_o_conteudo_novo() {
+    let mut v = V::default();
+    v.chat.start_stream();
+    v.chat.append("curto");
+    let mut s = Screen::new();
+    s.settle(&v, 0);
+    let before = v.chat.height(0, 0.0);
+    v.chat.append("\n\nmais\n\nlinhas\n\naqui");
+    v.chat.finish_stream();
+    s.settle(&v, 0);
+    assert!(v.chat.height(0, 0.0) > before * 2.0, "{before} → {}", v.chat.height(0, 0.0));
+    v.chat.set_text(0, "curto");
+    s.settle(&v, 0);
+    assert_eq!(v.chat.height(0, 0.0), before);
+}
+
+#[test]
+fn item_do_app_separa_as_respostas_do_streaming() {
+    let mut s = ChatState::new();
+    s.start_stream();
+    s.append("vou olhar");
+    s.push_entry(1);
+    assert!(!s.is_streaming());
+    s.set_busy(true);
+    assert!(s.is_busy(), "rodando a ferramenta");
+    s.append("achei");
+    let got: Vec<_> = s.messages().iter().map(|m| (m.role, m.text().to_owned())).collect();
+    assert_eq!(got, [(ChatRole::Assistant, "vou olhar".into()), (ChatRole::Entry(1), String::new()), (ChatRole::Assistant, "achei".into())]);
+    assert!(s.is_streaming());
+    s.truncate(1);
+    assert_eq!(s.len(), 1);
+    s.clear();
+    assert!(!s.is_busy() && s.is_empty());
+}
+
+#[test]
+fn inserir_so_nos_blocos_da_linguagem_escolhida() {
+    let mut v = V::default();
+    v.chat.push(ChatRole::Assistant, "```sql\nSELECT 1;\n```\n\n```bash\nls\n```");
+    let mut a = Animator::default();
+    let e = with_cx(&mut a, |cx| {
+        cx.viewport = crate::size(300.0, 400.0);
+        div().w(300.0).h(400.0).child(ChatPanel::new("c", &v.chat, |v: &mut V| &mut v.chat).on_insert(|_, _, _| {}).insert_when(|l| l == "sql").render(cx))
+    });
+    let t = build(e);
+    let shown = |s: &str| (0..t.len()).filter(|&i| t.text_shown(i) == s).count();
+    assert_eq!((shown("Copiar"), shown("Inserir no editor")), (2, 1));
+}
+
+#[test]
+fn ocupado_mostra_parar_e_pontos_e_desligado_nao_envia() {
+    let mut v = V::default();
+    v.chat.push_entry(1);
+    v.chat.set_busy(true);
+    let view = |v: &V, off: bool| {
+        let mut a = Animator::default();
+        with_cx(&mut a, |cx| {
+            cx.viewport = crate::size(300.0, 200.0);
+            div().w(300.0).h(200.0).child(ChatPanel::new("c", &v.chat, |v: &mut V| &mut v.chat).on_stop(|_, _| {}).on_send(|v, t, _| v.inserted.push(t.to_owned())).accessory(text("com esquema")).disabled(off).render(cx))
+        })
+    };
+    let t = build(view(&v, false));
+    let r = paint(&t);
+    assert!(r.texts.iter().any(|s| s == "Parar") && r.texts.iter().any(|s| s == "com esquema"), "{:?}", r.texts);
+    assert_eq!((0..t.len()).filter(|&i| t.rect(i).size.width == 6.0 && t.rect(i).size.height == 6.0).count(), 3);
+    v.chat.set_busy(false);
+    v.chat.input.set_text("oi");
+    for (off, want) in [(true, 0), (false, 1)] {
+        let mut t = build(view(&v, off));
+        t.focus(ChatPanel::<V>::input_id("c"));
+        t.key_down(&crate::components::form::test_util::key(Key::Enter), &mut v, &mut EventCx::default());
+        assert_eq!(v.inserted.len(), want, "desligado: {off}");
+    }
+}
