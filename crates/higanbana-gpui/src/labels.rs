@@ -27,6 +27,12 @@ pub struct Labels {
     // Formulários
     /// "Procurar…"
     pub browse: &'static str,
+    /// "Selecione..."
+    pub select: &'static str,
+    /// "Buscar..."
+    pub search: &'static str,
+    /// "••••••••  (salva)"
+    pub saved_password: &'static str,
     /// "Nenhum"
     pub shortcut_none: &'static str,
     /// "Pressione o atalho…"
@@ -187,6 +193,9 @@ impl Labels {
             confirm_title: "Tem certeza?",
             dont_ask_again: "Não perguntar de novo",
             browse: "Procurar…",
+            select: "Selecione...",
+            search: "Buscar...",
+            saved_password: crate::components::SAVED_PLACEHOLDER,
             shortcut_none: "Nenhum",
             shortcut_prompt: "Pressione o atalho…",
             key: "Chave",
@@ -269,6 +278,9 @@ impl Labels {
             confirm_title: "Are you sure?",
             dont_ask_again: "Don't ask again",
             browse: "Browse…",
+            select: "Select...",
+            search: "Search...",
+            saved_password: "\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}  (saved)",
             shortcut_none: "None",
             shortcut_prompt: "Press the shortcut…",
             key: "Key",
@@ -374,6 +386,7 @@ mod tests {
         set(Labels { browse: "Pick…", ..Labels::en() });
         assert_eq!((labels().browse, labels().send), ("Pick…", "Send"));
         assert_eq!((labels().words)(1), "1 word");
+        assert_eq!((labels().select, labels().search), ("Select...", "Search..."));
         assert_eq!((labels().equal_lines)(3), "3 equal lines (click to expand)");
         set(Labels::pt());
         assert_eq!((labels().words)(2), "2 palavras");

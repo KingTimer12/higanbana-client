@@ -19,7 +19,8 @@ use crate::theme::Theme;
 use std::borrow::Cow;
 use std::rc::Rc;
 
-/// Placeholder de senha salva (a senha em si nunca vem para o campo).
+/// Placeholder de senha salva em português (a senha em si nunca vem para o campo). O campo usa
+/// `Labels::saved_password`, que segue o idioma.
 pub const SAVED_PLACEHOLDER: &str = "\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}  (salva)";
 
 type StrengthFn = Rc<dyn Fn(&str) -> Strength>;
@@ -192,7 +193,7 @@ impl<V: 'static> Component<V> for PasswordInput<'_, V> {
         }
         let n_buttons = 1 + usize::from(caps) + usize::from(saved_empty && self.on_forget.is_some());
         field = field.pad_right(8.0 + 26.0 * n_buttons as f32);
-        let placeholder = if saved_empty { Some(Cow::Borrowed(SAVED_PLACEHOLDER)) } else { self.placeholder };
+        let placeholder = if saved_empty { Some(Cow::Borrowed(labels().saved_password)) } else { self.placeholder };
         if let Some(p) = placeholder {
             field = field.placeholder(p);
         }
