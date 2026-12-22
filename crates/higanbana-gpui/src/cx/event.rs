@@ -255,6 +255,16 @@ impl EventCx {
         id
     }
 
+    /// Para um resultado que outro código entrega depois (seletor de arquivo do SO, callback,
+    /// future de outro runtime): devolve um `Responder` que pode ir para qualquer thread; quando
+    /// ele responde, `done` roda na UI com a view. Não ocupa uma thread do pool à espera, como
+    /// um `spawn` que só bloqueasse.
+    pub fn responder<V: 'static, T: Send + 'static>(&mut self, done: impl FnOnce(&mut V, T, &mut EventCx) + 'static) -> super::Responder<T> {
+        let (req, r) = super::responder::responder(done);
+        self.tasks.push(req);
+        r
+    }
+
     /// Descarta o resultado de uma tarefa (o `work` em andamento termina, mas `done` não roda).
     pub fn cancel_task(&mut self, id: TaskId) {
         self.cancelled_tasks.push(id);

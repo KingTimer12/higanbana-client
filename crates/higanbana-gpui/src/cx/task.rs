@@ -16,21 +16,28 @@ const WORKERS: usize = 4;
 pub struct TaskId(u64);
 
 impl TaskId {
-    fn next() -> Self {
+    pub(super) fn next() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         TaskId(NEXT.fetch_add(1, Ordering::Relaxed))
     }
 }
 
-type Output = Box<dyn Any + Send>;
+pub(crate) type Output = Box<dyn Any + Send>;
 pub(crate) type WorkFn = Box<dyn FnOnce() -> Output + Send>;
 pub(crate) type DoneFn = Box<dyn FnOnce(&mut dyn Any, Output, &mut EventCx)>;
 type Job = Box<dyn FnOnce() + Send>;
 
+/// De onde vem o resultado.
+pub(crate) enum Work {
+    Pool(WorkFn),
+    /// De um `Responder`, quando ele responder.
+    External(std::sync::Arc<Mutex<super::responder::Slot>>),
+}
+
 /// Pedido feito por um handler/render, ainda não enviado ao pool.
 pub(crate) struct TaskReq {
     pub id: TaskId,
-    pub work: WorkFn,
+    pub work: Work,
     pub done: DoneFn,
 }
 
@@ -44,7 +51,7 @@ pub(crate) fn request<V: 'static, T: Send + 'static>(
             done(v, *out, cx);
         }
     });
-    TaskReq { id: TaskId::next(), work, done }
+    TaskReq { id: TaskId::next(), work: Work::Pool(work), done }
 }
 
 /// Pool global criado na primeira tarefa.
@@ -99,6 +106,10 @@ impl Tasks {
     pub(crate) fn submit(&mut self, req: TaskReq, waker: &Waker) {
         let TaskReq { id, work, done } = req;
         self.done.insert(id, done);
+        let work = match work {
+            Work::Pool(w) => w,
+            Work::External(slot) => return super::responder::Slot::connect(&slot, id, self.tx.clone(), waker.clone()),
+        };
         let (tx, waker) = (self.tx.clone(), waker.clone());
         let job: Job = Box::new(move || {
             let out = work();
