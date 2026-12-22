@@ -65,7 +65,7 @@ impl<V> Tree<V> {
         let epoch = match &self.nodes[i].kind {
             crate::tree::node::NodeKind::TextField(f) => f.data.epoch,
             crate::tree::node::NodeKind::Code(c) => c.data.epoch,
-            crate::tree::node::NodeKind::Flow(f) => f.data.epoch,
+            crate::tree::node::NodeKind::Flow(f) if f.data.selectable.is_none() => f.data.epoch,
             _ => return None,
         };
         let half = Duration::from_millis(CARET_BLINK_MS);

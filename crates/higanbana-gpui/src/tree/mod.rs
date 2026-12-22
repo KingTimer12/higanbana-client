@@ -123,7 +123,9 @@ impl<V> Tree<V> {
 
     /// Troca a árvore de elementos e refaz o layout inteiro.
     pub fn rebuild(&mut self, root: Element<V>, base: &TextStyle, viewport: Size, measurer: &mut dyn TextMeasurer) {
+        let selections = self.take_selections();
         node::flatten(root, base, &mut self.nodes, &mut self.overlays);
+        self.restore_selections(selections);
         self.pressed = self.pressed.filter(|&p| (p as usize) < self.nodes.len());
         self.barrier = self.overlays.iter().rev().find(|o| o.spec.modal).map_or(0, |o| o.root as usize);
         self.sync_overlay_focus();
