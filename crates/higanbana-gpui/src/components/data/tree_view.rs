@@ -22,7 +22,7 @@ use crate::element::{div, text, Element, ElementId};
 use crate::geometry::Point;
 use crate::gfx::MouseButton;
 use crate::icon::icon;
-use crate::style::Styled;
+use crate::style::{pct, Styled};
 use crate::theme::Theme;
 use std::borrow::Cow;
 use std::collections::BTreeSet;
@@ -31,7 +31,7 @@ use std::time::Instant;
 
 /// Altura das linhas.
 pub const TREE_ROW_H: f32 = 26.0;
-/// Recuo por nível.
+/// Recuo por nível (padrão de `TreeView::indent`).
 const INDENT: f32 = 16.0;
 const CHEVRON_TURN: Transition = Transition::ms(150);
 /// Entrada dos filhos de um nó recém-aberto.
@@ -112,6 +112,12 @@ pub struct TreeView<'a, V> {
     icon: Option<Box<dyn Fn(NodeId) -> Option<&'static str> + 'a>>,
     status: Option<Box<dyn Fn(NodeId) -> Option<NodeStatus> + 'a>>,
     detail: Option<Box<dyn Fn(NodeId) -> Option<Cow<'a, str>> + 'a>>,
+    icon_color: Option<Box<dyn Fn(NodeId) -> Option<Color> + 'a>>,
+    label_weight: Option<Box<dyn Fn(NodeId) -> Option<u16> + 'a>>,
+    detail_right: bool,
+    detail_font: Option<Cow<'a, str>>,
+    indent: f32,
+    row_inset: (f32, f32),
     child_state: Option<Box<dyn Fn(NodeId) -> Option<ChildState<'a>> + 'a>>,
     filter_by: Option<Box<dyn Fn(NodeId, &str) -> bool + 'a>>,
     toggle_on_click: bool,
@@ -149,6 +155,12 @@ impl<'a, V: 'static> TreeView<'a, V> {
             icon: None,
             status: None,
             detail: None,
+            icon_color: None,
+            label_weight: None,
+            detail_right: false,
+            detail_font: None,
+            indent: INDENT,
+            row_inset: (0.0, 0.0),
             child_state: None,
             filter_by: None,
             toggle_on_click: false,
@@ -188,6 +200,44 @@ impl<'a, V: 'static> TreeView<'a, V> {
     /// espaço, ele é cortado antes do rótulo.
     pub fn detail(mut self, f: impl Fn(NodeId) -> Option<Cow<'a, str>> + 'a) -> Self {
         self.detail = Some(Box::new(f));
+        self
+    }
+
+    /// Cor do ícone por nó (a etiqueta da conexão, `primary` no escolhido); `None` fica esmaecido.
+    pub fn icon_color(mut self, f: impl Fn(NodeId) -> Option<Color> + 'a) -> Self {
+        self.icon_color = Some(Box::new(f));
+        self
+    }
+
+    /// Peso do rótulo por nó (500 ou 600 para destacar as raízes); `None` herda.
+    pub fn label_weight(mut self, f: impl Fn(NodeId) -> Option<u16> + 'a) -> Self {
+        self.label_weight = Some(Box::new(f));
+        self
+    }
+
+    /// Detalhe encostado à direita da linha, com até 40% dela; sem espaço, o rótulo é cortado
+    /// antes. Padrão: logo depois do rótulo.
+    pub fn detail_right(mut self, on: bool) -> Self {
+        self.detail_right = on;
+        self
+    }
+
+    /// Fonte do detalhe (`CODE_FONT` para mono). Padrão: a do rótulo.
+    pub fn detail_font(mut self, family: impl Into<Cow<'a, str>>) -> Self {
+        self.detail_font = Some(family.into());
+        self
+    }
+
+    /// Recuo por nível, em px (padrão 16).
+    pub fn indent(mut self, px: f32) -> Self {
+        self.indent = px.max(0.0);
+        self
+    }
+
+    /// Afasta o fundo da linha (seleção, mouse em cima) das laterais e das vizinhas, em px. A
+    /// altura continua `TREE_ROW_H` e a linha inteira segue clicável. Padrão: `(0, 0)`.
+    pub fn row_inset(mut self, x: f32, y: f32) -> Self {
+        self.row_inset = (x.max(0.0), y.clamp(0.0, TREE_ROW_H / 4.0));
         self
     }
 
@@ -456,15 +506,15 @@ impl<V: 'static> TreeView<'_, V> {
     fn row(&self, cx: &mut RenderCx<'_, V>, c: &Ctx<V>, i: usize) -> Element<V> {
         let t = cx.theme();
         let row = c.rows[i];
-        let pad = 6.0 + row.depth as f32 * INDENT;
-        let mut el = div().relative().h(TREE_ROW_H).w_full().flex_row().items_center().gap(6.0).pl(pad).pr(8.0).rounded(t.radius - 2.0).overflow_hidden();
+        let pad = self.pad_of(row);
+        let mut el = div().relative().h(TREE_ROW_H - 2.0 * self.row_inset.1).w_full().flex_row().items_center().gap(6.0).pl(pad).pr(8.0).rounded(t.radius - 2.0).overflow_hidden();
         if let Some((s, e, p)) = c.enter
             && (s..e).contains(&i)
         {
             el = el.opacity(p).translate_y(ENTER_DY * (1.0 - p));
         }
-        match row.kind {
-            RowKind::Node { expandable, expanded, .. } => self.node_row(cx, c, el, row, expandable, expanded),
+        let el = match row.kind {
+            RowKind::Node { expandable, expanded, .. } => return self.node_row(cx, c, el, row, expandable, expanded),
             RowKind::Loading => {
                 let sk = Skeleton::new(node_key(c.id, "loading", row.id)).w(120.0).h(10.0).render(cx);
                 el.pl(pad + 22.0).child(sk).child(text(labels().loading).text_size(t.typography.xs).text_color(t.muted_foreground))
@@ -501,7 +551,20 @@ impl<V: 'static> TreeView<'_, V> {
                 .child(icon("ellipsis").size(14.0))
                 .child(text((labels().load_more)(more)))
             }
+        };
+        self.inset(el)
+    }
+
+    /// A linha dentro da faixa dela na lista (`row_inset`).
+    fn inset(&self, el: Element<V>) -> Element<V> {
+        match self.row_inset {
+            (0.0, 0.0) => el,
+            (x, y) => div().h(TREE_ROW_H).w_full().px(x).py(y).child(el),
         }
+    }
+
+    fn pad_of(&self, row: FlatRow) -> f32 {
+        6.0 + row.depth as f32 * self.indent
     }
 
     fn node_row(&self, cx: &mut RenderCx<'_, V>, c: &Ctx<V>, el: Element<V>, row: FlatRow, expandable: bool, expanded: bool) -> Element<V> {
@@ -510,8 +573,7 @@ impl<V: 'static> TreeView<'_, V> {
         let rid = node_key(id, "row", node);
         let selected = self.state.is_selected(node);
         let focused = self.state.focus == Some(node) && cx.is_focused(id);
-        let mut el = el.id(rid).cursor_pointer();
-        el = if selected {
+        let mut el = if selected {
             el.bg(if focused { t.list_active } else { t.list_active.alpha(0.6) })
         } else {
             let h = t.list_hover;
@@ -550,13 +612,16 @@ impl<V: 'static> TreeView<'_, V> {
             el = el.child(div().w(8.0).h(8.0).flex_shrink_0().rounded(4.0).bg(color.alpha(alpha)));
         }
         if let Some(name) = self.icon.as_ref().and_then(|f| f(node)) {
-            el = el.child(icon(name).size(14.0).text_color(t.muted_foreground).flex_shrink_0());
+            let color = self.icon_color.as_ref().and_then(|f| f(node)).unwrap_or(t.muted_foreground);
+            el = el.child(icon(name).size(14.0).text_color(color).flex_shrink_0());
         }
         let label = (self.label)(node);
-        el = el.child(label_el(&label, &c.filter, t));
+        let weight = self.label_weight.as_ref().and_then(|f| f(node));
+        el = el.child(label_el(&label, &c.filter, t).when_some(weight, |e, w| e.font_weight(w)).when(self.detail_right, |e| e.flex_1()));
         if let Some(d) = self.detail.as_ref().and_then(|f| f(node)) {
-            // Encolhe muito antes do rótulo.
-            el = el.child(text(d.into_owned()).text_size(t.typography.xs).text_color(t.muted_foreground).line_clamp(1).min_w(0.0).with(|s| s.flex_shrink = 1000.0));
+            let d = text(d.into_owned()).text_size(t.typography.xs).text_color(t.muted_foreground).line_clamp(1).min_w(0.0).when_some(self.detail_font.as_deref(), |e, f| e.font_family(f));
+            // Depois do rótulo, encolhe muito antes dele; à direita, é o rótulo que cede.
+            el = el.child(if self.detail_right { d.flex_shrink_0().max_w(pct(40.0)) } else { d.with(|s| s.flex_shrink = 1000.0) });
         }
 
         // Indicador de soltura.
@@ -565,10 +630,13 @@ impl<V: 'static> TreeView<'_, V> {
         {
             el = match pos {
                 DropPosition::Inside => el.bg(t.primary.alpha(0.18)).border(1.0, t.primary),
-                DropPosition::Before => el.child(div().absolute().left(pad_of(row)).right(0.0).top(0.0).h(2.0).bg(t.primary)),
-                DropPosition::After => el.child(div().absolute().left(pad_of(row)).right(0.0).bottom(0.0).h(2.0).bg(t.primary)),
+                DropPosition::Before => el.child(div().absolute().left(self.pad_of(row)).right(0.0).top(0.0).h(2.0).bg(t.primary)),
+                DropPosition::After => el.child(div().absolute().left(self.pad_of(row)).right(0.0).bottom(0.0).h(2.0).bg(t.primary)),
             };
         }
+
+        // Os eventos são da faixa inteira; o fundo, da linha.
+        let mut el = self.inset(el).id(rid).cursor_pointer();
 
         // ---- ponteiro ----
         let (l1, l2) = (c.lens.clone(), c.lens.clone());
@@ -652,8 +720,4 @@ impl<V: 'static> TreeView<'_, V> {
         }
         el
     }
-}
-
-fn pad_of(row: FlatRow) -> f32 {
-    6.0 + row.depth as f32 * INDENT
 }

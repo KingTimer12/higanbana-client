@@ -103,6 +103,7 @@ pub struct TreeDemo {
     pub normal: TreeState,
     pub filtered: TreeState,
     pub states: TreeState,
+    styled: TreeState,
     pub empty: TreeState,
     pub note: String,
 }
@@ -133,7 +134,9 @@ impl TreeDemo {
         filtered.set_filter("ord");
         let mut states = TreeState::new();
         states.set_expanded([1, 2, 3]);
-        Self { roots, kids, names, status, generation: 0, normal, filtered, states, empty: TreeState::new(), note: String::new() }
+        let mut styled = TreeState::new();
+        styled.set_expanded([1, 100]);
+        Self { roots, kids, names, status, generation: 0, normal, filtered, states, styled, empty: TreeState::new(), note: String::new() }
     }
 
     fn children(&self, id: NodeId) -> Children<'_> {
@@ -226,6 +229,18 @@ pub fn tree_view(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gal
         .on_retry(|v: &mut Gallery, n, _| v.tree_demo.note = format!("Tentar de novo em {n}"))
         .on_load_more(|v: &mut Gallery, n, _| v.tree_demo.note = format!("Carregar mais de {n}"))
         .render(cx);
+    let (primary, tag) = (cx.theme().primary, cx.theme().warning);
+    let styled = TreeView::new("tv-linha", &d.styled, |v: &mut Gallery| &mut v.tree_demo.styled, &d.roots, |n| d.children(n), |n| d.label(n))
+        .generation(d.generation)
+        .icon(TreeDemo::icon)
+        .icon_color(|n| if d.styled.is_selected(n) { Some(primary) } else { (n == 1).then_some(tag) })
+        .label_weight(|n| (n < 100).then_some(500))
+        .detail(|n| d.kids.get(&n).map(|k| k.len().to_string().into()))
+        .detail_right(true)
+        .detail_font(higanbana_gpui::element::CODE_FONT)
+        .indent(14.0)
+        .row_inset(6.0, 1.0)
+        .render(cx);
     let empty = TreeView::new("tv-vazia", &d.empty, |v: &mut Gallery| &mut v.tree_demo.empty, &[], |_| Children::Leaf, |_| "".into())
         .empty(text("Nenhuma conexão").text_color(muted))
         .render(cx);
@@ -234,6 +249,7 @@ pub fn tree_view(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gal
         preview(cx, "Normal", div().flex_col().gap(8.0).child(tree_frame(cx, normal, 320.0)).child(text(note).text_size(12.0).text_color(muted))),
         preview(cx, "Filtrada por \"ord\" (ancestrais abertos, trecho destacado)", tree_frame(cx, filtered, 260.0)),
         preview(cx, "Carregando, erro e carregar mais", tree_frame(cx, states, 200.0)),
+        preview(cx, "Linha com a cara do app: cor do ícone, peso, detalhe à direita em mono, recuo e fundo afastado", tree_frame(cx, styled, 260.0)),
         preview(cx, "Vazia", tree_frame(cx, empty, 100.0)),
     ]
 }
