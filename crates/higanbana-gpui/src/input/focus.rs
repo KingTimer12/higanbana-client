@@ -90,6 +90,16 @@ impl<V> Tree<V> {
         }
     }
 
+    /// Foco pedido por `RenderCx::request_focus`: vale se o elemento existe nesta árvore e pode
+    /// recebê-lo. Já focado, não mexe (nem apaga o anel de quem veio do teclado).
+    pub(crate) fn focus_from_render(&mut self, id: Option<ElementId>) {
+        let Some(id) = id.filter(|id| self.focused != Some(*id)) else { return };
+        if self.find(id).is_some_and(|i| i >= self.barrier && self.can_focus(i)) {
+            self.focus(id);
+            self.focus_moved = true;
+        }
+    }
+
     /// Aplica o pedido de foco feito por um handler.
     pub(crate) fn apply_focus(&mut self, req: FocusRequest) {
         match req {

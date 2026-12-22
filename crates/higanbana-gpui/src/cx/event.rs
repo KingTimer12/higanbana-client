@@ -173,7 +173,13 @@ impl EventCx {
         }
     }
 
-    /// Fecha a janela e encerra `App::run`.
+    /// Pede para fechar como o botão da janela: passa por `View::on_close`, que pode salvar ou
+    /// vetar. É o que um item "Sair" costuma querer; `quit` encerra sem perguntar.
+    pub fn close(&mut self) {
+        self.window_command(crate::gfx::WindowCommand::Close);
+    }
+
+    /// Fecha a janela e encerra `App::run` na hora, sem passar por `View::on_close` (ver `close`).
     pub fn quit(&mut self) {
         self.quit = true;
     }
@@ -266,5 +272,13 @@ mod window_tests {
         cx.window_command(WindowCommand::Minimize);
         cx.window_command(WindowCommand::Close);
         assert_eq!(cx.window_commands, vec![WindowCommand::Minimize, WindowCommand::Close]);
+    }
+
+    #[test]
+    fn close_asks_and_quit_does_not() {
+        let mut cx = EventCx::default();
+        cx.close();
+        assert!(!cx.quit, "o veto de on_close decide");
+        assert_eq!(cx.window_commands, vec![WindowCommand::Close]);
     }
 }

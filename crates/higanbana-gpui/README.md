@@ -152,7 +152,8 @@ back onto a visible screen if that monitor is gone).
 
 **Closing.** The close button, Alt+F4, Cmd+Q and `WindowCommand::Close` call `View::on_close(&mut
 self, cx) -> bool` (default `true`). Save there; return `false` to keep the window open (e.g. to ask
-"save changes?") and call `cx.quit()` later. `cx.quit()` never goes through `on_close`.
+"save changes?") and call `cx.quit()` later. From code, `cx.close()` asks the same way (use it for a "Quit" menu item);
+`cx.quit()` ends the app right away and never goes through `on_close`.
 
 ```rust
 impl View for Editor {
@@ -179,11 +180,11 @@ Each frame does only as much work as needed: **rebuild** (call `View::render`), 
 | Group | Methods |
 | --- | --- |
 | Environment | `theme()`, `system_dark()`, `backend()`, `backends()`, `stats()`, `viewport()`, `scale()`, `window_state()`, `now()`, `waker()` |
-| Focus and hover | `is_focused(id)`, `focus()` (returns `FocusInfo`), `is_hovered(id)` (the element needs `on_hover`) |
+| Focus and hover | `is_focused(id)`, `focus()` (returns `FocusInfo`), `request_focus(id)` (focuses after this frame's layout, even an element born in it; ask once, not on every render), `is_hovered(id)` (the element needs `on_hover`) |
 | Last layout | `bounds(id)` (needs `.track_bounds()`), `scroll_offset(id)`, `scroll_max(id)`, `scroll_view(id)`, `scroll_offset_xy(id)`, `scroll_max_xy(id)`, `scroll_view_size(id)` |
 | Scrolling | `scroll_to(id, offset)`, `scroll_to_xy(id, point)` (applied after this frame's layout) |
 | Animation | `animate`, `animate_from`, `animate_value`, `animate_value_from`, `presence`, `animate_loop` (see [Animation](#animation)) |
-| Scheduling | `request_redraw_in(Duration)`, `request_animation_frame()` |
+| Scheduling | `request_redraw_in(Duration)`, `request_animation_frame()`, `defer(\|v, cx: &mut EventCx\| ..)` (runs once after this frame's layout, with everything `EventCx` offers; asks for no extra frame unless it calls `notify()`) |
 | Text | `measure_text(text, size, family) -> Size` (one line, weight 400; `None` = theme family; same measurer and shaped-text cache as layout) |
 | Background work | `spawn(work, done)` |
 
@@ -200,7 +201,7 @@ Each frame does only as much work as needed: **rebuild** (call `View::render`), 
 | Scrolling | `scroll_to(id, offset)`, `scroll_to_xy(id, point)`, `scroll_into_view(container, child)` |
 | Timers | `spawn_timer(delay, f) -> TimerId`, `cancel_timer(id)` |
 | Tasks | `spawn(work, done) -> TaskId`, `cancel_task(id)` |
-| App | `switch_backend(kind)`, `set_theme(theme)` (fixed; stops following the OS), `set_system_theme(light, dark)` (follows the OS again), `system_dark()`, `set_reduce_motion(bool)`, `set_title(s)`, `window_placement()`, `window_command(WindowCommand)`, `quit()` |
+| App | `switch_backend(kind)`, `set_theme(theme)` (fixed; stops following the OS), `set_system_theme(light, dark)` (follows the OS again), `system_dark()`, `set_reduce_motion(bool)`, `set_title(s)`, `window_placement()`, `window_command(WindowCommand)`, `close()` (goes through `View::on_close`, can be vetoed), `quit()` (does not) |
 | Shell | `open_url(&str)` (default app; needs a scheme such as `https:`/`mailto:`, `file:` and bare paths are refused), `reveal_path(path)` (Explorer/Finder with the file selected; Windows uses `SHOpenFolderAndSelectItems`, so commas in names work). Errors go to stderr; the free functions `higanbana_gpui::open_url`/`reveal_path` return `Result` |
 | Frames | `request_animation_frame()` |
 | Text | `measure_text(text, size, family) -> Size` (zero outside a running app) |

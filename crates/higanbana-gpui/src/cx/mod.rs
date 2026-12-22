@@ -17,6 +17,7 @@ pub(crate) use mailbox::inbox;
 
 pub(crate) use event::FocusRequest;
 pub use event::{EventCx, ScrollRequest};
+pub(crate) use render::Deferred;
 pub use render::{FocusInfo, RenderCx};
 pub use task::{TaskId, Tasks};
 pub use timer::{TimerId, Timers};

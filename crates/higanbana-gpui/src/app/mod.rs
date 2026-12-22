@@ -24,7 +24,7 @@ pub trait View: Sized + 'static {
     /// `false` mantém a janela aberta (ex.: para perguntar "salvar alterações?" e depois
     /// chamar `cx.quit()`). Os pedidos feitos em `cx` valem se o fechamento for vetado;
     /// fechando, só o que já aconteceu dentro da função (gravar em disco) conta.
-    /// Padrão: fecha. `cx.quit()` encerra sem passar por aqui.
+    /// Padrão: fecha. `cx.close()` passa por aqui; `cx.quit()` encerra sem passar.
     fn on_close(&mut self, cx: &mut crate::cx::EventCx) -> bool {
         let _ = cx;
         true

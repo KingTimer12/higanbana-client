@@ -14,6 +14,9 @@ pub struct FocusInfo {
     pub visible: bool,
 }
 
+/// Função de `RenderCx::defer`.
+pub(crate) type Deferred<V> = Box<dyn FnOnce(&mut V, &mut super::EventCx)>;
+
 /// Contexto de `View::render`.
 pub struct RenderCx<'a, V: ?Sized> {
     pub(crate) theme: &'a Theme,
@@ -49,12 +52,16 @@ pub struct RenderCx<'a, V: ?Sized> {
     pub(crate) file_drag: Option<crate::input::FileDragInfo>,
     /// Rolagens pedidas no render (aplicadas depois do layout deste frame).
     pub(crate) scroll_requests: Vec<super::ScrollRequest>,
+    /// `defer`: rodam depois do layout deste frame.
+    pub(crate) deferred: Vec<Deferred<V>>,
+    /// `request_focus`: aplicado depois do layout deste frame.
+    pub(crate) focus_request: Option<ElementId>,
     pub(crate) _view: PhantomData<fn(&mut V)>,
 }
 
 impl<'a, V: ?Sized> RenderCx<'a, V> {
     pub fn new(theme: &'a Theme, backend: BackendKind, backends: &'a [BackendInfo], stats: Stats, animator: &'a mut Animator) -> Self {
-        Self { theme, backend, backends, stats, focus: FocusInfo::default(), now: Instant::now(), system_dark: false, animator, wake: None, window: WindowState::default(), viewport: crate::geometry::Size::default(), scale: 1.0, waker: Waker::noop(), tasks: Vec::new(), scroll_view: Vec::new(), scroll_xy: Vec::new(), bounds: Vec::new(), hovered: Vec::new(), drag: None, file_drag: None, scroll_requests: Vec::new(), scroll: Vec::new(), _view: PhantomData }
+        Self { theme, backend, backends, stats, focus: FocusInfo::default(), now: Instant::now(), system_dark: false, animator, wake: None, window: WindowState::default(), viewport: crate::geometry::Size::default(), scale: 1.0, waker: Waker::noop(), tasks: Vec::new(), scroll_view: Vec::new(), scroll_xy: Vec::new(), bounds: Vec::new(), hovered: Vec::new(), drag: None, file_drag: None, scroll_requests: Vec::new(), deferred: Vec::new(), focus_request: None, scroll: Vec::new(), _view: PhantomData }
     }
 
     pub(crate) fn with_focus(mut self, focus: FocusInfo) -> Self {
@@ -93,6 +100,21 @@ impl<'a, V: ?Sized> RenderCx<'a, V> {
         let id = req.id;
         self.tasks.push(req);
         id
+    }
+
+    /// Roda `f` com a view e um `EventCx` logo depois do layout deste frame, antes de pintar:
+    /// o que o render não pode fazer (timer, foco, título, mudar o estado). Sozinho não pede
+    /// outro quadro, mas `cx.notify()` dentro dele reconstrói: chame só quando algo mudou,
+    /// senão o render seguinte adia de novo e o app nunca dorme.
+    pub fn defer(&mut self, f: impl FnOnce(&mut V, &mut super::EventCx) + 'static) {
+        self.deferred.push(Box::new(f));
+    }
+
+    /// Foca `id` depois do layout deste frame (o elemento pode estar nascendo agora). Vence o
+    /// `autofocus` de um overlay que abre no mesmo frame. Peça uma vez (ex.: com um
+    /// `std::mem::take` na view): pedido em todo render, o foco não sai mais dali.
+    pub fn request_focus(&mut self, id: impl Into<ElementId>) {
+        self.focus_request = Some(id.into());
     }
 
     /// Deslocamento do contêiner de rolagem `id` no último layout.

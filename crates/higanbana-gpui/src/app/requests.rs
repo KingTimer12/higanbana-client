@@ -67,7 +67,13 @@ impl<V: View> Runner<'_, V> {
             self.win.command(c);
         }
         if let Some(req) = cx.focus {
+            let before = self.tree.focus_info();
             self.tree.apply_focus(req);
+            // Fora de um evento (timer, tarefa, caixa de correio, `defer`) ninguém mais percebe a
+            // mudança: o anel e quem lê `cx.is_focused` precisam de um render.
+            if self.tree.focus_info() != before {
+                self.mark(Dirty::Rebuild);
+            }
         }
         self.timers.absorb(&mut cx, now);
         self.tasks.absorb(&mut cx, &self.win.waker());
