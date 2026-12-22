@@ -7,7 +7,9 @@
 //! seleção é guardada como retângulos disjuntos (`Vec<Block>`) em vez de um conjunto de
 //! células: Ctrl+A em 1M × 50 vira um bloco só, não 50M entradas. Tirar algo da
 //! seleção subtrai o retângulo de cada bloco (cada um vira até quatro pedaços).
+use super::row_order::RowOrder;
 use crate::gfx::Modifiers;
+use crate::text_input::ClipboardItem;
 
 /// Uma linha e uma coluna.
 pub type CellPos = (usize, usize);
@@ -95,7 +97,7 @@ struct Band {
     cols: Vec<(usize, usize)>,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Selection {
     /// Retângulos disjuntos.
     blocks: Vec<Block>,
@@ -137,6 +139,29 @@ impl Selection {
     /// De onde o Shift estende.
     pub fn anchor(&self) -> Option<CellPos> {
         self.anchor
+    }
+
+    /// A linha ativa: a da última célula clicada, ou a da última linha escolhida pelo
+    /// número. `None` sem seleção.
+    pub fn active_row(&self) -> Option<usize> {
+        self.focus.or(self.anchor).filter(|_| !self.is_empty()).map(|(r, _)| r)
+    }
+
+    /// A mesma seleção com cada linha levada a `f(linha)`; as que derem `None` saem. `f` não
+    /// pode levar duas linhas à mesma. É como uma seleção acompanha outra ordem (ver
+    /// `DataGridState::reorder`).
+    pub fn map_rows(&self, f: impl Fn(usize) -> Option<usize>) -> Selection {
+        let at = |p: Option<CellPos>| p.and_then(|(r, c)| Some((f(r)?, c)));
+        let mut out = Selection { blocks: Vec::new(), focus: at(self.focus), anchor: at(self.anchor) };
+        for b in &self.blocks {
+            let mut rows: Vec<usize> = (b.r0..=b.r1).filter_map(&f).collect();
+            rows.sort_unstable();
+            // Junta linhas seguidas num retângulo só.
+            for run in rows.chunk_by(|a, b| a + 1 == *b) {
+                out.blocks.push(Block { r0: run[0], r1: run[run.len() - 1], ..*b });
+            }
+        }
+        out
     }
 
     /// Faixas de linhas com o mesmo conjunto de colunas, em ordem.
@@ -422,6 +447,22 @@ pub fn grid_html<S: AsRef<str>>(selection: &Selection, headers: Option<&[&str]>,
     out
 }
 
+/// A seleção pronta para `cx.clipboard_write`: texto e tabela (TSV) mais HTML, com os nomes
+/// das colunas se houver `headers`. `selection` vem em linhas da tela, como a grade a dá;
+/// `cell` recebe a célula de **origem** segundo `order` (`&RowOrder::default()` sem ordenação)
+/// e devolve `None` para nulo. É o que `DataGrid::default_copy` usa no teclado; chame no menu
+/// para "copiar com cabeçalho":
+///
+/// ```ignore
+/// let item = grid_clipboard(&v.grid.selection, &v.order, Some(&nomes), |(r, c)| v.valor(r, c));
+/// cx.clipboard_write(&item);
+/// ```
+pub fn grid_clipboard<S: AsRef<str>>(selection: &Selection, order: &RowOrder, headers: Option<&[&str]>, mut cell: impl FnMut(CellPos) -> Option<S>) -> ClipboardItem {
+    let tsv = selection.to_delimited('\t', headers, |c| cell(order.cell(c)));
+    let html = grid_html(selection, headers, |c| cell(order.cell(c)));
+    ClipboardItem::text(tsv.clone()).tsv(tsv).html(html)
+}
+
 fn escape_html(out: &mut String, s: &str) {
     let mut chars = s.chars().peekable();
     while let Some(ch) = chars.next() {
@@ -486,6 +527,35 @@ mod tests {
         );
         let plain = grid_html(&selection, None, |_| None::<&str>);
         assert_eq!(plain, "<table><tbody><tr><td></td><td></td></tr><tr><td></td><td></td></tr></tbody></table>");
+    }
+
+    #[test]
+    fn copia_pronta_segue_a_ordem_da_tela() {
+        let mut s = Selection::default();
+        s.click((0, 0), Mode::Replace);
+        s.click((1, 1), Mode::Extend);
+        let order = RowOrder::from(vec![2, 0, 1]);
+        let cell = |(r, c): CellPos| (c == 0).then(|| format!("{r}<"));
+        let item = grid_clipboard(&s, &order, Some(&["a", "b"]), cell);
+        assert_eq!(item.as_text(), Some("a\tb\n2<\t\n0<\t"));
+        assert_eq!(item.as_tsv(), item.as_text());
+        assert_eq!(item.as_html(), Some("<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>2&lt;</td><td></td></tr><tr><td>0&lt;</td><td></td></tr></tbody></table>"));
+        assert_eq!(grid_clipboard(&s, &order, None, cell).as_text(), Some("2<\t\n0<\t"));
+    }
+
+    #[test]
+    fn mapear_linhas_reagrupa_os_blocos() {
+        let mut s = Selection::default();
+        s.click((0, 1), Mode::Replace);
+        s.click((2, 2), Mode::Extend);
+        // 0 → 5, 1 → 4, 2 sai.
+        let m = s.map_rows(|r| [Some(5), Some(4), None][r]);
+        assert_eq!(m.blocks(), [Block { r0: 4, r1: 5, c0: 1, c1: 2 }]);
+        assert_eq!((m.focus, m.anchor()), (None, Some((5, 1))));
+        assert_eq!(s.active_row(), Some(2));
+        assert_eq!(Selection::default().active_row(), None);
+        s.click_row(1, 3, Mode::Replace);
+        assert_eq!((s.focus, s.active_row()), (None, Some(1)));
     }
 
     #[test]

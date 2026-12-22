@@ -14,7 +14,8 @@ use super::cells::{cell_tint, content as cell_content, row_tint, CellContent, Ce
 use super::columns::{self, Align, GridColumn, DRAG_MIN, FIT_SAMPLE};
 use super::edit::{editor, CellText, EditHooks, Editable, Lens, OnEdit};
 use super::grid_state::{DataGridState, GridKey, SortDir};
-use super::selection::{CellPos, Mode, Selection};
+use super::row_order::RowOrder;
+use super::selection::{grid_clipboard, CellPos, Mode, Selection};
 use crate::anim::Transition;
 use crate::color::Color;
 use crate::components::basic::{Component, Skeleton};
@@ -45,7 +46,7 @@ const SHADOW: Transition = Transition::ms(150);
 
 type OnSort<V> = Rc<dyn Fn(&mut V, Option<(usize, SortDir)>, &mut EventCx)>;
 type OnCell<V> = Rc<dyn Fn(&mut V, CellPos, &mut EventCx)>;
-type OnSelection<V> = Rc<dyn Fn(&mut V, &Selection, &mut EventCx)>;
+pub(crate) type OnSelection<V> = Rc<dyn Fn(&mut V, &Selection, &mut EventCx)>;
 type OnMenu<V> = Rc<dyn Fn(&mut V, &Selection, Point, &mut EventCx)>;
 type OnEnd<V> = Rc<dyn Fn(&mut V, &mut EventCx)>;
 
@@ -56,6 +57,19 @@ pub(crate) fn sub(id: ElementId, part: &str) -> ElementId {
 
 fn sub_i(id: ElementId, part: &str, i: usize) -> ElementId {
     ElementId(id.0.rotate_left(17) ^ ElementId::from((part, i)).0)
+}
+
+/// Aplica `act` ao estado e avisa `on_select` se a seleção mudou.
+pub(crate) fn select<V, R>(v: &mut V, lens: &Lens<V>, on_select: &Option<OnSelection<V>>, cx: &mut EventCx, act: impl FnOnce(&mut DataGridState) -> R) -> R {
+    let s = lens(v);
+    let Some(f) = on_select else { return act(s) };
+    let before = s.selection.clone();
+    let out = act(s);
+    if s.selection != before {
+        let now = s.selection.clone();
+        f(v, &now, cx);
+    }
+    out
 }
 
 /// Grade de dados. `cell(row, col)` só é chamado para as células visíveis.
@@ -74,6 +88,7 @@ pub struct DataGrid<'a, V> {
     columns: Vec<GridColumn>,
     rows: usize,
     cell: Box<dyn Fn(usize, usize) -> CellContent<V> + 'a>,
+    order: RowOrder,
     row_style: Option<Box<dyn Fn(usize) -> RowStyle + 'a>>,
     cell_style: Option<Box<dyn Fn(usize, usize) -> CellStyle + 'a>>,
     row_height: f32,
@@ -86,6 +101,8 @@ pub struct DataGrid<'a, V> {
     on_edit: Option<OnEdit<V>>,
     on_context_menu: Option<OnMenu<V>>,
     on_copy: Option<OnSelection<V>>,
+    default_copy: Option<bool>,
+    on_select: Option<OnSelection<V>>,
     on_follow: Option<OnCell<V>>,
 }
 
@@ -106,6 +123,7 @@ impl<'a, V: 'static> DataGrid<'a, V> {
             columns,
             rows,
             cell: Box::new(cell),
+            order: RowOrder::default(),
             row_style: None,
             cell_style: None,
             row_height: ROW_H,
@@ -118,12 +136,25 @@ impl<'a, V: 'static> DataGrid<'a, V> {
             on_edit: None,
             on_context_menu: None,
             on_copy: None,
+            default_copy: None,
+            on_select: None,
             on_follow: None,
         }
     }
 
     pub fn row_height(mut self, h: f32) -> Self {
         self.row_height = h.max(8.0);
+        self
+    }
+
+    /// Ordem das linhas: a linha `i` da tela mostra a linha `order[i]` da origem. Aceita
+    /// `&[usize]`, `Vec<usize>`, `Rc<[usize]>` ou um [`RowOrder`] guardado (o mais barato).
+    ///
+    /// `cell`, estilos, `cell_text`, `editable`, `on_edit` e `on_follow` passam a falar em
+    /// linhas da **origem**; `Selection` continua em linhas da **tela**. Para a seleção seguir
+    /// os dados ao ordenar, chame `DataGridState::reorder`.
+    pub fn row_order(mut self, order: impl Into<RowOrder>) -> Self {
+        self.order = order.into();
         self
     }
 
@@ -188,10 +219,24 @@ impl<'a, V: 'static> DataGrid<'a, V> {
         self
     }
 
-    /// Ctrl/⌘+C: monte o TSV com `Selection::to_delimited` e o HTML com `grid_html`, e grave
-    /// os dois de uma vez: `cx.clipboard_write(&ClipboardItem::text(tsv.clone()).tsv(tsv).html(html))`.
+    /// Ctrl/⌘+C por conta do app (vence `default_copy`); [`grid_clipboard`] monta o item.
     pub fn on_copy(mut self, f: impl Fn(&mut V, &Selection, &mut EventCx) + 'static) -> Self {
         self.on_copy = Some(Rc::new(f));
+        self
+    }
+
+    /// Ctrl/⌘+C copia a seleção como texto, TSV e HTML, com os valores de `cell_text` (sem
+    /// ele não há o que copiar) e, com `headers`, os nomes das colunas. Para um item de menu
+    /// "copiar com cabeçalho", use [`grid_clipboard`].
+    pub fn default_copy(mut self, headers: bool) -> Self {
+        self.default_copy = Some(headers);
+        self
+    }
+
+    /// A seleção (e com ela a célula ou linha ativa) mudou por mouse ou teclado. Em linhas da
+    /// tela; `Selection::active_row` dá a linha ativa e `RowOrder::source`, a de origem.
+    pub fn on_select(mut self, f: impl Fn(&mut V, &Selection, &mut EventCx) + 'static) -> Self {
+        self.on_select = Some(Rc::new(f));
         self
     }
 
@@ -240,7 +285,7 @@ impl<V: 'static> Component<V> for DataGrid<'_, V> {
         let font = t.typography.sm;
         let digits = n_rows.max(1).to_string().len();
         let num_w = (cx.measure_text(&"0".repeat(digits), t.typography.xs, None).width + 20.0).max(36.0).ceil();
-        let hooks = EditHooks { lens: self.lens.clone(), text: self.text.clone(), editable: self.editable.clone(), on_edit: self.on_edit.clone(), grid: id, rows: n_rows, cols: n_cols };
+        let hooks = EditHooks { lens: self.lens.clone(), text: self.text.clone(), editable: self.editable.clone(), on_edit: self.on_edit.clone(), on_select: self.on_select.clone(), order: self.order.clone(), grid: id, rows: n_rows, cols: n_cols };
         let lens = self.lens.clone();
         let now = cx.now();
         let reduce = cx.reduce_motion();
@@ -252,10 +297,11 @@ impl<V: 'static> Component<V> for DataGrid<'_, V> {
         let x0 = cols.offset(cr.start);
         let span = cols.offset(cr.end) - x0;
         for r in rr.start..rr.end.min(n_rows) {
-            let style = self.row_style.as_ref().map_or(RowStyle::Normal, |f| f(r));
+            let src = self.order.source(r);
+            let style = self.row_style.as_ref().map_or(RowStyle::Normal, |f| f(src));
             let mut row = div().absolute().top(r as f32 * rh).left(x0).w(span).h(rh).flex_row();
             let mut bg = row_tint(style, t);
-            if let Some(k) = st.flash(r, now).filter(|_| !reduce) {
+            if let Some(k) = st.flash(src, now).filter(|_| !reduce) {
                 flashing = true;
                 bg = Some(t.success.alpha(0.15 + 0.35 * k));
             }
@@ -268,7 +314,7 @@ impl<V: 'static> Component<V> for DataGrid<'_, V> {
             for c in cr.start..cr.end {
                 let col = &self.columns[c];
                 let cell = (r, c);
-                let data = (self.cell)(r, c);
+                let data = (self.cell)(src, c);
                 let is_link = data.is_link();
                 let link = is_link.then(|| {
                     links.push(cell);
@@ -280,7 +326,7 @@ impl<V: 'static> Component<V> for DataGrid<'_, V> {
                 if col.align == Align::Right {
                     el = el.justify_end();
                 }
-                if let Some(ct) = self.cell_style.as_ref().and_then(|f| cell_tint(f(r, c), t)) {
+                if let Some(ct) = self.cell_style.as_ref().and_then(|f| cell_tint(f(src, c), t)) {
                     el = el.bg(ct);
                 }
                 if st.selection.contains(cell) {
@@ -356,24 +402,23 @@ impl<V: 'static> Component<V> for DataGrid<'_, V> {
             }
             nums = nums.child(cell);
         }
-        let (ln, lm) = (lens.clone(), self.on_context_menu.clone());
+        let (ln, lm, os) = (lens.clone(), self.on_context_menu.clone(), self.on_select.clone());
         let nums = nums.on_mouse_down(move |v: &mut V, ev, cx| {
             let r = (ev.local.y / rh).floor();
             if r < 0.0 || r as usize >= n_rows {
                 return;
             }
             let r = r as usize;
-            let s = ln(v);
             if ev.button == MouseButton::Right {
-                if !s.selection.has_row(r) {
-                    s.selection.click_row(r, n_cols, Mode::Replace);
+                if !ln(v).selection.has_row(r) {
+                    select(v, &ln, &os, cx, |s| s.selection.click_row(r, n_cols, Mode::Replace));
                 }
                 if let Some(f) = &lm {
                     let sel = ln(v).selection.clone();
                     f(v, &sel, ev.position, cx);
                 }
             } else {
-                s.selection.click_row(r, n_cols, Mode::from_modifiers(ev.mods));
+                select(v, &ln, &os, cx, |s| s.selection.click_row(r, n_cols, Mode::from_modifiers(ev.mods)));
             }
             cx.focus(id);
             cx.notify();
@@ -395,7 +440,9 @@ impl<V: 'static> Component<V> for DataGrid<'_, V> {
         });
 
         // ---- teclado ----
-        let (lk, copy) = (lens.clone(), self.on_copy.clone());
+        let (lk, copy, os) = (lens.clone(), self.on_copy.clone(), self.on_select.clone());
+        let names: Option<Vec<_>> = self.default_copy.filter(|&h| h).map(|_| self.columns.iter().map(|c| c.name.clone()).collect());
+        let copy_text = self.default_copy.and(self.text.clone());
         let hk = hooks.clone();
         let cols_k = cols.clone();
         let root = div()
@@ -406,7 +453,7 @@ impl<V: 'static> Component<V> for DataGrid<'_, V> {
             .overflow_hidden()
             .bg(t.background)
             .text_size(font)
-            .on_key_down(move |v: &mut V, ev, cx| match lk(v).key(ev, n_rows, n_cols, page) {
+            .on_key_down(move |v: &mut V, ev, cx| match select(v, &lk, &os, cx, |s| s.key(ev, n_rows, n_cols, page)) {
                 GridKey::Ignored => {}
                 GridKey::Moved(cell) => {
                     if let Some(to) = scroll_target(cell, off, view, &cols_k, rh) {
@@ -423,11 +470,18 @@ impl<V: 'static> Component<V> for DataGrid<'_, V> {
                     if let Some(f) = &copy {
                         let sel = lk(v).selection.clone();
                         f(v, &sel, cx);
+                    } else if let Some(f) = &copy_text {
+                        let sel = lk(v).selection.clone();
+                        if !sel.is_empty() {
+                            let names: Option<Vec<&str>> = names.as_ref().map(|n| n.iter().map(|s| s.as_ref()).collect());
+                            let item = grid_clipboard(&sel, &hk.order, names.as_deref(), |c| f(v, c));
+                            cx.clipboard_write(&item);
+                        }
                     }
                     cx.stop_propagation();
                 }
                 GridKey::Edit(cell) => {
-                    if hk.open(v, cell) {
+                    if hk.open(v, cell, cx) {
                         cx.stop_propagation();
                         cx.notify();
                     }
@@ -462,6 +516,7 @@ impl<V: 'static> DataGrid<'_, V> {
         let (a1, a2) = (at.clone(), at);
         let (l1, l2, l3, l4) = (self.lens.clone(), self.lens.clone(), self.lens.clone(), self.lens.clone());
         let (menu, follow) = (self.on_context_menu.clone(), self.on_follow.clone());
+        let (o1, o2, order) = (self.on_select.clone(), self.on_select.clone(), self.order.clone());
         let links: Rc<[CellPos]> = links.into();
         content
             .on_mouse_down(move |v: &mut V, ev, cx| {
@@ -469,7 +524,7 @@ impl<V: 'static> DataGrid<'_, V> {
                 cx.focus(id);
                 if ev.button == MouseButton::Right {
                     if !l1(v).selection.contains(cell) {
-                        l1(v).selection.click(cell, Mode::Replace);
+                        select(v, &l1, &o1, cx, |s| s.selection.click(cell, Mode::Replace));
                     }
                     if let Some(f) = &menu {
                         let sel = l1(v).selection.clone();
@@ -485,25 +540,24 @@ impl<V: 'static> DataGrid<'_, V> {
                     && links.contains(&cell)
                     && let Some(f) = &follow
                 {
-                    f(v, cell, cx);
+                    f(v, order.cell(cell), cx);
                     return;
                 }
-                let s = l1(v);
-                s.selection.click(cell, Mode::from_modifiers(ev.mods));
-                s.dragging = true;
+                l1(v).dragging = true;
+                select(v, &l1, &o1, cx, |s| s.selection.click(cell, Mode::from_modifiers(ev.mods)));
                 cx.notify();
             })
             .on_mouse_move(move |v: &mut V, ev, cx| {
                 let cell = a2(ev.local);
-                let s = l2(v);
-                if ev.pressed && s.dragging {
+                if ev.pressed && l2(v).dragging {
                     if let Some(cell) = cell
-                        && s.selection.drag_to(cell)
+                        && select(v, &l2, &o2, cx, |s| s.selection.drag_to(cell))
                     {
                         cx.notify();
                     }
                     return;
                 }
+                let s = l2(v);
                 if s.hover != cell {
                     s.hover = cell;
                     cx.notify();
@@ -519,7 +573,7 @@ impl<V: 'static> DataGrid<'_, V> {
             })
             .on_double_click(move |v: &mut V, _, cx| {
                 let Some(cell) = (hooks.lens)(v).selection.focus else { return };
-                if hooks.open(v, cell) {
+                if hooks.open(v, cell, cx) {
                     cx.notify();
                 }
             })
@@ -561,13 +615,12 @@ impl<V: 'static> DataGrid<'_, V> {
                 let turns = cx.animate(sub_i(id, "sort", c), if dir == SortDir::Desc { 0.5 } else { 0.0 }, SORT_TURN);
                 cell = cell.child(icon("arrow-up").size(12.0).text_color(t.muted_foreground).rotate(turns));
             }
-            let (l, f, sortable) = (self.lens.clone(), self.on_sort.clone(), col.sortable);
+            let (l, f, sortable, os) = (self.lens.clone(), self.on_sort.clone(), col.sortable, self.on_select.clone());
             cell = cell.cursor_pointer().on_click(move |v: &mut V, ev, cx| {
-                let s = l(v);
                 if !sortable || ev.mods.command() || ev.mods.shift {
-                    s.selection.click_column(c, n_rows, Mode::from_modifiers(ev.mods));
+                    select(v, &l, &os, cx, |s| s.selection.click_column(c, n_rows, Mode::from_modifiers(ev.mods)));
                 } else {
-                    let sort = s.cycle_sort(c);
+                    let sort = l(v).cycle_sort(c);
                     if let Some(f) = &f {
                         f(v, sort, cx);
                     }
@@ -583,7 +636,7 @@ impl<V: 'static> DataGrid<'_, V> {
             let (l1, l2, l3, l4) = (self.lens.clone(), self.lens.clone(), self.lens.clone(), self.lens.clone());
             let (w1, w2, w3) = (widths.clone(), widths.clone(), widths.clone());
             let name = self.columns[c].name.clone();
-            let tf = text_fn.clone();
+            let (tf, order) = (text_fn.clone(), self.order.clone());
             let grip = div()
                 .id(sub_i(id, "grip", c))
                 .absolute()
@@ -613,7 +666,7 @@ impl<V: 'static> DataGrid<'_, V> {
                     let mut widest: f32 = 0.0;
                     if let Some(f) = &tf {
                         for r in first_row..(first_row + FIT_SAMPLE).min(n_rows) {
-                            if let Some(s) = f(v, (r, c)) {
+                            if let Some(s) = f(v, order.cell((r, c))) {
                                 let line = s.lines().next().unwrap_or_default();
                                 widest = widest.max(cx.measure_text(line, font, None).width);
                             }

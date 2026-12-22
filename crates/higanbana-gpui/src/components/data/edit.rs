@@ -2,6 +2,8 @@
 //! Esc cancela, Tab/Shift+Tab confirmam e reabrem a edição na célula vizinha; clicar
 //! fora confirma.
 use super::grid_state::DataGridState;
+use super::data_grid::{select, OnSelection};
+use super::row_order::RowOrder;
 use super::selection::{CellPos, Mode};
 use crate::components::basic::Component;
 use crate::components::form::Input;
@@ -17,12 +19,15 @@ pub(crate) type CellText<V> = Rc<dyn Fn(&V, CellPos) -> Option<String>>;
 pub(crate) type Editable<V> = Rc<dyn Fn(&V, CellPos) -> bool>;
 pub(crate) type OnEdit<V> = Rc<dyn Fn(&mut V, CellPos, String, &mut EventCx)>;
 
-/// O que a edição precisa dos callbacks da grade.
+/// O que a edição precisa dos callbacks da grade. As células aqui são da tela; `order` as leva
+/// à origem na hora de falar com o app.
 pub(crate) struct EditHooks<V> {
     pub lens: Lens<V>,
     pub text: Option<CellText<V>>,
     pub editable: Option<Editable<V>>,
     pub on_edit: Option<OnEdit<V>>,
+    pub on_select: Option<OnSelection<V>>,
+    pub order: RowOrder,
     pub grid: ElementId,
     pub rows: usize,
     pub cols: usize,
@@ -30,21 +35,21 @@ pub(crate) struct EditHooks<V> {
 
 impl<V> Clone for EditHooks<V> {
     fn clone(&self) -> Self {
-        EditHooks { lens: self.lens.clone(), text: self.text.clone(), editable: self.editable.clone(), on_edit: self.on_edit.clone(), grid: self.grid, rows: self.rows, cols: self.cols }
+        EditHooks { lens: self.lens.clone(), text: self.text.clone(), editable: self.editable.clone(), on_edit: self.on_edit.clone(), on_select: self.on_select.clone(), order: self.order.clone(), grid: self.grid, rows: self.rows, cols: self.cols }
     }
 }
 
 impl<V: 'static> EditHooks<V> {
     /// Abre a edição em `cell` se ela for editável. Devolve se abriu.
-    pub fn open(&self, v: &mut V, cell: CellPos) -> bool {
-        let ok = self.editable.as_ref().is_some_and(|f| f(v, cell));
+    pub fn open(&self, v: &mut V, cell: CellPos, cx: &mut EventCx) -> bool {
+        let source = self.order.cell(cell);
+        let ok = self.editable.as_ref().is_some_and(|f| f(v, source));
         if !ok {
             return false;
         }
-        let text = self.text.as_ref().and_then(|f| f(v, cell)).unwrap_or_default();
-        let st = (self.lens)(v);
-        st.selection.click(cell, Mode::Replace);
-        st.begin_edit(cell, text);
+        let text = self.text.as_ref().and_then(|f| f(v, source)).unwrap_or_default();
+        select(v, &self.lens, &self.on_select, cx, |s| s.selection.click(cell, Mode::Replace));
+        (self.lens)(v).begin_edit(cell, text);
         true
     }
 
@@ -52,7 +57,7 @@ impl<V: 'static> EditHooks<V> {
     pub fn commit(&self, v: &mut V, cx: &mut EventCx) -> Option<CellPos> {
         let (cell, text) = (self.lens)(v).end_edit()?;
         if let Some(f) = &self.on_edit {
-            f(v, cell, text, cx);
+            f(v, self.order.cell(cell), text, cx);
         }
         Some(cell)
     }
@@ -69,7 +74,7 @@ impl<V: 'static> EditHooks<V> {
                 return None;
             }
             let c = (i / n, i % n);
-            if self.editable.as_ref().is_some_and(|f| f(v, c)) {
+            if self.editable.as_ref().is_some_and(|f| f(v, self.order.cell(c))) {
                 return Some(c);
             }
         }
@@ -106,7 +111,7 @@ pub(crate) fn editor<V: 'static>(cx: &mut RenderCx<'_, V>, state: &DataGridState
                 if let Some(cell) = hk.commit(v, cx) {
                     match hk.neighbor(v, cell, ev.mods.shift) {
                         Some(next) => {
-                            hk.open(v, next);
+                            hk.open(v, next, cx);
                         }
                         None => cx.focus(hk.grid),
                     }

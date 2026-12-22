@@ -302,6 +302,8 @@ struct G {
     edits: Vec<(CellPos, String)>,
     reached: usize,
     menu: Option<usize>,
+    order: RowOrder,
+    active: Vec<Option<usize>>,
 }
 
 fn grid_view(v: &G, cx: &mut RenderCx<'_, G>, rows: usize, cols: usize) -> Element<G> {
@@ -312,6 +314,9 @@ fn grid_view(v: &G, cx: &mut RenderCx<'_, G>, rows: usize, cols: usize) -> Eleme
         .on_edit(|v: &mut G, cell, s, _| v.edits.push((cell, s)))
         .on_reach_end(|v: &mut G, _| v.reached += 1)
         .on_context_menu(|v: &mut G, s, _, _| v.menu = Some(s.len()))
+        .row_order(&v.order)
+        .default_copy(true)
+        .on_select(|v: &mut G, s, _| v.active.push(s.active_row()))
         .render(cx);
     div().w(800.0).h(600.0).child(g)
 }
@@ -327,6 +332,10 @@ fn frame(tree: &mut Tree<G>, v: &G, anim: &mut Animator, rows: usize, cols: usiz
     tree.rebuild(root, &TextStyle::default(), size(800.0, 600.0), &mut FakeMeasurer);
 }
 
+fn grid() -> G {
+    G { grid: DataGridState::new(), edits: Vec::new(), reached: 0, menu: None, order: RowOrder::default(), active: Vec::new() }
+}
+
 fn text_nodes(tree: &Tree<G>) -> usize {
     tree.len()
 }
@@ -334,7 +343,7 @@ fn text_nodes(tree: &Tree<G>) -> usize {
 #[test]
 fn so_constroi_as_celulas_visiveis_em_um_milhao_por_cinquenta() {
     let (mut tree, mut anim) = (Tree::new(), Animator::default());
-    let v = G { grid: DataGridState::new(), edits: Vec::new(), reached: 0, menu: None };
+    let v = grid();
     frame(&mut tree, &v, &mut anim, 1_000_000, 50);
     frame(&mut tree, &v, &mut anim, 1_000_000, 50);
     let n = text_nodes(&tree);
@@ -350,7 +359,7 @@ fn so_constroi_as_celulas_visiveis_em_um_milhao_por_cinquenta() {
 #[test]
 fn clique_escolhe_a_celula_sob_o_ponteiro_mesmo_rolado() {
     let (mut tree, mut anim) = (Tree::new(), Animator::default());
-    let mut v = G { grid: DataGridState::new(), edits: Vec::new(), reached: 0, menu: None };
+    let mut v = grid();
     frame(&mut tree, &v, &mut anim, 1000, 20);
     frame(&mut tree, &v, &mut anim, 1000, 20);
     let body = DataGrid::<G>::body_id("g");
@@ -370,10 +379,101 @@ fn clique_escolhe_a_celula_sob_o_ponteiro_mesmo_rolado() {
     assert_eq!(v.menu, Some(1));
 }
 
+/// Área de transferência em memória.
+#[derive(Clone, Default)]
+struct MemClip(std::rc::Rc<std::cell::RefCell<String>>);
+
+impl crate::text_input::Clipboard for MemClip {
+    fn set_text(&mut self, text: &str) {
+        *self.0.borrow_mut() = text.to_owned();
+    }
+
+    fn get_text(&mut self) -> Option<String> {
+        Some(self.0.borrow().clone())
+    }
+}
+
+#[test]
+fn com_ordem_a_edicao_e_a_copia_falam_em_linhas_de_origem() {
+    let (mut tree, mut anim) = (Tree::new(), Animator::default());
+    let mut v = grid();
+    v.order = vec![2, 0, 1].into();
+    v.grid.selection.click((0, 1), Mode::Replace);
+    frame(&mut tree, &v, &mut anim, 3, 3);
+    frame(&mut tree, &v, &mut anim, 3, 3);
+    tree.focus(crate::ElementId::from("g"));
+    let clip = MemClip::default();
+    {
+        use crate::cx::services::{install, Services};
+        let _g = install(std::rc::Rc::new(Services::new(FakeMeasurer, "Inter").with_clipboard(clip.clone())));
+        tree.key_down(&KeyEvent::new(Key::Char('c'), Modifiers::platform_command()), &mut v, &mut EventCx::default());
+    }
+    assert_eq!(*clip.0.borrow(), "c1\n2:1");
+    tree.key_down(&KeyEvent::new(Key::Enter, Modifiers::default()), &mut v, &mut EventCx::default());
+    let e = v.grid.editing().expect("editando");
+    assert_eq!((e.cell, e.input.text()), ((0, 1), "2:1"), "célula da tela, texto da origem");
+    frame(&mut tree, &v, &mut anim, 3, 3);
+    frame(&mut tree, &v, &mut anim, 3, 3);
+    tree.key_down(&KeyEvent::new(Key::Tab, Modifiers::default()), &mut v, &mut EventCx::default());
+    assert_eq!(v.edits, [((2, 1), "2:1".to_owned())]);
+}
+
+#[test]
+fn reordenar_mantem_a_selecao_nos_mesmos_dados() {
+    let (natural, desc) = (RowOrder::default(), RowOrder::from(vec![4, 3, 2, 1, 0]));
+    let mut st = DataGridState::new();
+    st.selection.click((0, 1), Mode::Replace);
+    st.selection.click((1, 1), Mode::Extend);
+    st.selection.click((4, 0), Mode::Toggle);
+    st.begin_edit((4, 0), "x");
+    assert!(st.reorder(&natural, &desc, 5));
+    assert_eq!(st.selection.cells().collect::<Vec<_>>(), [(0, 0), (3, 1), (4, 1)]);
+    assert_eq!(st.selection.focus, Some((0, 0)));
+    assert_eq!(st.editing().map(|e| e.cell), Some((0, 0)));
+    // E de volta. Uma linha que sai da tela sai da seleção.
+    assert!(st.reorder(&desc, &natural, 4));
+    assert_eq!(st.selection.cells().collect::<Vec<_>>(), [(0, 1), (1, 1)]);
+    assert!(st.editing().is_none());
+    // Metade de uma grade grande espalhada: sobra a célula ativa.
+    let n = 20_000;
+    let spread: Vec<usize> = (0..n).map(|i| if i % 2 == 0 { i / 2 } else { n / 2 + i / 2 }).collect();
+    st.selection.click((3, 0), Mode::Replace);
+    st.selection.click((n / 2 - 1, 0), Mode::Extend);
+    assert!(!st.reorder(&natural, &spread.into(), n));
+    assert_eq!(st.selection.len(), 1);
+    st.selection.select_all(n, 2);
+    assert!(st.reorder(&natural, &(0..n).rev().collect::<Vec<_>>().into(), n), "tudo continua um bloco");
+    assert_eq!(st.selection.blocks().len(), 1);
+}
+
+#[test]
+fn on_select_avisa_so_quando_a_selecao_muda() {
+    let (mut tree, mut anim) = (Tree::new(), Animator::default());
+    let mut v = grid();
+    frame(&mut tree, &v, &mut anim, 3, 3);
+    frame(&mut tree, &v, &mut anim, 3, 3);
+    let b = tree.rect(tree.find(DataGrid::<G>::body_id("g")).expect("corpo"));
+    let p = Point { x: b.origin.x + 10.0, y: b.origin.y + 28.0 + 10.0 };
+    let (mut cx, m) = (EventCx::default(), Modifiers::default());
+    for _ in 0..2 {
+        tree.mouse_down(p, MouseButton::Right, m, &mut v, &mut cx);
+    }
+    assert_eq!(v.active, [Some(1)], "de novo na mesma célula não avisa");
+    tree.focus(crate::ElementId::from("g"));
+    for k in [Key::Down, Key::Down, Key::Right] {
+        tree.key_down(&KeyEvent::new(k, m), &mut v, &mut cx);
+    }
+    assert_eq!(v.active, [Some(1), Some(2), Some(2)], "preso no fim não avisa; mudar de coluna avisa");
+    // Número da linha: escolhe a linha inteira.
+    let q = Point { x: b.origin.x - 5.0, y: b.origin.y + 10.0 };
+    tree.mouse_down(q, MouseButton::Left, m, &mut v, &mut cx);
+    assert_eq!(v.active.last(), Some(&Some(0)));
+}
+
 #[test]
 fn perto_do_fim_pede_mais_uma_vez_por_quantidade() {
     let (mut tree, mut anim) = (Tree::new(), Animator::default());
-    let mut v = G { grid: DataGridState::new(), edits: Vec::new(), reached: 0, menu: None };
+    let mut v = grid();
     frame(&mut tree, &v, &mut anim, 5, 3);
     let mut cx = EventCx::default();
     for h in tree.take_visible() { h(&mut v, &mut cx); }
@@ -386,7 +486,7 @@ fn perto_do_fim_pede_mais_uma_vez_por_quantidade() {
 #[test]
 fn edicao_confirma_com_enter_e_tab_avanca() {
     let (mut tree, mut anim) = (Tree::new(), Animator::default());
-    let mut v = G { grid: DataGridState::new(), edits: Vec::new(), reached: 0, menu: None };
+    let mut v = grid();
     v.grid.selection.click((0, 0), Mode::Replace);
     frame(&mut tree, &v, &mut anim, 10, 3);
     frame(&mut tree, &v, &mut anim, 10, 3);
