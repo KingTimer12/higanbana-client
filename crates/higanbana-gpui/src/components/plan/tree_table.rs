@@ -4,10 +4,10 @@
 //! (amostra de até `MEASURE_SAMPLE` nós). Custo e tempo são barras que crescem da esquerda
 //! na célula, na escala do maior total; a métrica ativa usa `primary`, a outra `muted`.
 //! Com plano anterior, a coluna Δ mostra a variação colorida (`success` melhor,
-//! `destructive` pior); um passo trocado diz o que era, e os que sumiram ficam no lugar de onde
+//! `destructive` pior) da métrica ativa, ou uma coluna por medida com `.all_deltas(true)`; um passo trocado diz o que era, e os que sumiram ficam no lugar de onde
 //! saíram, apagados e sem contar na escala das barras.
 use crate::labels::labels;
-use super::plan::{bar_fraction, flame_layout, heat_color, BadgeTone, Change, Metric, PlanBadge, PlanNode, Trend};
+use super::plan::{bar_fraction, flame_layout, heat_color, BadgeTone, Change, Delta, Metric, PlanBadge, PlanNode, Trend};
 use super::plan_state::PlanState;
 use crate::color::Color;
 use crate::components::basic::{Button, Component};
@@ -47,6 +47,7 @@ pub struct TreeTable<'a, V> {
     lens: Lens<V>,
     toolbar: bool,
     heatmap: bool,
+    all_deltas: bool,
     empty: Cow<'static, str>,
 }
 
@@ -104,13 +105,21 @@ pub(crate) fn trend_color(t: &Theme, tr: Trend) -> Color {
 
 impl<'a, V: 'static> TreeTable<'a, V> {
     pub fn new(id: impl Into<ElementId>, state: &'a PlanState, lens: impl Fn(&mut V) -> &mut PlanState + 'static) -> Self {
-        Self { id: id.into(), state, lens: Rc::new(lens), toolbar: true, heatmap: false, empty: labels().plan_empty.into() }
+        Self { id: id.into(), state, lens: Rc::new(lens), toolbar: true, heatmap: false, all_deltas: false, empty: labels().plan_empty.into() }
     }
 
     /// Barras da métrica ativa coloridas pela intensidade relativa (`heat_color`: barato em
     /// `success`, médio em `warning`, o mais caro em `destructive`). Padrão: desligado (`primary`).
     pub fn heatmap(mut self, on: bool) -> Self {
         self.heatmap = on;
+        self
+    }
+
+    /// Com plano anterior, uma coluna Δ para cada medida que o plano informa (custo, tempo e
+    /// linhas), em vez de só a da métrica ativa. A de linhas não tem cor: mais linhas não é
+    /// melhor nem pior. Padrão: desligado.
+    pub fn all_deltas(mut self, on: bool) -> Self {
+        self.all_deltas = on;
         self
     }
 
@@ -188,6 +197,38 @@ fn was(st: &PlanState, id: NodeId) -> Option<String> {
     Some((labels().plan_was)(&name))
 }
 
+/// Medida de uma coluna Δ.
+#[derive(Clone, Copy, PartialEq)]
+enum Measure {
+    /// A métrica ativa (a coluna única).
+    Active,
+    Of(Metric),
+    Rows,
+}
+
+impl Measure {
+    fn title(self) -> Cow<'static, str> {
+        let l = labels();
+        match self {
+            Measure::Active => "Δ".into(),
+            Measure::Of(Metric::Cost) => format!("Δ {}", l.cost).into(),
+            Measure::Of(Metric::Time) => format!("Δ {}", l.time).into(),
+            Measure::Rows => format!("Δ {}", l.rows).into(),
+        }
+    }
+
+    /// Texto e cor da variação de um passo que existe nos dois planos.
+    fn show(self, t: &Theme, d: Delta) -> (String, Color) {
+        // Com várias colunas, "novo" é do passo, não do valor que saiu do zero.
+        let grew = |v: String| if d.ratio().is_none() && d.after > 0.0 { format!("+{v}") } else { d.label() };
+        match self {
+            Measure::Active => (d.label(), trend_color(t, d.trend())),
+            Measure::Of(m) => (grew(fmt_metric(d.after, m)), trend_color(t, d.trend())),
+            Measure::Rows => (grew(format!("{:.0}", d.after)), t.muted_foreground),
+        }
+    }
+}
+
 /// Célula com barra que cresce da esquerda e o valor por cima; sem valor, só "—".
 fn bar_cell<V: 'static>(t: &Theme, value: Option<f64>, max: f64, m: Metric, fill: impl Fn(f32) -> Color) -> Element<V> {
     let cell = div().relative().flex_shrink_0().w(BAR_W).h(PLAN_ROW_H - 8.0).mx(4.0).rounded(3.0).overflow_hidden();
@@ -241,7 +282,15 @@ impl<V: 'static> Component<V> for TreeTable<'_, V> {
         let any = |f: fn(&PlanNode) -> bool| p.ids().chain(gone.iter().map(|g| g.0)).filter_map(|i| st.node(i)).any(f);
         let (has_cost, has_time, has_rows) = (any(|n| n.cost.is_some()), any(|n| n.time_ms.is_some()), any(|n| n.rows.is_some()));
         let opt = |on: bool, w: f32| if on { w } else { 0.0 };
-        let cols_w = tree_w + opt(has_cost, BAR_W + 8.0) + opt(has_time, BAR_W + 8.0) + opt(has_rows, ROWS_W) + opt(with_delta, DELTA_W) + 8.0;
+        let mut measures = Vec::new();
+        if with_delta && self.all_deltas {
+            measures.extend([(has_cost, Measure::Of(Metric::Cost)), (has_time, Measure::Of(Metric::Time)), (has_rows, Measure::Rows)].into_iter().filter(|c| c.0).map(|c| c.1));
+        }
+        // Sem medida nenhuma (SQLite) ainda há o que dizer: "novo" e "sumiu".
+        if with_delta && measures.is_empty() {
+            measures.push(Measure::Active);
+        }
+        let cols_w = tree_w + opt(has_cost, BAR_W + 8.0) + opt(has_time, BAR_W + 8.0) + opt(has_rows, ROWS_W) + measures.len() as f32 * DELTA_W + 8.0;
         let total_w = cols_w.max(lines_w);
 
         let (cost_max, time_max) = (p.max_value(Metric::Cost), p.max_value(Metric::Time));
@@ -249,7 +298,7 @@ impl<V: 'static> Component<V> for TreeTable<'_, V> {
         let (on, off) = (t.primary.alpha(0.35), t.muted_foreground.alpha(0.18));
         let (fill_cost, fill_time) = if m == Metric::Cost { (on, off) } else { (off, on) };
 
-        let head_cell = |w: f32, s: &'static str| div().flex_shrink_0().w(w).px(4.0).child(text(s));
+        let head_cell = |w: f32, s: Cow<'static, str>| div().flex_shrink_0().w(w).px(4.0).child(text(s));
         let mut header = div()
             .flex_row()
             .items_center()
@@ -259,11 +308,11 @@ impl<V: 'static> Component<V> for TreeTable<'_, V> {
             .text_size(t.typography.xs)
             .text_color(t.muted_foreground)
             .child(div().flex_shrink_0().w(tree_w).px(8.0).child(text(labels().operation)))
-            .when(has_cost, |e| e.child(head_cell(BAR_W + 8.0, labels().cost)))
-            .when(has_time, |e| e.child(head_cell(BAR_W + 8.0, labels().time)))
-            .when(has_rows, |e| e.child(head_cell(ROWS_W, labels().rows)));
-        if with_delta {
-            header = header.child(head_cell(DELTA_W, "Δ"));
+            .when(has_cost, |e| e.child(head_cell(BAR_W + 8.0, labels().cost.into())))
+            .when(has_time, |e| e.child(head_cell(BAR_W + 8.0, labels().time.into())))
+            .when(has_rows, |e| e.child(head_cell(ROWS_W, labels().rows.into())));
+        for d in &measures {
+            header = header.child(head_cell(DELTA_W, d.title()));
         }
 
         let sid = Self::scroll_id(self.id);
@@ -335,14 +384,24 @@ impl<V: 'static> Component<V> for TreeTable<'_, V> {
                     let s = n.rows.map_or_else(|| ABSENT.to_owned(), |r| r.to_string());
                     e.child(div().flex_shrink_0().w(ROWS_W).px(4.0).justify_end().text_color(t.muted_foreground).child(text(s)))
                 });
-            let mark = match st.delta(node) {
-                _ if removed => Some((labels().plan_removed.to_owned(), t.muted_foreground)),
-                Some(Some(d)) => Some((d.label(), trend_color(t, d.trend()))),
-                Some(None) => Some((labels().plan_new.to_owned(), t.info)),
-                None => None,
-            };
-            if let Some((s, c)) = mark {
-                line = line.child(div().flex_shrink_0().w(DELTA_W).px(4.0).justify_end().font_weight(600).text_color(c).child(text(s)));
+            for (k, &d) in measures.iter().enumerate() {
+                let delta = match d {
+                    Measure::Active => st.delta(node),
+                    Measure::Of(m) => st.delta_in(node, m),
+                    Measure::Rows => st.delta_rows(node),
+                };
+                // O que houve com o passo inteiro sai uma vez só, na primeira coluna.
+                let mark = match delta {
+                    _ if removed => (k == 0).then(|| (labels().plan_removed.to_owned(), t.muted_foreground)),
+                    Some(None) => (k == 0).then(|| (labels().plan_new.to_owned(), t.info)),
+                    Some(Some(v)) => Some(d.show(t, v)),
+                    None => None,
+                };
+                let cell = div().flex_shrink_0().w(DELTA_W).px(4.0).justify_end().font_weight(600);
+                line = line.child(match mark {
+                    Some((s, c)) => cell.text_color(c).child(text(s)),
+                    None => cell,
+                });
             }
             let pick = self.lens.clone();
             let mut row = div()

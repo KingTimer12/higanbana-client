@@ -1,5 +1,5 @@
 //! `PlanState`: o plano, a expansão (via `TreeState`), a métrica e a comparação.
-use super::plan::{deltas, merge, Change, Delta, Merged, Metric, Plan, PlanNode};
+use super::plan::{merge, Change, Delta, Merged, Metric, Plan, PlanNode};
 use super::tree_table::{DETAIL_LINE_H, PLAN_ROW_H};
 use crate::components::data::{Children, FlatRow, NodeId, RowKind, TreeKey, TreeState};
 use crate::components::list::Axis1D;
@@ -13,8 +13,6 @@ pub struct PlanState {
     baseline: Option<Plan>,
     /// Os dois planos numa árvore só (vazio se falta um deles).
     merged: Merged,
-    /// Por nó: `None` sem comparação possível (valor ausente), `Some(None)` nó novo.
-    deltas: Vec<Option<Option<Delta>>>,
     metric: Metric,
     generation: u64,
     /// Expansão e cache do achatamento (reusa a `TreeView`).
@@ -70,7 +68,8 @@ impl PlanState {
     }
 
     /// Troca o plano anterior (`None` tira a comparação). Os passos que só ele tem aparecem na
-    /// `TreeTable`, abertos, no lugar de onde saíram.
+    /// `TreeTable`, abertos, no lugar de onde saíram. O que estava fechado continua fechado, menos
+    /// o passo que não tinha filhos e ganhou os que sumiram: esse abre.
     pub fn set_baseline(&mut self, before: Option<PlanNode>) {
         self.replace_baseline(before.map(Plan::new));
     }
@@ -81,16 +80,17 @@ impl PlanState {
     }
 
     fn replace_baseline(&mut self, before: Option<Plan>) {
+        let n = self.plan.len() as NodeId;
+        let leaves: Vec<NodeId> = (0..n).filter(|&id| !self.has_children(id)).collect();
         self.baseline = before;
         self.rematch();
         // Os ids dos que sumiram eram do plano anterior que saiu.
-        let n = self.plan.len() as NodeId;
         if self.tree.focus.is_some_and(|id| id >= n) {
             self.tree.clear_selection();
             self.tree.focus = None;
         }
-        let gone = (n..self.merged.children.len() as NodeId).filter(|&id| self.has_children(id));
-        let open: Vec<NodeId> = self.tree.expanded().iter().copied().filter(|&id| id < n).chain(gone).collect();
+        let gone = leaves.into_iter().chain(n..self.merged.children.len() as NodeId).filter(|&id| self.has_children(id));
+        let open: Vec<NodeId> = self.tree.expanded().iter().copied().filter(|&id| id < n && self.has_children(id)).chain(gone).collect();
         self.tree.set_expanded(open);
     }
 
@@ -98,18 +98,6 @@ impl PlanState {
     fn rematch(&mut self) {
         self.generation += 1;
         self.merged = self.baseline.as_ref().filter(|_| !self.plan.is_empty()).map(|b| merge(b, &self.plan)).unwrap_or_default();
-        self.recompare();
-    }
-
-    fn recompare(&mut self) {
-        self.deltas = match &self.baseline {
-            Some(b) => {
-                let known = |id: NodeId| self.plan.node(id).metric(self.metric).is_some();
-                let had = |id: NodeId| self.merged.before[id as usize].is_none_or(|p| b.node(p).metric(self.metric).is_some());
-                deltas(b, &self.plan, &self.merged, self.metric).into_iter().zip(self.plan.ids()).map(|(d, id)| (d.is_none() || (known(id) && had(id))).then_some(d)).collect()
-            }
-            None => Vec::new(),
-        };
     }
 
     pub fn plan(&self) -> &Plan {
@@ -129,10 +117,7 @@ impl PlanState {
     }
 
     pub fn set_metric(&mut self, m: Metric) {
-        if self.metric != m {
-            self.metric = m;
-            self.recompare();
-        }
+        self.metric = m;
     }
 
     /// O que houve com o passo de uma linha de `rows` desde o plano anterior (`None` sem ele).
@@ -192,11 +177,28 @@ impl PlanState {
         if self.is_merged() { &self.merged.children[id as usize] } else { self.plan.children(id) }
     }
 
-    /// Delta do nó contra o plano anterior: `None` sem comparação (nem plano anterior, nem
-    /// valor de um dos lados); `Some(None)` nó novo.
+    /// Delta do nó contra o plano anterior, na métrica ativa: `None` sem comparação (nem plano
+    /// anterior, nem valor de um dos lados); `Some(None)` nó novo.
     pub fn delta(&self, id: NodeId) -> Option<Option<Delta>> {
-        self.baseline.as_ref()?;
-        self.deltas.get(id as usize).copied().flatten()
+        self.delta_in(id, self.metric)
+    }
+
+    /// `delta` numa métrica qualquer, sem trocar a ativa.
+    pub fn delta_in(&self, id: NodeId, m: Metric) -> Option<Option<Delta>> {
+        self.delta_by(id, |n| n.metric(m).map(|v| v.max(0.0)))
+    }
+
+    /// `delta` do número de linhas.
+    pub fn delta_rows(&self, id: NodeId) -> Option<Option<Delta>> {
+        self.delta_by(id, |n| n.rows.map(|r| r as f64))
+    }
+
+    fn delta_by(&self, id: NodeId, value: impl Fn(&PlanNode) -> Option<f64>) -> Option<Option<Delta>> {
+        let b = self.baseline.as_ref()?;
+        let Some(before) = *self.merged.before.get(id as usize)? else {
+            return Some(None);
+        };
+        Some(Some(Delta { before: value(b.node(before))?, after: value(self.plan.node(id))? }))
     }
 
     pub fn toggle(&mut self, id: NodeId) {

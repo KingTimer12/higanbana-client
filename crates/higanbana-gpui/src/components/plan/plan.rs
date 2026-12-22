@@ -469,9 +469,5 @@ fn interleave(old: &[NodeId], new: &[NodeId], pairs: &[Option<usize>], n: NodeId
 /// Delta de cada nó de `after` contra o par dele em `before` (`None` = nó sem par: operação
 /// nova). Um passo trocado por outro no mesmo lugar compara com o que estava lá.
 pub fn compare(before: &Plan, after: &Plan, m: Metric) -> Vec<Option<Delta>> {
-    deltas(before, after, &merge(before, after), m)
-}
-
-pub(crate) fn deltas(before: &Plan, after: &Plan, merged: &Merged, m: Metric) -> Vec<Option<Delta>> {
-    after.ids().zip(&merged.before).map(|(id, b)| b.map(|b| Delta { before: before.value(b, m), after: after.value(id, m) })).collect()
+    after.ids().zip(merge(before, after).before).map(|(id, b)| b.map(|b| Delta { before: before.value(b, m), after: after.value(id, m) })).collect()
 }
