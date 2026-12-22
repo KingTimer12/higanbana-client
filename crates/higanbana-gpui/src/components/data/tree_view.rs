@@ -18,7 +18,7 @@ use crate::components::basic::{Component, Skeleton};
 use crate::components::list::VirtualList;
 use crate::components::overlay::{ContextMenu, MenuItem, MenuState};
 use crate::cx::{EventCx, RenderCx};
-use crate::element::{div, text, Element, ElementId};
+use crate::element::{div, overlay, text, Anchor, AnchorAlign, Element, ElementId};
 use crate::geometry::Point;
 use crate::gfx::MouseButton;
 use crate::icon::icon;
@@ -27,7 +27,7 @@ use crate::theme::Theme;
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Altura das linhas.
 pub const TREE_ROW_H: f32 = 26.0;
@@ -40,6 +40,10 @@ const ENTER: Transition = Transition::ms(150);
 const ENTER_DY: f32 = -6.0;
 const STATUS_SPRING: Transition = Transition::spring(220.0, 20.0);
 const PULSE: Transition = Transition::ms(700).yoyo();
+/// Espera, entrada e largura máxima da dica.
+const TIP_DELAY: Duration = Duration::from_millis(500);
+const TIP_FADE: Transition = Transition::ms(150);
+const TIP_MAX_W: f32 = 360.0;
 
 type Lens<V> = Rc<dyn Fn(&mut V) -> &mut TreeState>;
 type MenuLens<V> = Rc<dyn Fn(&mut V) -> &mut MenuState>;
@@ -120,11 +124,15 @@ pub struct TreeView<'a, V> {
     row_inset: (f32, f32),
     child_state: Option<Box<dyn Fn(NodeId) -> Option<ChildState<'a>> + 'a>>,
     filter_by: Option<Box<dyn Fn(NodeId, &str) -> bool + 'a>>,
-    toggle_on_click: bool,
+    toggle_on_click: Option<Box<dyn Fn(NodeId) -> bool + 'a>>,
+    detail_color: Option<Box<dyn Fn(NodeId) -> Option<Color> + 'a>>,
+    status_color: Option<Box<dyn Fn(NodeId) -> Option<Color> + 'a>>,
+    tooltip: Option<Box<dyn Fn(NodeId) -> Option<Cow<'a, str>> + 'a>>,
     menu: Option<NodeMenu<'a, V>>,
     draggable: Option<Box<dyn Fn(NodeId) -> bool + 'a>>,
     empty: Option<Element<V>>,
     on_toggle: Option<OnToggle<V>>,
+    on_click: Option<OnNode<V>>,
     on_activate: Option<OnNode<V>>,
     on_select: Option<OnSelect<V>>,
     on_context_menu: Option<OnMenu<V>>,
@@ -163,11 +171,15 @@ impl<'a, V: 'static> TreeView<'a, V> {
             row_inset: (0.0, 0.0),
             child_state: None,
             filter_by: None,
-            toggle_on_click: false,
+            toggle_on_click: None,
+            detail_color: None,
+            status_color: None,
+            tooltip: None,
             menu: None,
             draggable: None,
             empty: None,
             on_toggle: None,
+            on_click: None,
             on_activate: None,
             on_select: None,
             on_context_menu: None,
@@ -260,8 +272,34 @@ impl<'a, V: 'static> TreeView<'a, V> {
     /// Clique simples num nó expansível também abre ou fecha (padrão: só o chevron, o duplo
     /// clique e as setas). O duplo clique então alterna uma vez só e chama `on_activate`;
     /// arrastar e clicar com ⌘/Ctrl ou Shift não alternam.
-    pub fn toggle_on_click(mut self, on: bool) -> Self {
-        self.toggle_on_click = on;
+    pub fn toggle_on_click(self, on: bool) -> Self {
+        self.toggle_on_click_if(move |_| on)
+    }
+
+    /// `toggle_on_click` só nos nós que `f` escolher: pastas abrem com o clique, e uma tabela, só
+    /// pelo chevron (com `on_click` para abrir os dados dela).
+    pub fn toggle_on_click_if(mut self, f: impl Fn(NodeId) -> bool + 'a) -> Self {
+        self.toggle_on_click = Some(Box::new(f));
+        self
+    }
+
+    /// Cor do detalhe por nó; `None` fica esmaecido.
+    pub fn detail_color(mut self, f: impl Fn(NodeId) -> Option<Color> + 'a) -> Self {
+        self.detail_color = Some(Box::new(f));
+        self
+    }
+
+    /// Cor do ponto de `status` por nó, no lugar de `status_color(status, tema)`; `None` mantém a
+    /// do status. O ponto continua pulsando em `Connecting`.
+    pub fn status_color(mut self, f: impl Fn(NodeId) -> Option<Color> + 'a) -> Self {
+        self.status_color = Some(Box::new(f));
+        self
+    }
+
+    /// Dica por nó (o comentário da tabela, o erro da conexão), abaixo da linha depois de meio
+    /// segundo com o mouse parado nela. Um clique a esconde. O estado fica no `TreeState`.
+    pub fn tooltip(mut self, f: impl Fn(NodeId) -> Option<Cow<'a, str>> + 'a) -> Self {
+        self.tooltip = Some(Box::new(f));
         self
     }
 
@@ -292,6 +330,14 @@ impl<'a, V: 'static> TreeView<'a, V> {
     /// Nó aberto (`true`) ou fechado pelo usuário. Ao abrir, comece a carregar os filhos.
     pub fn on_toggle(mut self, f: impl Fn(&mut V, NodeId, bool, &mut EventCx) + 'static) -> Self {
         self.on_toggle = Some(Rc::new(f));
+        self
+    }
+
+    /// Clique simples na linha, fora do chevron, já com o nó escolhido (e aberto ou fechado, com
+    /// `toggle_on_click`). Não vale para arraste nem para ⌘/Ctrl ou Shift, e um duplo clique chama
+    /// uma vez só, antes de `on_activate`. Com ele, o duplo clique não abre nem fecha o nó.
+    pub fn on_click(mut self, f: impl Fn(&mut V, NodeId, &mut EventCx) + 'static) -> Self {
+        self.on_click = Some(Rc::new(f));
         self
     }
 
@@ -563,6 +609,45 @@ impl<V: 'static> TreeView<'_, V> {
         }
     }
 
+    /// Dica da linha: aparece depois de `TIP_DELAY` com o mouse nela.
+    fn with_tip(&self, cx: &mut RenderCx<'_, V>, el: Element<V>, node: NodeId, rid: ElementId, tip: Cow<'_, str>) -> Element<V> {
+        // Uma linha que saiu da tela pela rolagem não avisa a saída do mouse.
+        let shown = self.state.tip == Some(node) && cx.is_hovered(rid) && cx.drag().is_none();
+        let p = cx.presence(node_key(self.id, "tip", node), shown, TIP_FADE).unwrap_or(0.0);
+        let lens = self.lens.clone();
+        let el = el.on_hover(move |v: &mut V, on, cx| {
+            if lens(v).hide_tip((!on).then_some(node), cx) {
+                cx.notify();
+            }
+            if on {
+                let l = lens.clone();
+                let timer = cx.spawn_timer(TIP_DELAY, move |v: &mut V, cx| {
+                    let s = l(v);
+                    (s.tip, s.tip_timer) = (Some(node), None);
+                    cx.notify();
+                });
+                lens(v).tip_timer = Some((node, timer));
+            }
+        });
+        if p <= 0.001 {
+            return el;
+        }
+        let t = cx.theme();
+        let bubble = div()
+            .max_w(TIP_MAX_W)
+            .px(8.0)
+            .py(4.0)
+            .rounded(t.radius)
+            .bg(t.popover)
+            .text_color(t.popover_foreground)
+            .text_size(t.typography.xs)
+            .border(1.0, t.border)
+            .shadow(Color::BLACK.alpha(0.15), 8.0)
+            .opacity(p)
+            .child(text(tip.into_owned()));
+        el.child(overlay(Anchor::below(rid).align(AnchorAlign::Start), bubble).gap(4.0))
+    }
+
     fn pad_of(&self, row: FlatRow) -> f32 {
         6.0 + row.depth as f32 * self.indent
     }
@@ -607,7 +692,8 @@ impl<V: 'static> TreeView<'_, V> {
 
         // Ponto de status: pulsa enquanto conecta e vai à cor final por mola.
         if let Some(s) = self.status.as_ref().and_then(|f| f(node)) {
-            let color = cx.animate_value(node_key(id, "dot", node), status_color(s, t), STATUS_SPRING);
+            let color = self.status_color.as_ref().and_then(|f| f(node)).unwrap_or_else(|| status_color(s, t));
+            let color = cx.animate_value(node_key(id, "dot", node), color, STATUS_SPRING);
             let alpha = if s == NodeStatus::Connecting { 0.35 + 0.65 * cx.animate_loop(node_key(id, "pulse", node), PULSE) } else { 1.0 };
             el = el.child(div().w(8.0).h(8.0).flex_shrink_0().rounded(4.0).bg(color.alpha(alpha)));
         }
@@ -619,7 +705,8 @@ impl<V: 'static> TreeView<'_, V> {
         let weight = self.label_weight.as_ref().and_then(|f| f(node));
         el = el.child(label_el(&label, &c.filter, t).when_some(weight, |e, w| e.font_weight(w)).when(self.detail_right, |e| e.flex_1()));
         if let Some(d) = self.detail.as_ref().and_then(|f| f(node)) {
-            let d = text(d.into_owned()).text_size(t.typography.xs).text_color(t.muted_foreground).line_clamp(1).min_w(0.0).when_some(self.detail_font.as_deref(), |e, f| e.font_family(f));
+            let color = self.detail_color.as_ref().and_then(|f| f(node)).unwrap_or(t.muted_foreground);
+            let d = text(d.into_owned()).text_size(t.typography.xs).text_color(color).line_clamp(1).min_w(0.0).when_some(self.detail_font.as_deref(), |e, f| e.font_family(f));
             // Depois do rótulo, encolhe muito antes dele; à direita, é o rótulo que cede.
             el = el.child(if self.detail_right { d.flex_shrink_0().max_w(pct(40.0)) } else { d.with(|s| s.flex_shrink = 1000.0) });
         }
@@ -637,6 +724,9 @@ impl<V: 'static> TreeView<'_, V> {
 
         // Os eventos são da faixa inteira; o fundo, da linha.
         let mut el = self.inset(el).id(rid).cursor_pointer();
+        if let Some(tip) = self.tooltip.as_ref().and_then(|f| f(node)).filter(|s| !s.is_empty()) {
+            el = self.with_tip(cx, el, node, rid, tip);
+        }
 
         // ---- ponteiro ----
         let (l1, l2) = (c.lens.clone(), c.lens.clone());
@@ -644,6 +734,7 @@ impl<V: 'static> TreeView<'_, V> {
         el = el.on_mouse_down(move |v: &mut V, ev, cx| {
             cx.focus(id);
             let s = l1(v);
+            s.hide_tip(None, cx);
             match ev.button {
                 MouseButton::Right => {
                     if !s.is_selected(node) {
@@ -672,24 +763,31 @@ impl<V: 'static> TreeView<'_, V> {
             }
             cx.notify();
         });
-        let by_click = self.toggle_on_click;
-        if by_click && expandable {
+        let by_click = expandable && self.toggle_on_click.as_ref().is_some_and(|f| f(node));
+        let clicked = self.on_click.clone();
+        let by_double = expandable && !by_click && clicked.is_none();
+        if by_click || clicked.is_some() {
             // Ao soltar: um arraste não chega aqui.
             let (l, f) = (c.lens.clone(), c.on_toggle.clone());
             el = el.on_click(move |v: &mut V, ev, cx| {
-                if Mode::from_modifiers(ev.mods) != Mode::Replace || !l(v).click_toggles(node, Instant::now()) {
+                if Mode::from_modifiers(ev.mods) != Mode::Replace || !l(v).single_click(node, Instant::now()) {
                     return;
                 }
-                let open = l(v).toggle(node);
-                if let Some(f) = &f {
-                    f(v, node, open, cx);
+                if by_click {
+                    let open = l(v).toggle(node);
+                    if let Some(f) = &f {
+                        f(v, node, open, cx);
+                    }
+                }
+                if let Some(f) = &clicked {
+                    f(v, node, cx);
                 }
                 cx.notify();
             });
         }
         let (ft, fa) = (c.on_toggle.clone(), c.on_activate.clone());
         el = el.on_double_click(move |v: &mut V, _, cx| {
-            if expandable && !by_click {
+            if by_double {
                 let open = l2(v).toggle(node);
                 if let Some(f) = &ft {
                     f(v, node, open, cx);
