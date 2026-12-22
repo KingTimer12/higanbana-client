@@ -21,6 +21,7 @@ pub mod layout;
 pub mod paint;
 pub mod rich;
 pub mod style;
+pub mod testing;
 pub mod text_input;
 pub mod theme;
 pub mod tree;

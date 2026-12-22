@@ -8,6 +8,7 @@ mod run;
 mod theme_fade;
 
 pub use measurer::GpuMeasurer;
+pub(crate) use run::run_after_layout;
 
 use crate::cx::RenderCx;
 use crate::element::Element;

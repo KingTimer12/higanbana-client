@@ -1,7 +1,7 @@
 //! Plano de execução puro: árvore em arena, métricas, barras, flame graph e deltas.
 use crate::components::data::NodeId;
 use crate::labels::labels;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 /// Gravidade de um selo: escolhe a cor.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -133,7 +133,6 @@ pub struct Plan {
     parent: Vec<Option<NodeId>>,
     depth: Vec<u16>,
     /// Caminho estrutural (rótulos desde a raiz, com índice entre irmãos de mesmo rótulo).
-    path: Vec<String>,
     by_path: HashMap<String, NodeId>,
 }
 
@@ -146,8 +145,7 @@ impl Plan {
     pub fn from_roots(roots: impl IntoIterator<Item = PlanNode>) -> Self {
         let mut p = Plan::default();
         for (k, r) in roots.into_iter().enumerate() {
-            // O caminho da raiz é a posição, não o rótulo: trocar "Sort" por "Limit" no topo
-            // ainda compara as duas raízes.
+            // O caminho da raiz é a posição, não o rótulo.
             let path = if k == 0 { String::new() } else { format!("#{k}") };
             let id = p.push(r, None, 0, path);
             p.roots.push(id);
@@ -162,7 +160,6 @@ impl Plan {
         self.children.push(Vec::new());
         self.parent.push(parent);
         self.depth.push(depth);
-        self.path.push(path.clone());
         self.by_path.insert(path.clone(), id);
         let mut seen: Vec<(String, usize)> = Vec::new();
         for k in kids {
@@ -368,16 +365,113 @@ impl Delta {
     }
 }
 
-/// O par de `id` (de `after`) em `before`, pelo caminho estrutural.
-pub(crate) fn pair(before: &Plan, after: &Plan, id: NodeId) -> Option<NodeId> {
-    before.find_path(&after.path[id as usize])
+/// O que houve com um passo desde o plano anterior.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Change {
+    /// O mesmo passo, no mesmo lugar.
+    Same,
+    /// Outro passo no lugar (varredura que virou busca em índice): mudou o rótulo ou o `detail`.
+    Replaced,
+    /// Só existe no plano novo.
+    Added,
+    /// Só existia no plano anterior.
+    Removed,
 }
 
-/// Delta de cada nó de `after` contra o nó de mesmo caminho em `before`
-/// (`None` = nó sem par: operação nova).
+/// Os dois planos casados numa árvore só. Os ids do plano novo ficam como são; um passo que
+/// sumiu entra com `after.len() + id no plano anterior`.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Merged {
+    /// Par de cada nó do plano novo no anterior.
+    pub before: Vec<Option<NodeId>>,
+    pub roots: Vec<NodeId>,
+    /// Filhos por id da árvore casada (vazio nos ids que não aparecem).
+    pub children: Vec<Vec<NodeId>>,
+}
+
+/// Casa `before` com `after`, de cima para baixo. As raízes casam pela posição; os filhos de um
+/// par, primeiro pelo rótulo e `detail`, depois só pelo rótulo e, o que sobrar, na ordem (um
+/// passo trocado por outro). Quem fica sem par é novo ou sumiu, com tudo que há abaixo.
+pub(crate) fn merge(before: &Plan, after: &Plan) -> Merged {
+    let n = after.len() as NodeId;
+    let mut m = Merged { before: vec![None; after.len()], roots: Vec::new(), children: vec![Vec::new(); after.len() + before.len()] };
+    // O que não casar fica como está no plano de origem.
+    for id in after.ids() {
+        m.children[id as usize] = after.children(id).to_vec();
+    }
+    for id in before.ids() {
+        m.children[(n + id) as usize] = before.children(id).iter().map(|c| n + c).collect();
+    }
+    let by_place: Vec<Option<usize>> = (0..after.roots().len()).map(|k| (k < before.roots().len()).then_some(k)).collect();
+    m.roots = interleave(before.roots(), after.roots(), &by_place, n);
+    let mut stack: Vec<(NodeId, NodeId)> = before.roots().iter().copied().zip(after.roots().iter().copied()).collect();
+    while let Some((b, a)) = stack.pop() {
+        m.before[a as usize] = Some(b);
+        let (old, new) = (before.children(b), after.children(a));
+        let pairs = pair_siblings(before, after, old, new);
+        m.children[a as usize] = interleave(old, new, &pairs, n);
+        stack.extend(pairs.iter().zip(new).filter_map(|(p, &a)| p.map(|j| (old[j], a))));
+    }
+    m
+}
+
+/// Para cada um de `new`, a posição do par dele em `old`.
+fn pair_siblings(before: &Plan, after: &Plan, old: &[NodeId], new: &[NodeId]) -> Vec<Option<usize>> {
+    let mut pairs = vec![None; new.len()];
+    let mut free = vec![true; old.len()];
+    for with_detail in [true, false] {
+        let key = |n: &'_ PlanNode| (n.label.clone(), if with_detail { n.detail.clone() } else { String::new() });
+        let mut waiting: HashMap<(String, String), VecDeque<usize>> = HashMap::new();
+        for (j, &o) in old.iter().enumerate().filter(|(j, _)| free[*j]) {
+            waiting.entry(key(before.node(o))).or_default().push_back(j);
+        }
+        for (k, &a) in new.iter().enumerate() {
+            if pairs[k].is_none()
+                && let Some(j) = waiting.get_mut(&key(after.node(a))).and_then(VecDeque::pop_front)
+            {
+                pairs[k] = Some(j);
+                free[j] = false;
+            }
+        }
+    }
+    let mut left = (0..old.len()).filter(|&j| free[j]);
+    for p in pairs.iter_mut().filter(|p| p.is_none()) {
+        *p = left.next();
+    }
+    pairs
+}
+
+/// Os irmãos de `new` com os que sumiram de `old` no meio, cada um depois do vizinho de cima dele.
+fn interleave(old: &[NodeId], new: &[NodeId], pairs: &[Option<usize>], n: NodeId) -> Vec<NodeId> {
+    let mut place = vec![None; old.len()];
+    for (k, j) in pairs.iter().enumerate() {
+        if let Some(j) = j {
+            place[*j] = Some(k);
+        }
+    }
+    // `gone[k]`: os que sumiram e vão antes do k-ésimo de `new`.
+    let mut gone = vec![Vec::new(); new.len() + 1];
+    let mut at = 0;
+    for (j, &o) in old.iter().enumerate() {
+        match place[j] {
+            Some(k) => at = k + 1,
+            None => gone[at].push(n + o),
+        }
+    }
+    let mut out = Vec::with_capacity(old.len().max(new.len()));
+    for (k, g) in gone.into_iter().enumerate() {
+        out.extend(g);
+        out.extend(new.get(k));
+    }
+    out
+}
+
+/// Delta de cada nó de `after` contra o par dele em `before` (`None` = nó sem par: operação
+/// nova). Um passo trocado por outro no mesmo lugar compara com o que estava lá.
 pub fn compare(before: &Plan, after: &Plan, m: Metric) -> Vec<Option<Delta>> {
-    after
-        .ids()
-        .map(|id| pair(before, after, id).map(|b| Delta { before: before.value(b, m), after: after.value(id, m) }))
-        .collect()
+    deltas(before, after, &merge(before, after), m)
+}
+
+pub(crate) fn deltas(before: &Plan, after: &Plan, merged: &Merged, m: Metric) -> Vec<Option<Delta>> {
+    after.ids().zip(&merged.before).map(|(id, b)| b.map(|b| Delta { before: before.value(b, m), after: after.value(id, m) })).collect()
 }

@@ -4,9 +4,10 @@
 //! (amostra de até `MEASURE_SAMPLE` nós). Custo e tempo são barras que crescem da esquerda
 //! na célula, na escala do maior total; a métrica ativa usa `primary`, a outra `muted`.
 //! Com plano anterior, a coluna Δ mostra a variação colorida (`success` melhor,
-//! `destructive` pior).
+//! `destructive` pior); um passo trocado diz o que era, e os que sumiram ficam no lugar de onde
+//! saíram, apagados e sem contar na escala das barras.
 use crate::labels::labels;
-use super::plan::{bar_fraction, flame_layout, heat_color, BadgeTone, Metric, PlanBadge, PlanNode, Trend};
+use super::plan::{bar_fraction, flame_layout, heat_color, BadgeTone, Change, Metric, PlanBadge, PlanNode, Trend};
 use super::plan_state::PlanState;
 use crate::color::Color;
 use crate::components::basic::{Button, Component};
@@ -35,7 +36,7 @@ const BADGE_PAD: f32 = 6.0;
 const MEASURE_SAMPLE: usize = 2000;
 const BAR_W: f32 = 150.0;
 const ROWS_W: f32 = 80.0;
-const DELTA_W: f32 = 72.0;
+const DELTA_W: f32 = 84.0;
 
 type Lens<V> = Rc<dyn Fn(&mut V) -> &mut PlanState>;
 
@@ -180,6 +181,13 @@ impl<'a, V: 'static> TreeTable<'a, V> {
     }
 }
 
+/// "era Seq Scan em pedidos", se o passo tomou o lugar de outro.
+fn was(st: &PlanState, id: NodeId) -> Option<String> {
+    let b = st.before(id).filter(|_| st.change(id) == Some(Change::Replaced))?;
+    let name = if b.detail.is_empty() { b.label.clone() } else { format!("{} {}", b.label, b.detail) };
+    Some((labels().plan_was)(&name))
+}
+
 /// Célula com barra que cresce da esquerda e o valor por cima; sem valor, só "—".
 fn bar_cell<V: 'static>(t: &Theme, value: Option<f64>, max: f64, m: Metric, fill: impl Fn(f32) -> Color) -> Element<V> {
     let cell = div().relative().flex_shrink_0().w(BAR_W).h(PLAN_ROW_H - 8.0).mx(4.0).rounded(3.0).overflow_hidden();
@@ -213,22 +221,25 @@ impl<V: 'static> Component<V> for TreeTable<'_, V> {
         // Coluna da árvore: recuo + chevron + rótulo mais largo + detalhe + selos. As linhas de
         // detalhe passam por baixo das outras colunas: só alargam o conteúdo rolável.
         let xs = t.typography.xs;
-        let (tree_w, lines_w) = st.widths(size, |p| {
+        let gone = st.removed();
+        let (tree_w, lines_w) = st.widths(size, || {
             let (mut w, mut lines): (f32, f32) = (200.0, 0.0);
             let xw = |s: &str| if s.is_empty() { 0.0 } else { cx.measure_text(s, xs, None).width };
-            for id in p.ids().take(MEASURE_SAMPLE) {
-                let n = p.node(id);
+            for (id, depth) in p.ids().map(|id| (id, p.depth(id))).chain(gone.iter().copied()).take(MEASURE_SAMPLE) {
+                let Some(n) = st.node(id) else { continue };
                 let lw = cx.measure_text(&n.label, size, None).width;
                 let dw = if n.detail.is_empty() { 0.0 } else { cx.measure_text(&n.detail, xs, None).width + 8.0 };
                 let bw: f32 = n.badges.iter().map(|b| xw(&b.label) + 2.0 * BADGE_PAD + 8.0 + if b.hint.is_empty() { 0.0 } else { xw(&b.hint) + 6.0 }).sum();
-                let indent = p.depth(id) as f32 * INDENT + 20.0;
-                w = w.max(indent + lw + dw + bw + 16.0);
+                let ww = was(st, id).map_or(0.0, |s| xw(&s) + 8.0);
+                let indent = depth as f32 * INDENT + 20.0;
+                w = w.max(indent + lw + dw + ww + bw + 16.0);
                 lines = n.detail_lines.iter().fold(lines, |a, l| a.max(indent + xw(l) + 24.0));
             }
             (w, lines)
         });
         // Coluna que nó nenhum preenche some inteira.
-        let (has_cost, has_time, has_rows) = (p.has(Metric::Cost), p.has(Metric::Time), p.ids().any(|i| p.node(i).rows.is_some()));
+        let any = |f: fn(&PlanNode) -> bool| p.ids().chain(gone.iter().map(|g| g.0)).filter_map(|i| st.node(i)).any(f);
+        let (has_cost, has_time, has_rows) = (any(|n| n.cost.is_some()), any(|n| n.time_ms.is_some()), any(|n| n.rows.is_some()));
         let opt = |on: bool, w: f32| if on { w } else { 0.0 };
         let cols_w = tree_w + opt(has_cost, BAR_W + 8.0) + opt(has_time, BAR_W + 8.0) + opt(has_rows, ROWS_W) + opt(with_delta, DELTA_W) + 8.0;
         let total_w = cols_w.max(lines_w);
@@ -270,7 +281,9 @@ impl<V: 'static> Component<V> for TreeTable<'_, V> {
         for (i, r) in rows.iter().enumerate().take(range.end).skip(range.start) {
             let RowKind::Node { expandable, expanded, .. } = r.kind else { continue };
             let node: NodeId = r.id;
-            let n = p.node(node);
+            let Some(n) = st.node(node) else { continue };
+            let change = st.change(node);
+            let removed = change == Some(Change::Removed);
             let chev = if expandable {
                 let lens = self.lens.clone();
                 div().w(16.0).h(16.0).flex_shrink_0().items_center().justify_center().text_color(t.muted_foreground).cursor_pointer().child(icon(if expanded { "chevron-down" } else { "chevron-right" }).size(14.0)).on_click(move |v: &mut V, _, cx| {
@@ -284,12 +297,18 @@ impl<V: 'static> Component<V> for TreeTable<'_, V> {
             if Some(node) == hot {
                 label = label.text_color(t.warning).font_weight(600);
             }
-            let tone = node_tone(t, n);
+            let tone = node_tone(t, n).filter(|_| !removed);
             if let Some(c) = tone {
                 label = label.text_color(c);
             }
+            if removed {
+                label = label.text_color(t.muted_foreground);
+            }
             if !n.detail.is_empty() {
                 label = label.child(div().text_size(t.typography.xs).text_color(t.muted_foreground).font_weight(400).child(text(n.detail.clone())));
+            }
+            if let Some(s) = was(st, node) {
+                label = label.child(div().text_size(t.typography.xs).text_color(t.info).font_weight(400).child(text(s)));
             }
             for b in &n.badges {
                 label = label.child(badge_el(t, b));
@@ -298,6 +317,7 @@ impl<V: 'static> Component<V> for TreeTable<'_, V> {
             let fill = |active: bool, base: Color| {
                 let heat = self.heatmap && active;
                 move |frac: f32| match tone {
+                    _ if removed => off,
                     _ if heat => heat_color(t, frac),
                     Some(c) if active => c.alpha(0.35),
                     _ => base,
@@ -315,11 +335,13 @@ impl<V: 'static> Component<V> for TreeTable<'_, V> {
                     let s = n.rows.map_or_else(|| ABSENT.to_owned(), |r| r.to_string());
                     e.child(div().flex_shrink_0().w(ROWS_W).px(4.0).justify_end().text_color(t.muted_foreground).child(text(s)))
                 });
-            if let Some(d) = st.delta(node) {
-                let (s, c) = match d {
-                    Some(d) => (d.label(), trend_color(t, d.trend())),
-                    None => (labels().plan_new.to_owned(), t.info),
-                };
+            let mark = match st.delta(node) {
+                _ if removed => Some((labels().plan_removed.to_owned(), t.muted_foreground)),
+                Some(Some(d)) => Some((d.label(), trend_color(t, d.trend()))),
+                Some(None) => Some((labels().plan_new.to_owned(), t.info)),
+                None => None,
+            };
+            if let Some((s, c)) = mark {
                 line = line.child(div().flex_shrink_0().w(DELTA_W).px(4.0).justify_end().font_weight(600).text_color(c).child(text(s)));
             }
             let pick = self.lens.clone();

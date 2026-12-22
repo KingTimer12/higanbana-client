@@ -79,6 +79,8 @@ pub enum ChatPart {
 pub struct ChatMessage {
     pub role: ChatRole,
     source: String,
+    /// O texto aparece como foi escrito, sem ler markdown.
+    plain: bool,
     /// Respondendo ainda (streaming).
     pub streaming: bool,
     parts: Vec<ChatPart>,
@@ -90,9 +92,22 @@ pub struct ChatMessage {
 
 impl ChatMessage {
     pub fn new(role: ChatRole, md: &str) -> Self {
-        let mut m = Self { role, source: String::new(), streaming: false, parts: Vec::new(), texts: Vec::new(), outline: Cell::new(None) };
-        m.set_text(md);
+        Self::build(role, md, false)
+    }
+
+    /// Mensagem de texto puro: `*`, `#`, cercas de código e quebras de linha aparecem como estão.
+    pub fn plain(role: ChatRole, text: &str) -> Self {
+        Self::build(role, text, true)
+    }
+
+    fn build(role: ChatRole, text: &str, plain: bool) -> Self {
+        let mut m = Self { role, source: String::new(), plain, streaming: false, parts: Vec::new(), texts: Vec::new(), outline: Cell::new(None) };
+        m.set_text(text);
         m
+    }
+
+    pub fn is_plain(&self) -> bool {
+        self.plain
     }
 
     pub fn text(&self) -> &str {
@@ -107,10 +122,18 @@ impl ChatMessage {
         self.texts.get(k).map(|t| &t.1)
     }
 
-    /// Troca o markdown; só os trechos de texto que mudaram são reconvertidos.
+    /// Troca o texto; só os trechos que mudaram são reconvertidos.
     pub fn set_text(&mut self, md: &str) {
         self.source = md.to_owned();
         self.parts.clear();
+        if self.plain {
+            self.texts.clear();
+            if !md.trim().is_empty() {
+                self.texts.push((md.to_owned(), RichTextState::with_text(md).read_only(true)));
+                self.parts.push(ChatPart::Text(0));
+            }
+            return;
+        }
         let mut k = 0;
         for seg in split_segments(md) {
             match seg {
@@ -150,6 +173,7 @@ pub struct ChatState {
     /// velho, então não serve de medida.
     stale: RefCell<HashSet<usize>>,
     busy: bool,
+    plain_user: bool,
     pub(crate) following: Cell<bool>,
     pub(crate) last_offset: Cell<f32>,
     /// Documento vazio devolvido por `text_mut` quando o índice sumiu.
@@ -166,6 +190,7 @@ impl Default for ChatState {
             dirty: RefCell::default(),
             stale: RefCell::default(),
             busy: false,
+            plain_user: false,
             following: Cell::new(true),
             last_offset: Cell::new(0.0),
             scratch: RichTextState::new().read_only(true),
@@ -176,6 +201,26 @@ impl Default for ChatState {
 impl ChatState {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// O que o usuário escreve aparece como foi digitado, sem ler markdown (`ChatRole::User`;
+    /// as respostas continuam em markdown). Padrão: markdown nos dois.
+    pub fn plain_user(mut self, on: bool) -> Self {
+        self.set_plain_user(on);
+        self
+    }
+
+    /// `plain_user` num estado que já existe: refaz as mensagens do usuário.
+    pub fn set_plain_user(&mut self, on: bool) {
+        self.plain_user = on;
+        for i in 0..self.messages.len() {
+            let m = &mut self.messages[i];
+            if m.role == ChatRole::User && m.plain != on {
+                let text = std::mem::take(&mut m.source);
+                *m = ChatMessage::build(m.role, &text, on);
+                self.touch(i);
+            }
+        }
     }
 
     pub fn messages(&self) -> &[ChatMessage] {
@@ -193,7 +238,7 @@ impl ChatState {
     /// Mensagem pronta (não streaming).
     pub fn push(&mut self, role: ChatRole, md: &str) {
         self.stale.get_mut().insert(self.messages.len());
-        self.messages.push(ChatMessage::new(role, md));
+        self.messages.push(ChatMessage::build(role, md, self.plain_user && role == ChatRole::User));
         self.heights.get_mut().push(None);
     }
 

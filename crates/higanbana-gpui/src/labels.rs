@@ -113,6 +113,8 @@ pub struct Labels {
     pub collapse_nodes: &'static str,
     /// "novo" (nó sem par no plano anterior)
     pub plan_new: &'static str,
+    /// "sumiu" (nó que só o plano anterior tem)
+    pub plan_removed: &'static str,
     // Diff
     /// "Nada para comparar."
     pub diff_empty: &'static str,
@@ -171,6 +173,8 @@ pub struct Labels {
     pub equal_lines_fixed: fn(usize) -> String,
     /// `custo total {n}`
     pub total_cost: fn(&str) -> String,
+    /// "era Seq Scan em pedidos" (o passo que estava no lugar)
+    pub plan_was: fn(&str) -> String,
     /// `tempo total {n}`
     pub total_time: fn(&str) -> String,
     /// `{n} {}`
@@ -234,6 +238,7 @@ impl Labels {
             expand_nodes: "Abrir tudo",
             collapse_nodes: "Fechar tudo",
             plan_new: "novo",
+            plan_removed: "sumiu",
             diff_empty: "Nada para comparar.",
             diff_identical: "Sem diferenças.",
             diff_unified: "Unificado",
@@ -261,6 +266,7 @@ impl Labels {
             equal_lines: |n| format!("{n} linhas iguais (clique para expandir)"),
             equal_lines_fixed: |n| format!("{n} linhas iguais"),
             total_cost: |n| format!("custo total {n}"),
+            plan_was: |s| format!("era {s}"),
             total_time: |n| format!("tempo total {n}"),
             words: |n| format!("{n} {}", if n == 1 { "palavra" } else { "palavras" }),
             chars: |n| format!("{n} caracteres"),
@@ -319,6 +325,7 @@ impl Labels {
             expand_nodes: "Expand all",
             collapse_nodes: "Collapse all",
             plan_new: "new",
+            plan_removed: "removed",
             diff_empty: "Nothing to compare.",
             diff_identical: "No differences.",
             diff_unified: "Unified",
@@ -346,6 +353,7 @@ impl Labels {
             equal_lines: |n| format!("{n} equal lines (click to expand)"),
             equal_lines_fixed: |n| format!("{n} equal lines"),
             total_cost: |n| format!("total cost {n}"),
+            plan_was: |s| format!("was {s}"),
             total_time: |n| format!("total time {n}"),
             words: |n| format!("{n} {}", if n == 1 { "word" } else { "words" }),
             chars: |n| format!("{n} characters"),

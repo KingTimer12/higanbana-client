@@ -70,8 +70,9 @@ impl<'a, V: ?Sized> RenderCx<'a, V> {
     }
 
     /// Carrega de `tree` o que o `App` passa a cada render: rolagem, caixas
-    /// (`track_bounds`), hover e o tamanho da janela. Para renders fora do `App`
-    /// (benches, testes de layout).
+    /// (`track_bounds`), hover, arraste e o tamanho da janela. Para renders fora do `App`
+    /// (benches, testes de layout); [`testing::Headless`](crate::testing::Headless) faz isso e
+    /// também roda o que o render adiou.
     pub fn load_tree_state(&mut self, tree: &crate::tree::Tree<V>, viewport: crate::geometry::Size)
     where
         V: Sized,
@@ -79,6 +80,8 @@ impl<'a, V: ?Sized> RenderCx<'a, V> {
         (self.scroll, self.scroll_view, self.scroll_xy) = tree.scroll_info();
         self.bounds = tree.tracked_bounds();
         self.hovered = tree.hovered_ids();
+        self.drag = tree.drag_info();
+        self.file_drag = tree.file_drag_info();
         self.viewport = viewport;
     }
 

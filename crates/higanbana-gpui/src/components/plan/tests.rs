@@ -183,6 +183,70 @@ fn selos_dao_a_gravidade_do_no() {
     assert_eq!(n.tone(), Some(BadgeTone::Error));
 }
 
+/// `(rótulo, mudança, era)` de cada linha, na ordem da tela.
+fn changes(s: &PlanState) -> Vec<(String, Change, Option<String>)> {
+    s.rows().iter().map(|r| (s.node(r.id).unwrap().label.clone(), s.change(r.id).unwrap(), s.before(r.id).map(|b| b.label.clone()))).collect()
+}
+
+#[test]
+fn passo_trocado_compara_com_o_que_estava_no_lugar() {
+    let join = |l: PlanNode, r: PlanNode| PlanNode::new("Join", 100.0, None, None).child(l).child(r);
+    let scan = |l: &str, d: &str, c: f64| PlanNode::new(l, c, None, None).detail(d);
+    let mut s = PlanState::new(join(scan("Index Scan", "a", 5.0), scan("Seq Scan", "b", 30.0).child(scan("Filtro", "", 1.0))));
+    s.set_baseline(Some(join(scan("Seq Scan", "a", 50.0), scan("Seq Scan", "b", 30.0).child(scan("Filtro", "", 2.0)))));
+    assert_eq!(s.change(1), Some(Change::Replaced));
+    assert_eq!(s.before(1).map(|b| (b.label.as_str(), b.detail.as_str())), Some(("Seq Scan", "a")), "o de `b` já tem par");
+    assert_eq!(s.delta(1), Some(Some(Delta { before: 50.0, after: 5.0 })));
+    assert_eq!((s.change(2), s.change(3)), (Some(Change::Same), Some(Change::Same)));
+    assert_eq!(s.rows().len(), 4, "ninguém sumiu");
+    // Só trocou de alvo: também é outro passo.
+    s.set_plan(Some(scan("Seq Scan", "x", 1.0)));
+    s.set_baseline(Some(scan("Seq Scan", "y", 1.0)));
+    assert_eq!(s.change(0), Some(Change::Replaced));
+    s.set_baseline(None);
+    assert_eq!((s.change(0), s.before(0)), (None, None));
+}
+
+#[test]
+fn passos_que_sumiram_ficam_no_lugar_de_onde_sairam() {
+    let n = |l: &str| PlanNode::new(l, 1.0, None, None);
+    let mut s = PlanState::from_roots([n("Raiz").child(n("B")).child(n("D"))]);
+    s.set_baseline_roots([n("Raiz").child(n("A")).child(n("B")).child(n("C").child(n("C1"))).child(n("D")), n("Outra")]);
+    let got = changes(&s);
+    let labels: Vec<_> = got.iter().map(|c| (c.0.as_str(), c.1)).collect();
+    use Change::*;
+    assert_eq!(labels, [("Raiz", Same), ("A", Removed), ("B", Same), ("C", Removed), ("C1", Removed), ("D", Same), ("Outra", Removed)]);
+    assert_eq!(s.rows().iter().map(|r| r.depth).collect::<Vec<_>>(), [0, 1, 1, 1, 2, 1, 0]);
+    let c = s.rows()[3].id;
+    assert_eq!(s.delta(c), None);
+    // Fecha e abre como qualquer outro; "fechar tudo" e "abrir tudo" também o alcançam.
+    s.toggle(c);
+    assert_eq!(s.rows().len(), 6);
+    s.collapse_all();
+    assert_eq!(s.rows().len(), 2);
+    s.expand_all();
+    assert_eq!(s.rows().len(), 7);
+    // Escolhido, não vira um id que `plan()` não conhece.
+    s.tree.focus = Some(c);
+    assert_eq!((s.selected(), s.selected_node().map(|n| n.label.as_str())), (None, Some("C")));
+    s.toggle(0);
+    s.set_baseline(Some(n("Raiz")));
+    assert!(s.selected_node().is_none(), "o plano anterior mudou");
+    assert_eq!(s.rows().len(), 1, "o que o usuário fechou continua fechado");
+    s.set_baseline(None);
+    s.expand_all();
+    assert_eq!(s.rows().len(), 3);
+}
+
+#[test]
+fn plano_vazio_mostra_so_se_houver_plano() {
+    let mut s = PlanState::default();
+    s.set_baseline(Some(sample(1.0)));
+    assert!(s.is_empty(), "sem plano atual não há o que comparar");
+    s.set_plan(Some(sample(1.0)));
+    assert!(changes(&s).iter().all(|c| c.1 == Change::Same));
+}
+
 mod tela {
     use super::*;
     use crate::anim::Animator;
@@ -230,6 +294,23 @@ mod tela {
         assert_eq!(r.texts.iter().filter(|s| *s == "—").count(), 2, "custo e linhas do Scan");
         assert!(y_of(&t, "Scan") - y_of(&t, "Join") > PLAN_ROW_H + 2.0 * 17.0, "altura cabe os detalhes");
         assert!(y_of(&t, "c > 1") < y_of(&t, "Scan"));
+    }
+
+    #[test]
+    fn comparacao_mostra_o_que_sumiu_e_o_que_foi_trocado() {
+        let new = PlanNode::new("Join", 10.0, None, None).child(PlanNode::new("Index Scan", 1.0, None, None).detail("pedidos"));
+        let old = PlanNode::new("Join", 90.0, None, 3).child(PlanNode::new("Seq Scan", 80.0, None, None).detail("pedidos")).child(PlanNode::new("Hash", 5.0, None, 9));
+        let mut v = V { plan: PlanState::new(new).with_baseline(old) };
+        let mut t = Tree::new();
+        frame(&mut t, &v, table);
+        let r = paint(&t);
+        for s in ["era Seq Scan pedidos", "−99%", "Hash", "sumiu", "9"] {
+            assert!(r.texts.iter().any(|x| x == s), "{s}: {:?}", r.texts);
+        }
+        let p = crate::point(300.0, y_of(&t, "Hash") + 4.0);
+        t.mouse_down(p, MouseButton::Left, Modifiers::default(), &mut v, &mut EventCx::default());
+        assert_eq!((v.plan.selected(), v.plan.selected_node().map(|n| n.label.as_str())), (None, Some("Hash")));
+        frame(&mut t, &v, table);
     }
 
     #[test]
