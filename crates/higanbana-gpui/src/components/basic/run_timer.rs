@@ -71,11 +71,26 @@ impl RunTimerState {
 pub struct RunTimer<'a> {
     state: &'a RunTimerState,
     size: Option<f32>,
+    format: fn(Duration) -> String,
+    tick: Duration,
 }
 
 impl<'a> RunTimer<'a> {
     pub fn new(state: &'a RunTimerState) -> Self {
-        Self { state, size: None }
+        Self { state, size: None, format: format_elapsed, tick: RUN_TIMER_TICK }
+    }
+
+    /// Como escrever o tempo (padrão: `format_elapsed`, `mm:ss.d`). Função pura: vale também para
+    /// mostrar a mesma duração fora do cronômetro. Com precisão de segundos, combine com `.tick`.
+    pub fn format(mut self, f: fn(Duration) -> String) -> Self {
+        self.format = f;
+        self
+    }
+
+    /// Intervalo entre repinturas enquanto corre (padrão: `RUN_TIMER_TICK`, 100 ms).
+    pub fn tick(mut self, every: Duration) -> Self {
+        self.tick = every.max(Duration::from_millis(16));
+        self
     }
 
     /// Tamanho do texto em px (padrão: `typography.sm`).
@@ -90,11 +105,11 @@ impl<V: 'static> Component<V> for RunTimer<'_> {
         let now = cx.now();
         // Só corre quando há trecho em curso: em repouso nenhum redraw fica agendado.
         if self.state.is_running() {
-            cx.request_redraw_in(RUN_TIMER_TICK);
+            cx.request_redraw_in(self.tick);
         }
         let t = cx.theme();
         let (fg, muted, size) = (t.foreground, t.muted_foreground, self.size.unwrap_or(t.typography.sm));
         let color = if self.state.is_running() { fg } else { muted };
-        div().child(text(format_elapsed(self.state.elapsed(now))).font_family(CODE_FONT).text_size(size).text_color(color))
+        div().child(text((self.format)(self.state.elapsed(now))).font_family(CODE_FONT).text_size(size).text_color(color))
     }
 }
