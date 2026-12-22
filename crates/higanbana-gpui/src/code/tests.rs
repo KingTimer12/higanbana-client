@@ -397,3 +397,31 @@ fn font_zoom_is_clamped() {
     s.set_font_size(Some(1.0));
     assert_eq!(s.font_size(), Some(8.0));
 }
+
+/// Fichas de `text` sem pontuação nem operador.
+fn read(lang: &Language, text: &str) -> Vec<(TokenKind, String)> {
+    let mut toks = Vec::new();
+    lang.highlight(text, &mut toks);
+    toks.iter().filter(|t| !matches!(t.kind, TokenKind::Punctuation | TokenKind::Operator)).map(|t| (t.kind, text[t.start as usize..t.end as usize].to_owned())).collect()
+}
+
+#[test]
+fn membro_depois_do_ponto_nao_e_palavra_chave() {
+    let js = || Language::new("js").keywords(["new", "delete", "db"]).types(["Date"]).constants(["null"]);
+    let text = "db.new x . Date y.delete(1) [...new Date] null";
+    use TokenKind::*;
+    let kinds = |l: &Language| read(l, text).into_iter().map(|(k, _)| k).collect::<Vec<_>>();
+    assert_eq!(kinds(&js().plain_members(true)), [Keyword, Identifier, Identifier, Identifier, Identifier, Function, Number, Keyword, Type, Constant]);
+    assert_eq!(kinds(&js())[1], Keyword, "padrão igual ao de antes");
+}
+
+#[test]
+fn prefixo_marca_palavras_e_chaves_entre_aspas() {
+    let l = Language::new("mongo").strings(['"']).prefixed('$', TokenKind::Parameter);
+    use TokenKind::*;
+    let got = read(&l, r#"{ $match: 1, "$sum" : "$total", "a": $ }"#);
+    let got: Vec<_> = got.iter().map(|(k, s)| (*k, s.as_str())).collect();
+    assert_eq!(got, [(Parameter, "$match"), (Number, "1"), (Parameter, "\"$sum\""), (String, "\"$total\""), (String, "\"a\""), (Identifier, "$")]);
+    assert!(l.word_char('$'), "duplo clique e autocompletar pegam o prefixo");
+    assert!(!Language::new("x").word_char('$'));
+}

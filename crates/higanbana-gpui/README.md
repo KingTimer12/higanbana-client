@@ -315,7 +315,8 @@ and wide (CJK/emoji) characters are handled.
 
 - **Highlighting:** `Language` is a configurable lexer. Its builders are `keywords`, `types`,
   `functions`, `constants`, `line_comment`, `block_comment`, `strings`, `quoted_identifiers`,
-  `parameters`, `auto_pairs` and `word_chars`, and `Language::sql()` is ready-made. You can also
+  `parameters`, `auto_pairs`, `word_chars`, `plain_members` (`obj.word` is never a keyword) and
+  `prefixed('$', kind)` (`$operator`, also as a quoted key), and `Language::sql()` is ready-made. You can also
   implement the `Highlighter` trait. Colors come from `SyntaxTheme::from_theme`.
 - **Editing:**
   - undo/redo grouped by typing bursts, auto-pairs and auto-indent;
