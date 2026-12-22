@@ -4,6 +4,7 @@
 //! e cada barra é posicionada em porcentagem por `bar_span`. A altura anima com `cx.animate`
 //! (só quando os dados mudam; com `reduce_motion` vai direto). Passar o mouse destaca a barra e
 //! mostra o valor em cima dela.
+use crate::labels::labels;
 use crate::anim::Transition;
 use crate::components::basic::Component;
 use crate::cx::RenderCx;
@@ -79,7 +80,7 @@ pub struct BarChart {
 
 impl BarChart {
     pub fn new(id: impl Into<ElementId>, data: Vec<(Cow<'static, str>, f64)>) -> Self {
-        Self { id: id.into(), data, height: 200.0, negative: false, ticks: 4, empty: "Sem dados".into() }
+        Self { id: id.into(), data, height: 200.0, negative: false, ticks: 4, empty: labels().no_data.into() }
     }
 
     /// Altura total, rótulos incluídos (padrão 200).

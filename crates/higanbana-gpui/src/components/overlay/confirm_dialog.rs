@@ -1,5 +1,6 @@
 //! ConfirmDialog: pergunta curta de sim/não sobre um [`Dialog`] `Sm`, com botão
 //! destrutivo e, opcional, a caixa "Não perguntar de novo" cujo valor chega ao callback.
+use crate::labels::labels;
 use super::common::{sub, OnChange};
 use super::dialog::{Dialog, DialogSize};
 use crate::components::basic::{Button, Component};
@@ -34,14 +35,14 @@ impl<V: 'static> ConfirmDialog<V> {
         Self {
             id: id.into(),
             open,
-            title: "Tem certeza?".into(),
+            title: labels().confirm_title.into(),
             text: None,
-            confirm_label: "Confirmar".into(),
-            cancel_label: "Cancelar".into(),
+            confirm_label: labels().confirm.into(),
+            cancel_label: labels().cancel.into(),
             destructive: true,
             busy: false,
             dont_ask_again: None,
-            dont_ask_label: "Não perguntar de novo".into(),
+            dont_ask_label: labels().dont_ask_again.into(),
             on_dont_ask_again: None,
             on_confirm: None,
             on_cancel: None,

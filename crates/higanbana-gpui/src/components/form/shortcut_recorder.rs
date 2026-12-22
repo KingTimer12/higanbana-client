@@ -1,6 +1,7 @@
 //! ShortcutRecorder: campo que grava o próximo atalho com modificador e o mostra com `Kbd`.
 //! Clique ou Enter/Espaço começa a gravar; Escape cancela; Backspace/Delete limpa. Um atalho
 //! que já está em `taken` chama `on_conflict` e não muda o valor.
+use crate::labels::labels;
 use super::shortcut_state::{find_conflict, RecordOutcome, ShortcutRecorderState};
 use crate::components::basic::{focus_ring, Component, Kbd};
 use crate::cx::{EventCx, RenderCx};
@@ -35,8 +36,8 @@ impl<V: 'static> ShortcutRecorder<V> {
             id: id.into(),
             state: *state,
             lens: Rc::new(lens),
-            placeholder: "Nenhum".into(),
-            prompt: "Pressione o atalho…".into(),
+            placeholder: labels().shortcut_none.into(),
+            prompt: labels().shortcut_prompt.into(),
             taken: Rc::from(Vec::new()),
             width: 200.0,
             disabled: false,

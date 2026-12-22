@@ -1,5 +1,6 @@
 //! Estado do `ChatPanel`: mensagens, trechos (markdown × código), cache de alturas e
 //! a regra de seguir o fim. Tudo puro, testável sem árvore.
+use crate::labels::labels;
 use crate::components::list::Axis1D;
 use crate::rich::RichTextState;
 use std::cell::{Cell, RefCell};
@@ -149,7 +150,7 @@ impl Default for ChatState {
     fn default() -> Self {
         Self {
             messages: Vec::new(),
-            input: RichTextState::new().placeholder("Escreva uma mensagem…"),
+            input: RichTextState::new().placeholder(labels().chat_placeholder),
             heights: RefCell::new(Vec::new()),
             width: Cell::new(0.0),
             dirty_last: Cell::new(false),

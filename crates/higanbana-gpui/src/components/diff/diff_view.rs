@@ -4,6 +4,7 @@
 //! as palavras que mudaram mais fortes; realce de sintaxe por linha com um `Highlighter`
 //! (comentários de bloco que atravessam linhas não são vistos). Trechos iguais longos
 //! viram "⋯ N linhas iguais" e expandem no clique.
+use crate::labels::labels;
 use super::diff_state::{segments, DiffMode, DiffRow, DiffState, RowKind};
 use crate::code::{Highlighter, PlainText, SyntaxTheme, Token};
 use crate::color::Color;
@@ -58,8 +59,8 @@ impl<'a, V: 'static> DiffView<'a, V> {
             line_height: 20.0,
             font_size: 12.5,
             toolbar: true,
-            empty: "Nada para comparar.".into(),
-            identical: "Sem diferenças.".into(),
+            empty: labels().diff_empty.into(),
+            identical: labels().diff_identical.into(),
         }
     }
 
@@ -123,14 +124,14 @@ impl<'a, V: 'static> DiffView<'a, V> {
                     cx.notify();
                 })
         };
-        let unified = mode_btn("diff-unified", "Unificado", DiffMode::Unified, self.lens.clone()).render(cx);
-        let split = mode_btn("diff-split", "Lado a lado", DiffMode::Split, self.lens.clone()).render(cx);
+        let unified = mode_btn("diff-unified", labels().diff_unified, DiffMode::Unified, self.lens.clone()).render(cx);
+        let split = mode_btn("diff-split", labels().diff_split, DiffMode::Split, self.lens.clone()).render(cx);
         let (le, lc) = (self.lens.clone(), self.lens.clone());
-        let expand = Button::new(key("diff-expand"), "Expandir tudo").size(ComponentSize::Compact).variant(Variant::Ghost).on_click(move |v: &mut V, _, cx| {
+        let expand = Button::new(key("diff-expand"), labels().diff_expand).size(ComponentSize::Compact).variant(Variant::Ghost).on_click(move |v: &mut V, _, cx| {
             le(v).expand_all();
             cx.notify();
         });
-        let collapse = Button::new(key("diff-collapse"), "Recolher").size(ComponentSize::Compact).variant(Variant::Ghost).on_click(move |v: &mut V, _, cx| {
+        let collapse = Button::new(key("diff-collapse"), labels().diff_collapse).size(ComponentSize::Compact).variant(Variant::Ghost).on_click(move |v: &mut V, _, cx| {
             lc(v).collapse_all();
             cx.notify();
         });
@@ -233,7 +234,7 @@ impl<V: 'static> Component<V> for DiffView<'_, V> {
                         .px(num_w)
                         .text_color(muted)
                         .cursor_pointer()
-                        .child(text(format!("⋯ {hidden} linhas iguais (clique para expandir)")))
+                        .child(text(format!("⋯ {}", (labels().equal_lines)(hidden))))
                         .on_click(move |v: &mut V, _, cx| {
                             lens(v).expand(block);
                             cx.notify();

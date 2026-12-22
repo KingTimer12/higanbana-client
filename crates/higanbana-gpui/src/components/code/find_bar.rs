@@ -1,4 +1,5 @@
 //! Barra de busca/substituição do CodeEditor (Ctrl+F / Ctrl+H).
+use crate::labels::labels;
 use super::handlers::Shared;
 use crate::code::CodeEditorState;
 use crate::components::basic::{Button, Component};
@@ -25,15 +26,15 @@ where
     let key = |s: &str| ElementId::from((s, sh.id.0 as usize));
     let found = match (n, f.current()) {
         _ if f.query.is_empty() => String::new(),
-        (0, _) => "Sem resultados".into(),
+        (0, _) => labels().no_results.into(),
         (n, Some(c)) => format!("{} de {n}", c + 1),
-        (n, None) => format!("{n} encontrados"),
+        (n, None) => (labels().found)(n),
     };
     let lens = sh.lens.clone();
     let (l1, l2, l3, l4, l5, l6, l7, l8, l9) =
         (lens.clone(), lens.clone(), lens.clone(), lens.clone(), lens.clone(), lens.clone(), lens.clone(), lens.clone(), lens.clone());
     let query = Input::new(sh.find_id, &f.query, move |v: &mut V| &mut l1(v).find_mut().query)
-        .placeholder("Buscar")
+        .placeholder(labels().find)
         .width(220.0)
         .height(28.0)
         .on_change(move |v, _, _| l2(v).find_changed())
@@ -63,7 +64,7 @@ where
         cx.notify();
     });
     let replacing = f.is_replacing();
-    let more = toggle(key("code-find-more"), "Substituir", replacing).on_click(move |v, _, cx| {
+    let more = toggle(key("code-find-more"), labels().replace, replacing).on_click(move |v, _, cx| {
         let s = l8(v);
         let on = !s.find().is_replacing();
         s.set_replacing(on);
@@ -92,7 +93,7 @@ where
     if replacing {
         let (r1, r2, r3, r4) = (lens.clone(), lens.clone(), lens.clone(), lens.clone());
         let input = Input::new(key("code-replace"), &f.replacement, move |v: &mut V| &mut r1(v).find_mut().replacement)
-            .placeholder("Substituir por")
+            .placeholder(labels().replace_with)
             .width(220.0)
             .height(28.0)
             .on_submit(move |v, _, cx| {
@@ -100,11 +101,11 @@ where
                 cx.notify();
             })
             .render(cx);
-        let one = Button::new(key("code-replace-one"), "Substituir").size(ComponentSize::Compact).variant(Variant::Outline).disabled(n == 0).on_click(move |v, _, cx| {
+        let one = Button::new(key("code-replace-one"), labels().replace).size(ComponentSize::Compact).variant(Variant::Outline).disabled(n == 0).on_click(move |v, _, cx| {
             r3(v).replace_current();
             cx.notify();
         });
-        let all = Button::new(key("code-replace-all"), "Substituir tudo").size(ComponentSize::Compact).variant(Variant::Outline).disabled(n == 0).on_click(move |v, _, cx| {
+        let all = Button::new(key("code-replace-all"), labels().replace_all).size(ComponentSize::Compact).variant(Variant::Outline).disabled(n == 0).on_click(move |v, _, cx| {
             r4(v).replace_all();
             cx.notify();
         });

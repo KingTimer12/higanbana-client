@@ -1,6 +1,7 @@
 //! `ChatPanel`: lista virtualizada de mensagens com alturas medidas, markdown somente
 //! leitura, blocos de código com Copiar e "Inserir no editor", indicador digitando e
 //! entrada onde Enter envia.
+use crate::labels::labels;
 use super::chat_state::{dot_alpha, keep_following, ChatPart, ChatRole, ChatState};
 use crate::anim::{Easing, Transition};
 use crate::components::basic::{Button, Component, EmptyState};
@@ -51,7 +52,7 @@ impl<'a, V: 'static> ChatPanel<'a, V> {
             send: None,
             insert: None,
             stop: None,
-            empty_title: "Nenhuma mensagem".into(),
+            empty_title: labels().chat_empty.into(),
             empty_desc: None,
         }
     }
@@ -100,7 +101,7 @@ impl<'a, V: 'static> ChatPanel<'a, V> {
         let t = cx.theme();
         let code_owned: Rc<str> = code.into();
         let c = code_owned.clone();
-        let copy = Button::new(sub_i(sub_i(self.id, "copy", i), "p", j), "Copiar")
+        let copy = Button::new(sub_i(sub_i(self.id, "copy", i), "p", j), labels().copy)
             .size(ComponentSize::Compact)
             .variant(Variant::Ghost)
             .on_click(move |_: &mut V, _, cx| cx.clipboard_set_text(&c))
@@ -112,12 +113,12 @@ impl<'a, V: 'static> ChatPanel<'a, V> {
             .px(8.0)
             .py(2.0)
             .bg(t.muted)
-            .child(text(if lang.is_empty() { "código".to_owned() } else { lang.to_owned() }).text_size(t.typography.xs).text_color(t.muted_foreground))
+            .child(text(if lang.is_empty() { labels().code.to_owned() } else { lang.to_owned() }).text_size(t.typography.xs).text_color(t.muted_foreground))
             .child(div().flex_1())
             .child(copy);
         if let Some(f) = self.insert.clone() {
             let c = code_owned.clone();
-            let ins = Button::new(sub_i(sub_i(self.id, "insert", i), "p", j), "Inserir no editor")
+            let ins = Button::new(sub_i(sub_i(self.id, "insert", i), "p", j), labels().insert)
                 .size(ComponentSize::Compact)
                 .variant(Variant::Ghost)
                 .on_click(move |v: &mut V, _, cx| f(v, &c, cx))
@@ -245,9 +246,9 @@ impl<V: 'static> Component<V> for ChatPanel<'_, V> {
         let action = match (&self.stop, st.is_streaming()) {
             (Some(stop), true) => {
                 let stop = stop.clone();
-                Button::new(sub(id, "stop"), "Parar").variant(Variant::Outline).on_click(move |v: &mut V, _, cx| stop(v, cx)).render(cx)
+                Button::new(sub(id, "stop"), labels().stop).variant(Variant::Outline).on_click(move |v: &mut V, _, cx| stop(v, cx)).render(cx)
             }
-            (_, streaming) => Button::new(sub(id, "send"), "Enviar")
+            (_, streaming) => Button::new(sub(id, "send"), labels().send)
                 .disabled(streaming || st.input.text().trim().is_empty())
                 .on_click(move |v: &mut V, _, cx| submit(v, cx))
                 .render(cx),

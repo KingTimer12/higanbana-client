@@ -1,6 +1,7 @@
 //! FileField: caminho de arquivo num `Input` + botão "Procurar…" que chama o app
 //! (ele abre o seletor do SO e grava o caminho). Também aceita arquivo solto do SO
 //! (Explorer/Finder): o primeiro caminho vai para o campo e chega em `on_change`/`on_drop`.
+use crate::labels::labels;
 use super::input::Input;
 use crate::components::basic::{Button, Component};
 use crate::components::overlay::common::sub;
@@ -41,7 +42,7 @@ where
             state,
             lens,
             placeholder: None,
-            button: Cow::Borrowed("Procurar…"),
+            button: Cow::Borrowed(labels().browse),
             width: pct(100.0),
             disabled: false,
             invalid: false,

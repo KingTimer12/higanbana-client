@@ -581,6 +581,10 @@ let t = cx.animate_loop("pulse", Transition::ms(1000).easing(Easing::EaseInOut).
 - `Easing::Linear`, `EaseIn`, `EaseOut`, `EaseInOut` or `Custom(fn(f32) -> f32)`.
 - Implement `anim::Animatable` to animate your own types.
 - `cx.request_redraw_in(d)` schedules a rebuild (clocks, carousels) without a timer.
+- Component texts: the strings the components draw themselves (buttons, empty states, menus) are
+  Portuguese by default. `App::labels(Labels::en())` switches to English, and
+  `Labels { browse: "Pick…", ..Labels::en() }` overrides single texts. `labels::set` changes them
+  at runtime. A component's own method (`.empty(..)`, `.confirm_label(..)`) wins.
 - Reduced motion: by default the app follows the OS setting (`gfx::system_reduce_motion()`:
   "Show animations in Windows" off, or "Reduce motion" on macOS). `App::reduce_motion(bool)` fixes
   it instead, and `cx.set_reduce_motion(on)` in a handler overrides it (and stops following the OS).

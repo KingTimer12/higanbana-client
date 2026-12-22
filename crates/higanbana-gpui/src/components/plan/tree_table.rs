@@ -5,6 +5,7 @@
 //! na célula, na escala do maior total; a métrica ativa usa `primary`, a outra `muted`.
 //! Com plano anterior, a coluna Δ mostra a variação colorida (`success` melhor,
 //! `destructive` pior).
+use crate::labels::labels;
 use super::plan::{bar_fraction, flame_layout, heat_color, Metric, Trend};
 use super::plan_state::PlanState;
 use crate::color::Color;
@@ -61,7 +62,7 @@ pub(crate) fn trend_color(t: &Theme, tr: Trend) -> Color {
 
 impl<'a, V: 'static> TreeTable<'a, V> {
     pub fn new(id: impl Into<ElementId>, state: &'a PlanState, lens: impl Fn(&mut V) -> &mut PlanState + 'static) -> Self {
-        Self { id: id.into(), state, lens: Rc::new(lens), toolbar: true, heatmap: false, empty: "Sem plano. Rode um EXPLAIN.".into() }
+        Self { id: id.into(), state, lens: Rc::new(lens), toolbar: true, heatmap: false, empty: labels().plan_empty.into() }
     }
 
     /// Barra com Custo/Tempo e abrir/fechar tudo (padrão sim).
@@ -102,22 +103,22 @@ impl<'a, V: 'static> TreeTable<'a, V> {
                     cx.notify();
                 })
         };
-        let cost = metric_btn("plan-cost", "Custo", Metric::Cost, self.lens.clone()).render(cx);
-        let time = metric_btn("plan-time", "Tempo", Metric::Time, self.lens.clone()).render(cx);
+        let cost = metric_btn("plan-cost", labels().cost, Metric::Cost, self.lens.clone()).render(cx);
+        let time = metric_btn("plan-time", labels().time, Metric::Time, self.lens.clone()).render(cx);
         let (le, lc) = (self.lens.clone(), self.lens.clone());
-        let expand = Button::new(key("plan-expand"), "Abrir tudo").size(ComponentSize::Compact).variant(Variant::Ghost).on_click(move |v: &mut V, _, cx| {
+        let expand = Button::new(key("plan-expand"), labels().expand_nodes).size(ComponentSize::Compact).variant(Variant::Ghost).on_click(move |v: &mut V, _, cx| {
             le(v).expand_all();
             cx.notify();
         });
-        let collapse = Button::new(key("plan-collapse"), "Fechar tudo").size(ComponentSize::Compact).variant(Variant::Ghost).on_click(move |v: &mut V, _, cx| {
+        let collapse = Button::new(key("plan-collapse"), labels().collapse_nodes).size(ComponentSize::Compact).variant(Variant::Ghost).on_click(move |v: &mut V, _, cx| {
             lc(v).collapse_all();
             cx.notify();
         });
         let p = st.plan();
         let m = st.metric();
         let summary = p.roots().first().map_or(String::new(), |&r| match m {
-            Metric::Cost => format!("custo total {}", fmt_num(p.value(r, m))),
-            Metric::Time => format!("tempo total {}", fmt_ms(p.value(r, m))),
+            Metric::Cost => (labels().total_cost)(&fmt_num(p.value(r, m))),
+            Metric::Time => (labels().total_time)(&fmt_ms(p.value(r, m))),
         });
         div()
             .flex_row()
@@ -196,10 +197,10 @@ impl<V: 'static> Component<V> for TreeTable<'_, V> {
             .h(PLAN_ROW_H)
             .text_size(t.typography.xs)
             .text_color(t.muted_foreground)
-            .child(div().flex_shrink_0().w(tree_w).px(8.0).child(text("Operação")))
-            .child(head_cell(BAR_W + 8.0, "Custo"))
-            .child(head_cell(BAR_W + 8.0, "Tempo"))
-            .child(head_cell(ROWS_W, "Linhas"));
+            .child(div().flex_shrink_0().w(tree_w).px(8.0).child(text(labels().operation)))
+            .child(head_cell(BAR_W + 8.0, labels().cost))
+            .child(head_cell(BAR_W + 8.0, labels().time))
+            .child(head_cell(ROWS_W, labels().rows));
         if with_delta {
             header = header.child(head_cell(DELTA_W, "Δ"));
         }
@@ -274,7 +275,7 @@ pub struct FlameGraph<'a> {
 
 impl<'a> FlameGraph<'a> {
     pub fn new(id: impl Into<ElementId>, state: &'a PlanState) -> Self {
-        Self { id: id.into(), state, min_w: 0.002, empty: "Sem plano.".into() }
+        Self { id: id.into(), state, min_w: 0.002, empty: labels().flame_empty.into() }
     }
 
     /// Fração mínima da largura para desenhar um nó (padrão 0,2%).

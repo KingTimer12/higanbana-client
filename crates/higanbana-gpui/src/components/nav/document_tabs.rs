@@ -13,6 +13,7 @@
 //!
 //! Tudo anima pelo `Animator` (respeita `reduce_motion`); em repouso não há frames.
 //! O fechar passa por `on_close`, que pode vetar (ex.: documento não salvo).
+use crate::labels::labels;
 use super::doc_tabs_state::{drag_shift, DocTabsState, TabId};
 use crate::anim::Transition;
 use crate::components::basic::{Component, Spinner};
@@ -680,8 +681,8 @@ fn all_tabs<V: 'static>(cx: &mut RenderCx<'_, V>, h: &Hooks<V>, st: &DocTabsStat
     let combo = Combobox::new(DocumentTabs::<V>::all_id(h.id), &st.all, move |v: &mut V| &mut l(v).all)
         .trigger(trigger)
         .items(items)
-        .search_placeholder("Buscar abas…")
-        .empty("Nenhuma aba")
+        .search_placeholder(labels().tabs_search)
+        .empty(labels().tabs_none)
         .panel_width(260.0)
         .on_query(move |v: &mut V, q: &str, cx| {
             lq(v).all_query = q.trim().to_lowercase();
@@ -707,16 +708,16 @@ fn menu<V: 'static>(cx: &mut RenderCx<'_, V>, h: &Hooks<V>, st: &DocTabsState, t
         let pinned = st.is_pinned(tid);
         let title = titles.get(&tid).map(|t| t.to_string()).unwrap_or_default();
         m = m
-            .item(MenuItem::action("Fechar", move |v: &mut V, cx| h1.close(v, tid, cx)).icon("x"))
+            .item(MenuItem::action(labels().tab_close, move |v: &mut V, cx| h1.close(v, tid, cx)).icon("x"))
             .item(
-                MenuItem::action("Fechar outras", move |v: &mut V, cx| {
+                MenuItem::action(labels().tab_close_others, move |v: &mut V, cx| {
                     let ids = (h2.lens)(v).others_of(tid);
                     h2.close_many(v, ids, tid, cx);
                 })
                 .disabled(st.others_of(tid).is_empty()),
             )
             .item(
-                MenuItem::action("Fechar à direita", move |v: &mut V, cx| {
+                MenuItem::action(labels().tab_close_right, move |v: &mut V, cx| {
                     let s = (h3.lens)(v);
                     let ids = s.right_of(tid);
                     let keep = if s.active.is_some_and(|a| ids.contains(&a)) { tid } else { s.active.unwrap_or(tid) };
@@ -725,8 +726,8 @@ fn menu<V: 'static>(cx: &mut RenderCx<'_, V>, h: &Hooks<V>, st: &DocTabsState, t
                 .disabled(st.right_of(tid).is_empty()),
             )
             .item(MenuItem::separator())
-            .item(MenuItem::action(if pinned { "Desafixar" } else { "Fixar" }, move |v: &mut V, cx| h4.pin(v, tid, !pinned, cx)).icon("pin"))
-            .item(MenuItem::action("Renomear", move |v: &mut V, cx| {
+            .item(MenuItem::action(if pinned { labels().tab_unpin } else { labels().tab_pin }, move |v: &mut V, cx| h4.pin(v, tid, !pinned, cx)).icon("pin"))
+            .item(MenuItem::action(labels().tab_rename, move |v: &mut V, cx| {
                 (h5.lens)(v).start_rename(tid, &title);
                 cx.notify();
             }));

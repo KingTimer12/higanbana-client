@@ -1,5 +1,6 @@
 //! Camadas do CodeEditor: lista de autocompletar (ancorada no começo da palavra),
 //! dica do mouse e assinatura (acima do cursor).
+use crate::labels::labels;
 use super::handlers::Shared;
 use super::{CodeEditorColors, KindStyleFn};
 use crate::code::{CodeEditorState, CompletionKind};
@@ -119,7 +120,7 @@ where
         .text_size(10.5)
         .text_color(t.muted_foreground)
         .whitespace_nowrap()
-        .child(if st.completion_loading() { text("Carregando…") } else { text("") })
+        .child(if st.completion_loading() { text(labels().loading) } else { text("") })
         .child(text("↵ inserir   ↑↓ escolher   esc fechar"));
     let card = div()
         .w(width)

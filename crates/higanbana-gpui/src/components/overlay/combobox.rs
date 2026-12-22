@@ -2,6 +2,7 @@
 //! recebe a busca (`on_query`, como no `Command`) e manda só os itens que casam.
 //! Itens têm valor, ícone e descrição; `.create(|q| rótulo)` oferece criar o que foi digitado.
 //! Serve também como seletor genérico (ex.: "todas as abas" das `DocumentTabs`) via `.trigger`.
+use crate::labels::labels;
 use super::combobox_state::{show_create, ComboboxState};
 use super::common::{panel, ring, sub, sub_i};
 use crate::components::basic::Component;
@@ -138,7 +139,7 @@ impl<'a, V: 'static> Combobox<'a, V> {
             items: Vec::new(),
             placeholder: Cow::Borrowed("Selecione..."),
             search_placeholder: Cow::Borrowed("Buscar..."),
-            empty: Cow::Borrowed("Nenhum resultado"),
+            empty: Cow::Borrowed(labels().nothing_found),
             width: 220.0,
             panel_width: None,
             max_height: 260.0,

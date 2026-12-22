@@ -1,4 +1,5 @@
 //! Barra "ir para linha" do CodeEditor (Ctrl+G): `linha` ou `linha:coluna`.
+use crate::labels::labels;
 use super::handlers::Shared;
 use crate::code::CodeEditorState;
 use crate::components::basic::Component;
@@ -38,9 +39,9 @@ where
         .flex_shrink_0()
         .text_size(t.typography.xs)
         .text_color(t.muted_foreground)
-        .child(text("Ir para linha"))
+        .child(text(labels().goto_line))
         .child(input)
-        .child(text(format!("1 a {lines}")))
+        .child(text((labels().line_range)(lines)))
         .on_key_down(move |v, ev, cx| {
             if ev.key != Key::Escape {
                 return;

@@ -1,6 +1,7 @@
 //! TextArea (shadcn): texto de várias linhas com quebra, que cresce com o conteúdo
 //! entre `rows` e `max_rows` (depois rola), contador de caracteres, erro e envio por
 //! Ctrl+Enter (ou Enter, com `submit_on_enter`, e Shift+Enter quebra a linha).
+use crate::labels::labels;
 use super::style::{disabled_look, ring};
 use crate::color::Color;
 use crate::components::basic::Component;
@@ -210,7 +211,7 @@ where
         let n = self.state.char_count();
         let label = match max {
             Some(m) => format!("{n}/{m}"),
-            None => format!("{n} caracteres"),
+            None => (labels().chars)(n),
         };
         let over = max.is_some_and(|m| n >= m);
         div()

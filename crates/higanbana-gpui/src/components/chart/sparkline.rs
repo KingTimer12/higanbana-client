@@ -9,6 +9,7 @@
 //! `animate_value` (a forma não muda durante o deslize, então o cache do polígono vale).
 //! Com `reduce_motion` o deslize vai direto ao fim. Em repouso nada anima.
 //! Sem a feature `shaders` sobra só a área, um pouco mais forte.
+use crate::labels::labels;
 use crate::color::Color;
 use crate::components::basic::Component;
 use crate::cx::RenderCx;
@@ -176,7 +177,7 @@ pub struct Sparkline<'a> {
 
 impl<'a> Sparkline<'a> {
     pub fn new(id: impl Into<ElementId>, state: &'a SparklineState) -> Self {
-        Self { id: id.into(), state, width: None, height: 32.0, line_width: 1.5, color: None, area: true, empty: "Sem dados".into() }
+        Self { id: id.into(), state, width: None, height: 32.0, line_width: 1.5, color: None, area: true, empty: labels().no_data.into() }
     }
 
     /// Largura fixa (padrão: ocupa a largura do pai).

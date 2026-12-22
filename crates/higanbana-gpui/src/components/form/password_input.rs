@@ -4,6 +4,7 @@
 //! Segurança: o buffer é secreto (`TextInputState::secret`), copiar/recortar ficam
 //! bloqueados enquanto mascarado e, com o foco no campo, o runner liga o modo secreto
 //! da janela (sem IME no Win32, `EnableSecureEventInput` no macOS).
+use crate::labels::labels;
 use super::input::Input;
 use super::password_state::{PasswordState, Strength};
 use crate::anim::Transition;
@@ -213,7 +214,7 @@ impl<V: 'static> Component<V> for PasswordInput<'_, V> {
         if caps {
             let ic = div().w(24.0).h(24.0).items_center().justify_center().child(crate::icon::icon("arrow-big-up").size(14.0).text_color(theme.warning));
             let lens = self.lens.clone();
-            let tip = Tooltip::new(sub(id, "caps"), &st.caps_tip, move |v: &mut V| &mut lens(v).caps_tip, ic, "Caps Lock ativado").render(cx);
+            let tip = Tooltip::new(sub(id, "caps"), &st.caps_tip, move |v: &mut V| &mut lens(v).caps_tip, ic, labels().caps_lock_on).render(cx);
             suffix = suffix.child(tip);
         }
         if let (true, Some(f)) = (saved_empty, self.on_forget) {

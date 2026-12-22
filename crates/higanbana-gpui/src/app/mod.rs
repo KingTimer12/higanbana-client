@@ -92,6 +92,13 @@ impl App {
         self
     }
 
+    /// Textos dos componentes (padrão: português). `App::new().labels(Labels::en())` troca para
+    /// inglês. Vale na hora: chamar antes de criar estados que guardam texto (ex.: `ChatState`).
+    pub fn labels(self, labels: crate::labels::Labels) -> Self {
+        crate::labels::set(labels);
+        self
+    }
+
     /// Pasta com fontes (.ttf/.otf) que o app usa sem instalar no Windows.
     /// Pasta ausente é ignorada; se a família do tema faltar, cai no Segoe UI.
     pub fn fonts_dir(mut self, dir: impl Into<std::path::PathBuf>) -> Self {

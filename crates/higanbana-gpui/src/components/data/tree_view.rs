@@ -9,6 +9,7 @@
 //! entrando por opacidade e deslocamento (sem animar altura, que deslocaria a lista
 //! uniforme inteira), ponto de status pulsando enquanto conecta e mola até a cor final,
 //! e o pulso do `Skeleton` na linha "Carregando". Em repouso nada pede quadros.
+use crate::labels::labels;
 use super::selection::Mode;
 use super::tree_state::{index_of, match_span, Children, DropPosition, FlatRow, NodeId, RowKind, TreeKey, TreeState};
 use crate::anim::Transition;
@@ -299,7 +300,7 @@ impl<V: 'static> Component<V> for TreeView<'_, V> {
         };
 
         let body = if n == 0 {
-            let msg = self.empty.take().unwrap_or_else(|| text(if st.filter().is_empty() { "Vazio" } else { "Nada encontrado" }).text_color(t.muted_foreground));
+            let msg = self.empty.take().unwrap_or_else(|| text(if st.filter().is_empty() { labels().empty } else { labels().no_matches }).text_color(t.muted_foreground));
             div().size_full().items_center().justify_center().child(msg)
         } else {
             VirtualList::uniform(list_id, n, TREE_ROW_H).overscan(0.25).render(cx, |i, cx| self.row(cx, &c, i))
@@ -384,15 +385,15 @@ impl<V: 'static> TreeView<'_, V> {
             RowKind::Node { expandable, expanded, .. } => self.node_row(cx, c, el, row, expandable, expanded),
             RowKind::Loading => {
                 let sk = Skeleton::new(node_key(c.id, "loading", row.id)).w(120.0).h(10.0).render(cx);
-                el.pl(pad + 22.0).child(sk).child(text("Carregando…").text_size(t.typography.xs).text_color(t.muted_foreground))
+                el.pl(pad + 22.0).child(sk).child(text(labels().loading).text_size(t.typography.xs).text_color(t.muted_foreground))
             }
             RowKind::Error => {
                 let msg = match (self.children)(row.id) {
                     Children::Error(m) if !m.is_empty() => m.to_owned(),
-                    _ => "Falha ao carregar".to_owned(),
+                    _ => labels().load_failed.to_owned(),
                 };
                 let (f, node) = (c.on_retry.clone(), row.id);
-                let retry = text("Tentar de novo").text_color(t.link).cursor_pointer().on_click(move |v: &mut V, _, cx| {
+                let retry = text(labels().retry).text_color(t.link).cursor_pointer().on_click(move |v: &mut V, _, cx| {
                     if let Some(f) = &f {
                         f(v, node, cx);
                         cx.notify();
@@ -416,7 +417,7 @@ impl<V: 'static> TreeView<'_, V> {
                     }
                 })
                 .child(icon("ellipsis").size(14.0))
-                .child(text(format!("Carregar mais ({more})")))
+                .child(text((labels().load_more)(more)))
             }
         }
     }

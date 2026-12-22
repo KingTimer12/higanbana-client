@@ -9,6 +9,7 @@
 //! célula sai de `index_at` nos dois eixos. Em repouso nada é reconstruído; só o flash
 //! de linha inserida, a seta de ordenação, a sombra do cabeçalho e o retângulo da célula
 //! ativa pedem quadros, e só enquanto animam.
+use crate::labels::labels;
 use super::cells::{cell_tint, content as cell_content, row_tint, CellContent, CellStyle, RowStyle};
 use super::columns::{self, Align, GridColumn, DRAG_MIN, FIT_SAMPLE};
 use super::edit::{editor, CellText, EditHooks, Editable, Lens, OnEdit};
@@ -340,7 +341,7 @@ impl<V: 'static> Component<V> for DataGrid<'_, V> {
         let content = self.pointer(content, &cols, rh, n_rows, n_cols, links, hooks.clone());
         let mut body = scroll_xy(body_id).track_bounds().rerender_on_scroll().flex_1().h_full().min_w(0.0).child(content);
         if n_rows == 0 && !self.loading {
-            let msg = self.empty.take().unwrap_or_else(|| text("Sem linhas").text_color(t.muted_foreground));
+            let msg = self.empty.take().unwrap_or_else(|| text(labels().no_rows).text_color(t.muted_foreground));
             body = div().flex_1().h_full().items_center().justify_center().child(msg);
         }
 
