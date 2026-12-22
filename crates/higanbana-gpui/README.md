@@ -553,7 +553,8 @@ App::new().icons(IconSet::new().add("logo", include_bytes!("../assets/logo.svg")
 
 The built-in set covers the Lucide icons the apps use, in kebab-case: `"arrow-left"`,
 `"chevron-down"`, `"circle-check"`, `"volume-2"` and so on (see `icons/lucide`). Related functions
-are `IconSet::lucide()`, `icon::exists(name)` and `icon::register(set)`.
+are `IconSet::lucide()`, `icon::exists(name)` and `icon::register(set)`. An unknown name draws an
+empty box; debug builds also report it once per name on stderr.
 
 ## Animation
 
