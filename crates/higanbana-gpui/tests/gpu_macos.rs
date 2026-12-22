@@ -277,7 +277,80 @@ mod cases {
         assert!(t.elapsed() < Duration::from_secs(1), "prazo respeitado: {:?}", t.elapsed());
     }
 
+    #[link(name = "objc")]
+    unsafe extern "C" {
+        fn objc_getClass(name: *const std::ffi::c_char) -> *mut std::ffi::c_void;
+        fn sel_registerName(name: *const std::ffi::c_char) -> *mut std::ffi::c_void;
+        fn objc_msgSend();
+    }
+
+    type Id = *mut std::ffi::c_void;
+
+    /// `[obj sel]` sem argumentos, devolvendo um ponteiro.
+    fn send(obj: Id, sel: &std::ffi::CStr) -> Id {
+        // SAFETY: só seletores sem argumento que devolvem objeto, na thread principal; `nil`
+        // como receptor é válido e devolve `nil`.
+        unsafe {
+            let f: extern "C" fn(Id, Id) -> Id = std::mem::transmute(objc_msgSend as *const ());
+            f(obj, sel_registerName(sel.as_ptr()))
+        }
+    }
+
+    /// `[obj sel:arg]` sem retorno.
+    fn send1(obj: Id, sel: &std::ffi::CStr, arg: Id) {
+        // SAFETY: como em `send`, com um argumento de objeto.
+        unsafe {
+            let f: extern "C" fn(Id, Id, Id) = std::mem::transmute(objc_msgSend as *const ());
+            f(obj, sel_registerName(sel.as_ptr()), arg)
+        }
+    }
+
+    /// O seletor assíncrono do `rfd` abre como folha da janela, com o laço livre; antes ele via
+    /// `NSApp.isRunning` falso e bloqueava dentro do handler.
+    pub fn seletor_assincrono_nao_trava_o_laco() {
+        let ctx = setup();
+        let win = window(&ctx);
+        while win.poll_event().is_some() {}
+        // Se cair no modo que bloqueia, `pick_file` não volta: melhor falhar que ficar preso.
+        let opened = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let seen = opened.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(20));
+            if !seen.load(std::sync::atomic::Ordering::SeqCst) {
+                eprintln!("o seletor travou o laço");
+                std::process::exit(1);
+            }
+        });
+        let picked = rfd::AsyncFileDialog::new().pick_file();
+        opened.store(true, std::sync::atomic::Ordering::SeqCst);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tx.send(pollster::block_on(picked).map(|f| f.path().to_owned())));
+        // SAFETY: a classe existe, o AppKit está carregado.
+        let app = send(unsafe { objc_getClass(c"NSApplication".as_ptr()) }, c"sharedApplication");
+        let sheet = || {
+            let windows = send(app, c"windows");
+            // Só a janela do teste tem folha.
+            let e = send(windows, c"objectEnumerator");
+            std::iter::from_fn(|| Some(send(e, c"nextObject")).filter(|w| !w.is_null())).map(|w| send(w, c"attachedSheet")).find(|s| !s.is_null())
+        };
+        let end = Instant::now() + Duration::from_secs(15);
+        let (mut turns, mut answer) = (0, None);
+        while answer.is_none() && Instant::now() < end {
+            let _ = win.wait_event_timeout(Duration::from_millis(20)).unwrap();
+            turns += 1;
+            if turns >= 10
+                && let Some(s) = sheet()
+            {
+                send1(s, c"cancel:", std::ptr::null_mut());
+            }
+            answer = rx.try_recv().ok();
+        }
+        assert_eq!(answer, Some(None), "cancelar responde `None`");
+        assert!(turns >= 10, "o laço andou com o seletor aberto");
+    }
+
     pub const ALL: &[(&str, fn())] = &[
+        ("seletor_assincrono_nao_trava_o_laco", seletor_assincrono_nao_trava_o_laco),
         ("layout_is_drawn_at_logical_positions", layout_is_drawn_at_logical_positions),
         ("image_element_and_overflow_clip", image_element_and_overflow_clip),
         ("quad_covers_parent_text_via_layer", quad_covers_parent_text_via_layer),

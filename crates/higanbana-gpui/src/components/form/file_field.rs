@@ -97,14 +97,16 @@ where
     ///
     /// ```ignore
     /// .on_browse_async(|_, reply, _| {
-    ///     std::thread::spawn(move || reply.send(rfd::FileDialog::new().pick_file()));
+    ///     let picked = rfd::AsyncFileDialog::new().pick_file();
+    ///     std::thread::spawn(move || {
+    ///         reply.send(pollster::block_on(picked).map(|f| f.path().to_owned()));
+    ///     });
     /// })
     /// ```
     ///
-    /// Assim serve no Windows e no Linux. No macOS os painéis só abrem na thread principal, e o
-    /// `rfd` (mesmo o `AsyncFileDialog`) exige `NSApp.isRunning()`, falso aqui porque o laço de
-    /// eventos é o da lib: fora da principal ele entra em pânico e nela bloqueia. Lá, abra um
-    /// `NSOpenPanel` com `beginWithCompletionHandler:` e responda no bloco, ou use `on_browse`.
+    /// Crie o diálogo no próprio handler, como acima, e só espere por ele em outra thread: no
+    /// macOS os painéis nascem na thread principal (este abre como folha da janela, que continua
+    /// desenhando). O `rfd::FileDialog` síncrono trava a janela lá, mesmo chamado de outra thread.
     pub fn on_browse_async(mut self, f: impl Fn(&mut V, Responder<Option<PathBuf>>, &mut EventCx) + 'static) -> Self {
         self.on_browse_async = Some(Rc::new(f));
         self

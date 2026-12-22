@@ -595,6 +595,19 @@ static NSString* plain(id s) { return [s isKindOfClass:[NSAttributedString class
 
 static HGAppDelegate* g_app_delegate;
 
+/* Alguém está despachando eventos (`pump`), com janela aberta. */
+static int g_pumping;
+
+/* O laço é nosso (`pump`), não o `[NSApp run]`, então o AppKit diria que o app não está rodando.
+ * Quem abre um painel como sheet pergunta isso antes (o `rfd` cai no modo que bloqueia, ou entra
+ * em pânico fora da thread principal), e a resposta certa é sim: há quem despache os eventos. */
+@interface HGApplication : NSApplication
+@end
+
+@implementation HGApplication
+- (BOOL)isRunning { return g_pumping || [super isRunning]; }
+@end
+
 static void build_menu(void) {
     NSMenu* bar = [[NSMenu alloc] init];
     NSMenuItem* app_item = [[NSMenuItem alloc] init];
@@ -615,7 +628,7 @@ static void ensure_app(void) {
     static int done;
     if (done) return;
     done = 1;
-    [NSApplication sharedApplication];
+    [HGApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
     g_app_delegate = [[HGAppDelegate alloc] init];
     NSApp.delegate = g_app_delegate;
@@ -746,6 +759,7 @@ void hg_window_destroy(hg_window* win) {
         view_of(win).hg = NULL;
         for (hg_window** p = &win->ctx->windows; *p; p = &(*p)->next)
             if (*p == win) { *p = win->next; break; }
+        if (!win->ctx->windows) g_pumping = 0;
         win->ctx->backend->detach(win->ctx, win);
         show_cursor(win);
         w.delegate = nil;
@@ -780,6 +794,7 @@ static void drain_wake(hg_window* win) {
 
 /* Despacha eventos do AppKit até `win` ter algo na fila ou `until` passar (nil = não espera). */
 static void pump(hg_window* win, NSDate* until) {
+    g_pumping = 1;
     drain_wake(win);
     while (win->events.count == 0) {
         @autoreleasepool {
