@@ -1,5 +1,5 @@
 //! `PlanState`: o plano, a expansão (via `TreeState`), a métrica e a comparação.
-use super::plan::{compare, pair, Delta, Metric, Plan, PlanNode};
+use super::plan::{deltas, merge, Change, Delta, Merged, Metric, Plan, PlanNode};
 use super::tree_table::{DETAIL_LINE_H, PLAN_ROW_H};
 use crate::components::data::{Children, FlatRow, NodeId, RowKind, TreeKey, TreeState};
 use crate::components::list::Axis1D;
@@ -11,6 +11,8 @@ use std::rc::Rc;
 pub struct PlanState {
     plan: Plan,
     baseline: Option<Plan>,
+    /// Os dois planos numa árvore só (vazio se falta um deles).
+    merged: Merged,
     /// Por nó: `None` sem comparação possível (valor ausente), `Some(None)` nó novo.
     deltas: Vec<Option<Option<Delta>>>,
     metric: Metric,
@@ -52,7 +54,6 @@ impl PlanState {
     /// Troca o plano por outro com qualquer número de raízes (nenhuma limpa).
     pub fn set_roots(&mut self, roots: impl IntoIterator<Item = PlanNode>) {
         self.plan = Plan::from_roots(roots);
-        self.generation += 1;
         // Os ids são posições: os do plano antigo não valem no novo.
         self.tree.clear_selection();
         self.tree.focus = None;
@@ -64,18 +65,39 @@ impl PlanState {
         if !self.plan.has(self.metric) && self.plan.has(other) {
             self.metric = other;
         }
+        self.rematch();
         self.expand_all();
-        self.recompare();
     }
 
+    /// Troca o plano anterior (`None` tira a comparação). Os passos que só ele tem aparecem na
+    /// `TreeTable`, abertos, no lugar de onde saíram.
     pub fn set_baseline(&mut self, before: Option<PlanNode>) {
-        self.baseline = before.map(Plan::new);
-        self.recompare();
+        self.replace_baseline(before.map(Plan::new));
     }
 
     /// Plano anterior com várias raízes (a raiz k compara com a raiz k). Vazio tira a comparação.
     pub fn set_baseline_roots(&mut self, before: impl IntoIterator<Item = PlanNode>) {
-        self.baseline = Some(Plan::from_roots(before)).filter(|p| !p.is_empty());
+        self.replace_baseline(Some(Plan::from_roots(before)).filter(|p| !p.is_empty()));
+    }
+
+    fn replace_baseline(&mut self, before: Option<Plan>) {
+        self.baseline = before;
+        self.rematch();
+        // Os ids dos que sumiram eram do plano anterior que saiu.
+        let n = self.plan.len() as NodeId;
+        if self.tree.focus.is_some_and(|id| id >= n) {
+            self.tree.clear_selection();
+            self.tree.focus = None;
+        }
+        let gone = (n..self.merged.children.len() as NodeId).filter(|&id| self.has_children(id));
+        let open: Vec<NodeId> = self.tree.expanded().iter().copied().filter(|&id| id < n).chain(gone).collect();
+        self.tree.set_expanded(open);
+    }
+
+    /// Casa os dois planos de novo (um deles mudou).
+    fn rematch(&mut self) {
+        self.generation += 1;
+        self.merged = self.baseline.as_ref().filter(|_| !self.plan.is_empty()).map(|b| merge(b, &self.plan)).unwrap_or_default();
         self.recompare();
     }
 
@@ -83,8 +105,8 @@ impl PlanState {
         self.deltas = match &self.baseline {
             Some(b) => {
                 let known = |id: NodeId| self.plan.node(id).metric(self.metric).is_some();
-                let had = |id: NodeId| pair(b, &self.plan, id).is_none_or(|p| b.node(p).metric(self.metric).is_some());
-                compare(b, &self.plan, self.metric).into_iter().zip(self.plan.ids()).map(|(d, id)| (d.is_none() || (known(id) && had(id))).then_some(d)).collect()
+                let had = |id: NodeId| self.merged.before[id as usize].is_none_or(|p| b.node(p).metric(self.metric).is_some());
+                deltas(b, &self.plan, &self.merged, self.metric).into_iter().zip(self.plan.ids()).map(|(d, id)| (d.is_none() || (known(id) && had(id))).then_some(d)).collect()
             }
             None => Vec::new(),
         };
@@ -113,6 +135,63 @@ impl PlanState {
         }
     }
 
+    /// O que houve com o passo de uma linha de `rows` desde o plano anterior (`None` sem ele).
+    pub fn change(&self, id: NodeId) -> Option<Change> {
+        self.baseline.as_ref()?;
+        let Some(before) = self.merged.before.get(id as usize) else {
+            return self.node(id).map(|_| Change::Removed);
+        };
+        Some(match before.and_then(|b| self.baseline.as_ref().map(|p| p.node(b))) {
+            None => Change::Added,
+            Some(b) => {
+                let a = self.plan.node(id);
+                if a.label == b.label && a.detail == b.detail { Change::Same } else { Change::Replaced }
+            }
+        })
+    }
+
+    /// O passo do plano anterior que casa com `id` (com `Change::Replaced`, o que estava no lugar).
+    pub fn before(&self, id: NodeId) -> Option<&PlanNode> {
+        let b = (*self.merged.before.get(id as usize)?)?;
+        self.baseline.as_ref().map(|p| p.node(b))
+    }
+
+    /// O passo de uma linha de `rows`: do plano atual ou, se sumiu, do anterior (sem os filhos,
+    /// que saem em `rows`).
+    pub fn node(&self, id: NodeId) -> Option<&PlanNode> {
+        let n = self.plan.len() as NodeId;
+        if id < n {
+            return Some(self.plan.node(id));
+        }
+        self.baseline.as_ref().filter(|b| id - n < b.len() as NodeId).map(|b| b.node(id - n))
+    }
+
+    /// Passos que só o plano anterior tem, com a profundidade na árvore casada.
+    pub(crate) fn removed(&self) -> Vec<(NodeId, u16)> {
+        let n = self.plan.len() as NodeId;
+        let mut out = Vec::new();
+        let mut stack: Vec<(NodeId, u16)> = self.merged.roots.iter().map(|&r| (r, 0)).collect();
+        while let Some((id, depth)) = stack.pop() {
+            if id >= n {
+                out.push((id, depth));
+            }
+            stack.extend(self.merged.children[id as usize].iter().map(|&c| (c, depth + 1)));
+        }
+        out
+    }
+
+    fn is_merged(&self) -> bool {
+        !self.merged.children.is_empty()
+    }
+
+    fn has_children(&self, id: NodeId) -> bool {
+        !self.kids(id).is_empty()
+    }
+
+    fn kids(&self, id: NodeId) -> &[NodeId] {
+        if self.is_merged() { &self.merged.children[id as usize] } else { self.plan.children(id) }
+    }
+
     /// Delta do nó contra o plano anterior: `None` sem comparação (nem plano anterior, nem
     /// valor de um dos lados); `Some(None)` nó novo.
     pub fn delta(&self, id: NodeId) -> Option<Option<Delta>> {
@@ -121,13 +200,14 @@ impl PlanState {
     }
 
     pub fn toggle(&mut self, id: NodeId) {
-        if !self.plan.children(id).is_empty() {
+        if self.has_children(id) {
             self.tree.toggle(id);
         }
     }
 
     pub fn expand_all(&mut self) {
-        let ids: Vec<NodeId> = self.plan.ids().filter(|&i| !self.plan.children(i).is_empty()).collect();
+        let total = self.plan.len().max(self.merged.children.len()) as NodeId;
+        let ids: Vec<NodeId> = (0..total).filter(|&i| self.has_children(i)).collect();
         self.tree.set_expanded(ids);
     }
 
@@ -135,9 +215,15 @@ impl PlanState {
         self.tree.set_expanded([]);
     }
 
-    /// Nó escolhido (clique ou setas).
+    /// Nó escolhido (clique ou setas). Um passo que só o plano anterior tem não está em `plan`:
+    /// aqui dá `None`, e `selected_node` o devolve.
     pub fn selected(&self) -> Option<NodeId> {
-        self.tree.focus
+        self.tree.focus.filter(|&id| id < self.plan.len() as NodeId)
+    }
+
+    /// O passo escolhido, também quando ele só existe no plano anterior.
+    pub fn selected_node(&self) -> Option<&PlanNode> {
+        self.node(self.tree.focus?)
     }
 
     /// Setas, Home/End, PgUp/PgDn, ←/→ (fecha/abre ou vai ao pai/filho), Enter (abre ou
@@ -162,14 +248,14 @@ impl PlanState {
     }
 
     /// Larguras `(coluna da árvore, linhas de detalhe)`, medidas uma vez por plano e fonte.
-    pub(crate) fn widths(&self, size: f32, measure: impl FnOnce(&Plan) -> (f32, f32)) -> (f32, f32) {
+    pub(crate) fn widths(&self, size: f32, measure: impl FnOnce() -> (f32, f32)) -> (f32, f32) {
         if let Some((g, s, w)) = self.width.get()
             && g == self.generation
             && s == size.to_bits()
         {
             return w;
         }
-        let w = measure(&self.plan);
+        let w = measure();
         self.width.set(Some((self.generation, size.to_bits(), w)));
         w
     }
@@ -183,7 +269,7 @@ impl PlanState {
         {
             return a.clone();
         }
-        let lines = |r: &FlatRow| if matches!(r.kind, RowKind::Node { .. }) { self.plan.node(r.id).detail_lines.len() } else { 0 };
+        let lines = |r: &FlatRow| if matches!(r.kind, RowKind::Node { .. }) { self.node(r.id).map_or(0, |n| n.detail_lines.len()) } else { 0 };
         let a = if rows.iter().all(|r| lines(r) == 0) {
             Axis1D::uniform(rows.len(), PLAN_ROW_H, 0.0)
         } else {
@@ -194,14 +280,15 @@ impl PlanState {
         a
     }
 
-    /// Linhas visíveis (com cache do `TreeState`).
+    /// Linhas visíveis (com cache do `TreeState`). Com plano anterior, também as dos passos que
+    /// sumiram: os ids delas não são de `plan`, use `node(id)` e `change(id)`.
     pub fn rows(&self) -> Rc<[FlatRow]> {
-        let p = &self.plan;
+        let roots = if self.is_merged() { &self.merged.roots } else { self.plan.roots() };
         self.tree.rows(
             self.generation,
-            p.roots(),
-            |id| if p.children(id).is_empty() { Children::Leaf } else { Children::Nodes(p.children(id)) },
-            |id| p.node(id).label.as_str(),
+            roots,
+            |id| if self.has_children(id) { Children::Nodes(self.kids(id)) } else { Children::Leaf },
+            |id| self.node(id).map_or("", |n| n.label.as_str()),
         )
     }
 }
