@@ -1,12 +1,12 @@
 //! Estado do editor guardado na view: texto, cursor/seleção, histórico de desfazer,
 //! linguagem e o retrato pintado (refeito só quando o texto muda).
-use super::completion::{Popup, Snippet};
+use super::completion::{Popup, SnippetStops};
 use super::extras::ExtrasState;
 use super::find::FindState;
 use super::highlight::{Highlighter, PlainText};
 use super::lines::{col_of, Snapshot};
 use std::borrow::Cow;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fmt;
 use std::ops::Range;
 use std::rc::Rc;
@@ -173,8 +173,10 @@ pub struct CodeEditorState {
     pub(crate) history: History,
     pub(crate) placeholder: Cow<'static, str>,
     pub(crate) read_only: bool,
-    pub(crate) snippet: Option<Snippet>,
+    pub(crate) snippet: Option<SnippetStops>,
     pub(crate) popup: Option<Popup>,
+    /// Pedido de `refresh_completion` esperando o próximo render.
+    pub(crate) refresh: Cell<bool>,
     pub(crate) hover: Option<HoverInfo>,
     /// Posição (byte) sob o mouse esperando o atraso da dica.
     pub(crate) hover_probe: Option<usize>,
@@ -217,6 +219,7 @@ impl CodeEditorState {
             read_only: false,
             snippet: None,
             popup: None,
+            refresh: Cell::new(false),
             hover: None,
             hover_probe: None,
             signature: None,
@@ -336,7 +339,7 @@ impl CodeEditorState {
         self.epoch
     }
 
-    fn boundary(&self, i: usize) -> usize {
+    pub(crate) fn boundary(&self, i: usize) -> usize {
         let mut i = i.min(self.text.len());
         while !self.text.is_char_boundary(i) {
             i -= 1;

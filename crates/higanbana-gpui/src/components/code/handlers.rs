@@ -14,7 +14,7 @@ use std::time::Duration;
 /// Espera antes de mostrar a dica do mouse.
 const HOVER_DELAY: Duration = Duration::from_millis(350);
 
-pub(crate) type CompletionFn<V> = Rc<dyn Fn(&V, &CompletionRequest) -> Option<crate::code::Completion>>;
+pub(crate) type CompletionFn<V> = Rc<dyn Fn(&mut V, &CompletionRequest) -> Option<crate::code::Completion>>;
 pub(crate) type HoverFn<V> = Rc<dyn Fn(&V, &str, usize) -> Option<HoverInfo>>;
 pub(crate) type SignatureFn<V> = Rc<dyn Fn(&V, &str, usize) -> Option<crate::code::Signature>>;
 pub(crate) type ChangeFn<V> = Rc<dyn Fn(&mut V, &mut EventCx)>;
@@ -79,6 +79,14 @@ where
         let req = CompletionRequest { text: snap.text(), cursor, word, trigger };
         let c = f(v, &req);
         (self.lens)(v).set_completion(c);
+    }
+
+    /// Os dados da lista mudaram (`refresh_completion`): refaz a consulta onde o cursor está.
+    pub fn refresh(&self, v: &mut V, cx: &mut EventCx) {
+        if (self.lens)(v).completion_open() {
+            self.request(v, CompletionTrigger::Refresh);
+            cx.notify();
+        }
     }
 
     fn signature(&self, v: &mut V) {

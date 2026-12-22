@@ -301,6 +301,14 @@ where
     /// Provedor do autocompletar: chamado ao digitar uma palavra, um gatilho (`.`),
     /// com Ctrl+Espaço e enquanto a lista está aberta. `None` fecha a lista.
     pub fn completion(mut self, f: impl Fn(&V, &CompletionRequest) -> Option<Completion> + 'static) -> Self {
+        self.hooks.completion = Some(Rc::new(move |v: &mut V, r| f(v, r)));
+        self
+    }
+
+    /// Como `completion`, com a view mutável: o provedor pode pedir ao backend o que falta e
+    /// guardar os itens originais. Devolva `loading` e, quando os dados chegarem, chame
+    /// `CodeEditorState::refresh_completion`. Vale o último dos dois métodos chamado.
+    pub fn completion_mut(mut self, f: impl Fn(&mut V, &CompletionRequest) -> Option<Completion> + 'static) -> Self {
         self.hooks.completion = Some(Rc::new(f));
         self
     }
@@ -330,7 +338,8 @@ where
         self
     }
 
-    /// Chamado com o item aceito (ranking por uso, por exemplo).
+    /// Chamado com o item aceito (ranking por uso, por exemplo); `CompletionItem::key` diz qual
+    /// é nos dados do app.
     pub fn on_accept(mut self, f: impl Fn(&mut V, &CompletionItem, &mut EventCx) + 'static) -> Self {
         self.hooks.accept = Some(Rc::new(f));
         self
@@ -427,6 +436,12 @@ where
             base_font: self.font_size,
             eat_char: Cell::new(false),
         });
+        if st.take_refresh() && sh.hooks.completion.is_some() {
+            // O provedor precisa da view, que o render só tem emprestada para leitura: uma tarefa
+            // vazia traz a consulta de volta como evento.
+            let sh = sh.clone();
+            cx.spawn(|| (), move |v: &mut V, (), cx| sh.refresh(v, cx));
+        }
         let decs = decorations(st, &colors, &diags, self.brackets, self.occurrences, self.decorations);
         let marks = gutter_marks(st, &colors, &diags);
         let view = code_view(self.id, st, self.lens)

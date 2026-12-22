@@ -209,3 +209,53 @@ fn ctrl_d_and_gutter_click() {
     t.mouse_down(point(11.0, 1.0 + 8.0 + 20.0 + 5.0), MouseButton::Left, Modifiers::default(), &mut v, &mut EventCx::default());
     assert_eq!(v.s.selection(), 9..15);
 }
+
+#[test]
+fn provedor_com_a_view_mutavel_e_lista_refeita_quando_os_dados_chegam() {
+    #[derive(Default)]
+    struct App {
+        s: CodeEditorState,
+        catalog: Vec<&'static str>,
+        asked: Vec<(usize, crate::code::CompletionTrigger)>,
+        accepted: Option<u64>,
+    }
+    let mut a = Animator::default();
+    let mut frame = |t: &mut Tree<App>, v: &App| {
+        let mut tasks = Vec::new();
+        let root = with_cx(&mut a, |cx| {
+            let e = CodeEditor::new("ed", &v.s, |v: &mut App| &mut v.s)
+                .completion_mut(|v, req| {
+                    v.asked.push((req.cursor, req.trigger));
+                    let items = v.catalog.iter().enumerate().map(|(i, l)| CompletionItem::new(*l, CompletionKind::Table).key(i as u64)).collect::<Vec<_>>();
+                    Some(Completion { loading: items.is_empty(), ..Completion::new(items) })
+                })
+                .on_accept(|v, item, _| v.accepted = item.key)
+                .render(cx);
+            tasks.append(&mut cx.tasks);
+            div().size_full().child(e)
+        });
+        t.rebuild(root, &TextStyle::default(), size(300.0, 200.0), &mut FakeMeasurer);
+        tasks
+    };
+    let mut v = App::default();
+    let mut t = Tree::new();
+    assert!(frame(&mut t, &v).is_empty());
+    t.focus("ed");
+    t.char_input('p', &mut v, &mut EventCx::default());
+    assert!(v.s.completion_loading());
+    // O catálogo chega: o app só avisa.
+    v.catalog = vec!["pagamentos", "pedidos"];
+    assert!(v.s.refresh_completion());
+    let mut tasks = crate::cx::Tasks::default();
+    for req in frame(&mut t, &v) {
+        tasks.submit(req, &crate::gfx::Waker::noop());
+    }
+    let cx = tasks.drain_blocking(&mut v, std::time::Duration::from_secs(5)).expect("consulta refeita");
+    assert!(cx.is_notified());
+    assert_eq!(v.asked, [(1, crate::code::CompletionTrigger::Typed('p')), (1, crate::code::CompletionTrigger::Refresh)]);
+    assert_eq!(v.s.completion_items().count(), 2);
+    assert!(frame(&mut t, &v).is_empty(), "não repete");
+    t.key_down(&key(Key::Down), &mut v, &mut EventCx::default());
+    t.key_down(&key(Key::Enter), &mut v, &mut EventCx::default());
+    assert_eq!((v.s.text(), v.accepted), ("pedidos", Some(1)));
+}

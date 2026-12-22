@@ -322,7 +322,8 @@ and wide (CJK/emoji) characters are handled.
   - undo/redo grouped by typing bursts, auto-pairs and auto-indent;
   - Tab/Shift+Tab, Ctrl+/ (comment), Alt+↑/↓ (move lines), Alt+Shift+↑/↓ (duplicate), Ctrl+Shift+K;
   - bracket matching, find/replace (`find_all`, `FindState`);
-  - snippets with `${1:value}` / `$0` tab stops.
+  - snippets with `${1:value}` / `$0` tab stops, or `Snippet::new(text).stop(range)` with plain
+    ranges (nothing to escape); `CompletionItem::key(u64)` comes back in `on_accept`.
 - **Text and selection:** `with_text`, `set_text`, `replace_range`, `selection`, `line_col`,
   `offset_of`, `go_to(line, col)`, `word_occurrences` and `select_next_occurrence`.
 
@@ -688,7 +689,7 @@ Many components have a `.kit()` method that switches to the gpui-kit look.
 
 | Component | Constructor and main methods | Example |
 | --- | --- | --- |
-| `CodeEditor<'a, V, L>`, `CodeEditorColors`, `KindColors` | `new(id, &CodeEditorState, lens)`, `.syntax`, `.colors`, `.font`, `.font_size`, `.line_height`, `.gutter`, `.bordered`, `.diagnostics(vec)`, `.decorations(vec)`, `.completion(\|v, &CompletionRequest\| Option<Completion>)`, `.completion_triggers`, `.kind_style`, `.hover(\|v, text, byte\| Option<HoverInfo>)`, `.signature(\|v, text, byte\| Option<Signature>)`, `.formatter(\|v, text\| Option<String>)`, `.find_bar`, `.goto_bar`, `.bracket_matching`, `.highlight_occurrences`, `.indent_guides`, `.show_whitespace`, `.rulers(vec)`, `.smooth(bool)` (cursor desliza com `animate_value<Point>` e a rolagem até ele usa easing; padrão desligado, direto com `reduce_motion`), `.on_change`, `.on_accept`, `.on_key(\|v, ev, cx\| bool)` | `CodeEditor::new("sql", &self.sql, \|v: &mut F\| &mut v.sql).completion(\|_, r\| complete(r)).render(cx)` |
+| `CodeEditor<'a, V, L>`, `CodeEditorColors`, `KindColors` | `new(id, &CodeEditorState, lens)`, `.syntax`, `.colors`, `.font`, `.font_size`, `.line_height`, `.gutter`, `.bordered`, `.diagnostics(vec)`, `.decorations(vec)`, `.completion(\|v, &CompletionRequest\| Option<Completion>)`, `.completion_mut` (same, with `&mut V`; when late data arrives call `CodeEditorState::refresh_completion()` and the provider is asked again at the caret), `.completion_triggers`, `.kind_style`, `.hover(\|v, text, byte\| Option<HoverInfo>)`, `.signature(\|v, text, byte\| Option<Signature>)`, `.formatter(\|v, text\| Option<String>)`, `.find_bar`, `.goto_bar`, `.bracket_matching`, `.highlight_occurrences`, `.indent_guides`, `.show_whitespace`, `.rulers(vec)`, `.smooth(bool)` (cursor desliza com `animate_value<Point>` e a rolagem até ele usa easing; padrão desligado, direto com `reduce_motion`), `.on_change`, `.on_accept`, `.on_key(\|v, ev, cx\| bool)` | `CodeEditor::new("sql", &self.sql, \|v: &mut F\| &mut v.sql).completion(\|_, r\| complete(r)).render(cx)` |
 
 Keys beyond plain editing:
 

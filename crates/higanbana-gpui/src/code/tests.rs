@@ -425,3 +425,66 @@ fn prefixo_marca_palavras_e_chaves_entre_aspas() {
     assert!(l.word_char('$'), "duplo clique e autocompletar pegam o prefixo");
     assert!(!Language::new("x").word_char('$'));
 }
+
+#[test]
+fn snippet_por_intervalos_nao_escapa_nada() {
+    let mut s = sql();
+    typed(&mut s, "x me");
+    let snip = Snippet::new("{ $match: { ação: 1 } }").stop(12..18).stop(2..8).stop(100..200);
+    s.set_completion(Some(Completion::new(vec![CompletionItem::new("me", CompletionKind::Snippet).snippet(snip).insert("ignorado").key(42)])));
+    let item = s.accept_completion().expect("item");
+    assert_eq!(item.key, Some(42));
+    assert_eq!(s.text(), "x { $match: { ação: 1 } }");
+    assert_eq!(s.selected_text(), "ação");
+    assert!(s.next_snippet_stop());
+    assert_eq!(s.selected_text(), "$match");
+    assert!(s.next_snippet_stop());
+    assert_eq!((s.caret(), s.has_selection(), s.in_snippet()), (s.text().len(), false, false), "fora do texto vira o fim");
+    s.undo();
+    assert_eq!(s.text(), "x me");
+    // Sem paradas: cursor no fim. No meio de um caractere: volta ao começo dele.
+    s.insert_snippet(0..4, &Snippet::new("fim"));
+    assert_eq!(shown(&s), "fim|");
+    s.insert_snippet(0..3, &Snippet::new("é").stop(1..1));
+    assert_eq!(s.caret(), 0);
+}
+
+#[test]
+fn snippet_marcado_vira_intervalos() {
+    assert_eq!(Snippet::parse("f(${1:a}, $2)"), Snippet::new("f(a, )").stop(2..3).stop(5..5).stop(6..6));
+    assert_eq!(Snippet::parse("f($1)$0;"), Snippet::new("f();").stop(2..2).stop(3..3));
+    assert_eq!(Snippet::parse("\\$1"), Snippet::new("$1"));
+}
+
+#[test]
+fn escolha_volta_ao_primeiro_quando_a_palavra_muda() {
+    let list = |labels: &[&str]| Some(Completion::new(labels.iter().map(|l| CompletionItem::new(*l, CompletionKind::Text)).collect()));
+    let chosen = |s: &CodeEditorState| s.completion_items().find(|i| i.2).map(|i| i.0.label.clone()).unwrap();
+    let mut s = sql();
+    typed(&mut s, "a");
+    s.set_completion(list(&["ab", "abc", "abd"]));
+    s.completion_move(1);
+    assert_eq!(chosen(&s), "abc");
+    // Dados novos, mesma palavra: segue o item, não a posição.
+    s.set_completion(list(&["aa", "ab", "abc", "abd"]));
+    assert_eq!(chosen(&s), "abc");
+    typed(&mut s, "b");
+    s.set_completion(list(&["ab", "abc", "abd"]));
+    assert_eq!(chosen(&s), "ab");
+    // Quem não escolheu nada fica no primeiro, mesmo que outro item tome o lugar.
+    s.set_completion(list(&["abz", "ab"]));
+    assert_eq!(chosen(&s), "abz");
+}
+
+#[test]
+fn refresh_so_vale_com_a_lista_aberta() {
+    let mut s = sql();
+    assert!(!s.refresh_completion() && !s.take_refresh());
+    s.set_completion(Some(Completion { loading: true, ..Completion::default() }));
+    assert!(s.refresh_completion());
+    assert!(s.take_refresh());
+    assert!(!s.take_refresh(), "um pedido, uma consulta");
+    s.refresh_completion();
+    s.close_completion();
+    assert!(!s.take_refresh(), "fechou antes do render");
+}
