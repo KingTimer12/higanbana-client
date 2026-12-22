@@ -11,11 +11,12 @@
 //! e o pulso do `Skeleton` na linha "Carregando". Em repouso nada pede quadros.
 use crate::labels::labels;
 use super::selection::Mode;
-use super::tree_state::{index_of, match_span, Children, DropPosition, FlatRow, NodeId, RowKind, TreeKey, TreeState};
+use super::tree_state::{index_of, match_span, ChildState, Children, DropPosition, FlatRow, FlattenOpts, NodeId, RowKind, TreeKey, TreeState};
 use crate::anim::Transition;
 use crate::color::Color;
 use crate::components::basic::{Component, Skeleton};
 use crate::components::list::VirtualList;
+use crate::components::overlay::{ContextMenu, MenuItem, MenuState};
 use crate::cx::{EventCx, RenderCx};
 use crate::element::{div, text, Element, ElementId};
 use crate::geometry::Point;
@@ -26,6 +27,7 @@ use crate::theme::Theme;
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::rc::Rc;
+use std::time::Instant;
 
 /// Altura das linhas.
 pub const TREE_ROW_H: f32 = 26.0;
@@ -40,6 +42,7 @@ const STATUS_SPRING: Transition = Transition::spring(220.0, 20.0);
 const PULSE: Transition = Transition::ms(700).yoyo();
 
 type Lens<V> = Rc<dyn Fn(&mut V) -> &mut TreeState>;
+type MenuLens<V> = Rc<dyn Fn(&mut V) -> &mut MenuState>;
 type OnNode<V> = Rc<dyn Fn(&mut V, NodeId, &mut EventCx)>;
 type OnToggle<V> = Rc<dyn Fn(&mut V, NodeId, bool, &mut EventCx)>;
 type OnMenu<V> = Rc<dyn Fn(&mut V, NodeId, Point, &mut EventCx)>;
@@ -64,6 +67,13 @@ pub fn status_color(s: NodeStatus, t: &Theme) -> Color {
         NodeStatus::Connected => t.success,
         NodeStatus::Error => t.destructive,
     }
+}
+
+/// Menu de contexto da árvore: estado, lente e itens por nó.
+struct NodeMenu<'a, V> {
+    state: &'a MenuState,
+    lens: MenuLens<V>,
+    items: Box<dyn Fn(NodeId) -> Vec<MenuItem<V>> + 'a>,
 }
 
 /// Payload do arraste de nós: a árvore de origem e os nós (a seleção, se o arrastado
@@ -101,6 +111,11 @@ pub struct TreeView<'a, V> {
     generation: u64,
     icon: Option<Box<dyn Fn(NodeId) -> Option<&'static str> + 'a>>,
     status: Option<Box<dyn Fn(NodeId) -> Option<NodeStatus> + 'a>>,
+    detail: Option<Box<dyn Fn(NodeId) -> Option<Cow<'a, str>> + 'a>>,
+    child_state: Option<Box<dyn Fn(NodeId) -> Option<ChildState<'a>> + 'a>>,
+    filter_by: Option<Box<dyn Fn(NodeId, &str) -> bool + 'a>>,
+    toggle_on_click: bool,
+    menu: Option<NodeMenu<'a, V>>,
     draggable: Option<Box<dyn Fn(NodeId) -> bool + 'a>>,
     empty: Option<Element<V>>,
     on_toggle: Option<OnToggle<V>>,
@@ -133,6 +148,11 @@ impl<'a, V: 'static> TreeView<'a, V> {
             generation: 0,
             icon: None,
             status: None,
+            detail: None,
+            child_state: None,
+            filter_by: None,
+            toggle_on_click: false,
+            menu: None,
             draggable: None,
             empty: None,
             on_toggle: None,
@@ -161,6 +181,49 @@ impl<'a, V: 'static> TreeView<'a, V> {
     /// Ponto de status por nó.
     pub fn status(mut self, f: impl Fn(NodeId) -> Option<NodeStatus> + 'a) -> Self {
         self.status = Some(Box::new(f));
+        self
+    }
+
+    /// Texto secundário depois do rótulo (o banco da conexão, uma contagem), esmaecido. Sem
+    /// espaço, ele é cortado antes do rótulo.
+    pub fn detail(mut self, f: impl Fn(NodeId) -> Option<Cow<'a, str>> + 'a) -> Self {
+        self.detail = Some(Box::new(f));
+        self
+    }
+
+    /// Linha de carregando ou de erro junto dos filhos de um nó aberto, acima deles. Para um
+    /// nó que não tem filhos a mostrar, bastam `Children::Loading` e `Children::Error`. Suba
+    /// `generation` quando mudar.
+    pub fn child_state(mut self, f: impl Fn(NodeId) -> Option<ChildState<'a>> + 'a) -> Self {
+        self.child_state = Some(Box::new(f));
+        self
+    }
+
+    /// Decide se um nó casa o texto de `TreeState::set_filter` (em minúsculas), no lugar do
+    /// rótulo: buscar também no detalhe, no schema, por prefixo... `matches_filter` ajuda. O
+    /// destaque continua sendo só no rótulo.
+    pub fn filter_by(mut self, f: impl Fn(NodeId, &str) -> bool + 'a) -> Self {
+        self.filter_by = Some(Box::new(f));
+        self
+    }
+
+    /// Clique simples num nó expansível também abre ou fecha (padrão: só o chevron, o duplo
+    /// clique e as setas). O duplo clique então alterna uma vez só e chama `on_activate`;
+    /// arrastar e clicar com ⌘/Ctrl ou Shift não alternam.
+    pub fn toggle_on_click(mut self, on: bool) -> Self {
+        self.toggle_on_click = on;
+        self
+    }
+
+    /// Menu do botão direito com itens por nó, montados só enquanto ele está aberto. A
+    /// árvore abre, guarda o nó e desenha; sem itens, nada aparece. Para agir sobre a seleção
+    /// toda, leia `TreeState::selected`.
+    ///
+    /// ```ignore
+    /// .context_menu(&self.menu, |v: &mut App| &mut v.menu, |node| self.itens(node))
+    /// ```
+    pub fn context_menu(mut self, state: &'a MenuState, lens: impl Fn(&mut V) -> &mut MenuState + 'static, items: impl Fn(NodeId) -> Vec<MenuItem<V>> + 'a) -> Self {
+        self.menu = Some(NodeMenu { state, lens: Rc::new(lens), items: Box::new(items) });
         self
     }
 
@@ -194,7 +257,8 @@ impl<'a, V: 'static> TreeView<'a, V> {
         self
     }
 
-    /// Botão direito num nó (escolhido antes se estava fora da seleção) e o ponto.
+    /// Botão direito num nó (escolhido antes se estava fora da seleção) e o ponto. Para um
+    /// menu, `context_menu` já faz tudo.
     pub fn on_context_menu(mut self, f: impl Fn(&mut V, NodeId, Point, &mut EventCx) + 'static) -> Self {
         self.on_context_menu = Some(Rc::new(f));
         self
@@ -223,6 +287,11 @@ impl<'a, V: 'static> TreeView<'a, V> {
     pub fn list_id(id: impl Into<ElementId>) -> ElementId {
         sub(id.into(), "list")
     }
+
+    /// Id do menu de `context_menu` (para `ContextMenu::item_id`).
+    pub fn menu_id(id: impl Into<ElementId>) -> ElementId {
+        sub(id.into(), "menu")
+    }
 }
 
 /// Tudo o que as linhas compartilham num render.
@@ -241,6 +310,7 @@ struct Ctx<V> {
     on_activate: Option<OnNode<V>>,
     on_select: Option<OnSelect<V>>,
     on_menu: Option<OnMenu<V>>,
+    menu: Option<MenuLens<V>>,
     on_retry: Option<OnNode<V>>,
     on_load_more: Option<OnNode<V>>,
     on_drop: Option<OnDrop<V>>,
@@ -258,7 +328,8 @@ impl<V: 'static> Component<V> for TreeView<'_, V> {
         let t = cx.theme();
         let (id, st) = (self.id, self.state);
         let list_id = sub(id, "list");
-        let rows = st.rows(self.generation, self.roots, &self.children, |n| (self.label)(n));
+        let opts = FlattenOpts { child_state: self.child_state.as_deref(), matches: self.filter_by.as_deref() };
+        let rows = st.rows_with(self.generation, self.roots, &self.children, |n| (self.label)(n), opts);
         let n = rows.len();
         let off = cx.scroll_offset(list_id);
         let view = cx.scroll_view(list_id).unwrap_or(cx.viewport().height);
@@ -294,6 +365,7 @@ impl<V: 'static> Component<V> for TreeView<'_, V> {
             on_activate: self.on_activate.clone(),
             on_select: self.on_select.clone(),
             on_menu: self.on_context_menu.clone(),
+            menu: self.menu.as_ref().map(|m| m.lens.clone()),
             on_retry: self.on_retry.clone(),
             on_load_more: self.on_load_more.clone(),
             on_drop: self.on_drop.clone(),
@@ -306,10 +378,15 @@ impl<V: 'static> Component<V> for TreeView<'_, V> {
             VirtualList::uniform(list_id, n, TREE_ROW_H).overscan(0.25).render(cx, |i, cx| self.row(cx, &c, i))
         };
 
+        let menu = self.menu.take().map(|m| {
+            let l = m.lens;
+            ContextMenu::new(sub(id, "menu"), m.state, move |v: &mut V| l(v)).items_for(|at| at.key.map_or_else(Vec::new, |n| (m.items)(n))).render(cx)
+        });
+
         // ---- teclado ----
         let (lk, rk) = (self.lens.clone(), rows.clone());
         let (on_toggle, on_activate, on_select) = (self.on_toggle.clone(), self.on_activate.clone(), self.on_select.clone());
-        div()
+        let tree = div()
             .track_focus(id)
             .size_full()
             .flex_col()
@@ -340,7 +417,12 @@ impl<V: 'static> Component<V> for TreeView<'_, V> {
                 cx.stop_propagation();
                 cx.notify();
             })
-            .child(body)
+            .child(body);
+        match menu {
+            // Irmão da árvore: as teclas que o menu não usa não podem subir até o teclado dela.
+            Some(m) => div().size_full().flex_col().child(tree).child(m),
+            None => tree,
+        }
     }
 }
 
@@ -388,8 +470,8 @@ impl<V: 'static> TreeView<'_, V> {
                 el.pl(pad + 22.0).child(sk).child(text(labels().loading).text_size(t.typography.xs).text_color(t.muted_foreground))
             }
             RowKind::Error => {
-                let msg = match (self.children)(row.id) {
-                    Children::Error(m) if !m.is_empty() => m.to_owned(),
+                let msg = match ((self.children)(row.id), self.child_state.as_ref().and_then(|f| f(row.id))) {
+                    (Children::Error(m), _) | (_, Some(ChildState::Error(m))) if !m.is_empty() => m.to_owned(),
                     _ => labels().load_failed.to_owned(),
                 };
                 let (f, node) = (c.on_retry.clone(), row.id);
@@ -454,6 +536,8 @@ impl<V: 'static> TreeView<'_, V> {
                 cx.stop_propagation();
                 cx.notify();
             })
+            // Só para o clique ser dele: senão a linha também o receberia ao soltar.
+            .on_click(|_: &mut V, _, _| {})
         } else {
             div().w(16.0).h(16.0).flex_shrink_0()
         };
@@ -470,6 +554,10 @@ impl<V: 'static> TreeView<'_, V> {
         }
         let label = (self.label)(node);
         el = el.child(label_el(&label, &c.filter, t));
+        if let Some(d) = self.detail.as_ref().and_then(|f| f(node)) {
+            // Encolhe muito antes do rótulo.
+            el = el.child(text(d.into_owned()).text_size(t.typography.xs).text_color(t.muted_foreground).line_clamp(1).min_w(0.0).with(|s| s.flex_shrink = 1000.0));
+        }
 
         // Indicador de soltura.
         if let Some((over, pos)) = c.drop_over
@@ -484,7 +572,7 @@ impl<V: 'static> TreeView<'_, V> {
 
         // ---- ponteiro ----
         let (l1, l2) = (c.lens.clone(), c.lens.clone());
-        let (rows, on_select, on_menu) = (c.rows.clone(), c.on_select.clone(), c.on_menu.clone());
+        let (rows, on_select, on_menu, menu) = (c.rows.clone(), c.on_select.clone(), c.on_menu.clone(), c.menu.clone());
         el = el.on_mouse_down(move |v: &mut V, ev, cx| {
             cx.focus(id);
             let s = l1(v);
@@ -493,6 +581,9 @@ impl<V: 'static> TreeView<'_, V> {
                     if !s.is_selected(node) {
                         s.click(node, Mode::Replace, &rows);
                         notify_select(v, &l1, &on_select, cx);
+                    }
+                    if let Some(m) = &menu {
+                        m(v).open_for(ev.position, node);
                     }
                     if let Some(f) = &on_menu {
                         f(v, node, ev.position, cx);
@@ -513,9 +604,24 @@ impl<V: 'static> TreeView<'_, V> {
             }
             cx.notify();
         });
+        let by_click = self.toggle_on_click;
+        if by_click && expandable {
+            // Ao soltar: um arraste não chega aqui.
+            let (l, f) = (c.lens.clone(), c.on_toggle.clone());
+            el = el.on_click(move |v: &mut V, ev, cx| {
+                if Mode::from_modifiers(ev.mods) != Mode::Replace || !l(v).click_toggles(node, Instant::now()) {
+                    return;
+                }
+                let open = l(v).toggle(node);
+                if let Some(f) = &f {
+                    f(v, node, open, cx);
+                }
+                cx.notify();
+            });
+        }
         let (ft, fa) = (c.on_toggle.clone(), c.on_activate.clone());
         el = el.on_double_click(move |v: &mut V, _, cx| {
-            if expandable {
+            if expandable && !by_click {
                 let open = l2(v).toggle(node);
                 if let Some(f) = &ft {
                     f(v, node, open, cx);

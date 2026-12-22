@@ -11,8 +11,12 @@ use super::selection::Mode;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashSet};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
-/// Id de um nó. O app faz o hash da chave dele (`NodeKey`) para chegar aqui.
+/// Janela do duplo clique (a mesma do despacho de ponteiro).
+const DOUBLE_TIME: Duration = Duration::from_millis(500);
+
+/// Id de um nó. Para derivar de uma chave do app, use [`NodeIds`](super::NodeIds).
 pub type NodeId = u64;
 
 /// Filhos de um nó, como o app os conhece agora.
@@ -24,7 +28,8 @@ pub enum Children<'a> {
     Loading,
     /// A carga falhou: linha de erro com "Tentar de novo".
     Error(&'a str),
-    /// Todos os filhos.
+    /// Todos os filhos. Com a lista vazia o nó continua expansível e abre sem mostrar nada
+    /// (sem linha "Vazio"): serve para o que só carrega ao abrir, como uma conexão offline.
     Nodes(&'a [NodeId]),
     /// Uma página dos filhos e quantos faltam: linha "Carregar mais (n)".
     Partial(&'a [NodeId], usize),
@@ -42,6 +47,34 @@ impl Children<'_> {
             _ => &[],
         }
     }
+}
+
+/// Estado mostrado junto dos filhos: `Children` diz o que há para listar e `ChildState`, o
+/// que está acontecendo ao mesmo tempo (uma conexão que falhou mas tem scripts salvos).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChildState<'a> {
+    /// Linha "Carregando" acima dos filhos.
+    Loading,
+    /// Linha de erro com "Tentar de novo" acima dos filhos.
+    Error(&'a str),
+}
+
+impl ChildState<'_> {
+    fn row(&self) -> RowKind {
+        match self {
+            ChildState::Loading => RowKind::Loading,
+            ChildState::Error(_) => RowKind::Error,
+        }
+    }
+}
+
+/// Extras do achatamento (`flatten_with`, `TreeState::rows_with`).
+#[derive(Clone, Copy, Default)]
+pub struct FlattenOpts<'f, 'a> {
+    /// Estado junto dos filhos. Um nó com estado é expansível mesmo sendo `Leaf`.
+    pub child_state: Option<&'f dyn Fn(NodeId) -> Option<ChildState<'a>>>,
+    /// Se o nó casa o filtro (no lugar de `matches_filter` sobre o rótulo).
+    pub matches: Option<&'f dyn Fn(NodeId, &str) -> bool>,
 }
 
 /// Tipo de uma linha achatada.
@@ -139,8 +172,20 @@ pub fn flatten<'a, S: AsRef<str>>(
     expanded: &HashSet<NodeId>,
     filter: &str,
 ) -> Vec<FlatRow> {
+    flatten_with(roots, children, label, expanded, filter, FlattenOpts::default())
+}
+
+/// `flatten` com estado junto dos filhos e filtro do app.
+pub fn flatten_with<'a, S: AsRef<str>>(
+    roots: &[NodeId],
+    children: impl Fn(NodeId) -> Children<'a>,
+    label: impl Fn(NodeId) -> S,
+    expanded: &HashSet<NodeId>,
+    filter: &str,
+    opts: FlattenOpts<'_, 'a>,
+) -> Vec<FlatRow> {
     let mut out = Vec::new();
-    let f = Flat { children: &children, label: &label, expanded };
+    let f = Flat { children: &children, label: &label, expanded, opts };
     for &r in roots {
         if filter.is_empty() {
             f.plain(r, 0, &mut out);
@@ -151,18 +196,28 @@ pub fn flatten<'a, S: AsRef<str>>(
     out
 }
 
-struct Flat<'f, C, L> {
+struct Flat<'f, 'a, C, L> {
     children: &'f C,
     label: &'f L,
     expanded: &'f HashSet<NodeId>,
+    opts: FlattenOpts<'f, 'a>,
 }
 
-impl<'a, S: AsRef<str>, C: Fn(NodeId) -> Children<'a>, L: Fn(NodeId) -> S> Flat<'_, C, L> {
+impl<'a, S: AsRef<str>, C: Fn(NodeId) -> Children<'a>, L: Fn(NodeId) -> S> Flat<'_, 'a, C, L> {
+    fn state(&self, id: NodeId) -> Option<ChildState<'a>> {
+        self.opts.child_state.and_then(|f| f(id))
+    }
+
+    fn expandable(&self, id: NodeId, kids: &Children<'a>) -> bool {
+        kids.expandable() || self.state(id).is_some()
+    }
+
     fn plain(&self, id: NodeId, depth: u16, out: &mut Vec<FlatRow>) {
         let kids = (self.children)(id);
-        let open = kids.expandable() && self.expanded.contains(&id);
+        let expandable = self.expandable(id, &kids);
+        let open = expandable && self.expanded.contains(&id);
         let init = initial((self.label)(id).as_ref());
-        out.push(FlatRow { id, depth, kind: RowKind::Node { expandable: kids.expandable(), expanded: open, matched: false }, initial: init });
+        out.push(FlatRow { id, depth, kind: RowKind::Node { expandable, expanded: open, matched: false }, initial: init });
         if open {
             self.kids(id, kids, depth + 1, out);
         }
@@ -171,6 +226,14 @@ impl<'a, S: AsRef<str>, C: Fn(NodeId) -> Children<'a>, L: Fn(NodeId) -> S> Flat<
     /// Filhos de um nó aberto (sem filtro) e a linha sintética.
     fn kids(&self, id: NodeId, kids: Children<'a>, depth: u16, out: &mut Vec<FlatRow>) {
         let synth = |kind| FlatRow { id, depth, kind, initial: '\0' };
+        // Em cima, para aparecer ao abrir mesmo com muitos filhos. `Loading`/`Error` já têm
+        // a linha deles: a mesma não sai duas vezes.
+        match self.state(id) {
+            Some(ChildState::Loading) if matches!(kids, Children::Loading) => {}
+            Some(ChildState::Error(_)) if matches!(kids, Children::Error(_)) => {}
+            Some(s) => out.push(synth(s.row())),
+            None => {}
+        }
         match kids {
             Children::Leaf => {}
             Children::Loading => out.push(synth(RowKind::Loading)),
@@ -190,9 +253,10 @@ impl<'a, S: AsRef<str>, C: Fn(NodeId) -> Children<'a>, L: Fn(NodeId) -> S> Flat<
         let kids = (self.children)(id);
         let label = (self.label)(id);
         let label = label.as_ref();
-        let matched = matches_filter(label, filter);
+        let matched = self.opts.matches.map_or_else(|| matches_filter(label, filter), |f| f(id, filter));
+        let expandable = self.expandable(id, &kids);
         let at = out.len();
-        let row = |expanded| FlatRow { id, depth, kind: RowKind::Node { expandable: kids.expandable(), expanded, matched }, initial: initial(label) };
+        let row = |expanded| FlatRow { id, depth, kind: RowKind::Node { expandable, expanded, matched }, initial: initial(label) };
         out.push(row(true));
         let mut any = false;
         for &c in kids.nodes() {
@@ -205,7 +269,7 @@ impl<'a, S: AsRef<str>, C: Fn(NodeId) -> Children<'a>, L: Fn(NodeId) -> S> Flat<
         if !matched {
             return false;
         }
-        let open = kids.expandable() && self.expanded.contains(&id);
+        let open = expandable && self.expanded.contains(&id);
         out.push(row(open));
         if open {
             self.kids(id, kids, depth + 1, out);
@@ -267,6 +331,8 @@ pub struct TreeState {
     rev: u64,
     cache: RefCell<Cache>,
     pub(crate) entering: Option<Entering>,
+    /// Último clique simples que alternou um nó (ver `click_toggles`).
+    last_click: Option<(NodeId, Instant)>,
 }
 
 impl TreeState {
@@ -315,6 +381,14 @@ impl TreeState {
         }
     }
 
+    /// Com `toggle_on_click`: se este clique simples em `id` deve alternar o nó. O segundo de
+    /// um duplo clique não alterna, senão desfaria o primeiro.
+    pub(crate) fn click_toggles(&mut self, id: NodeId, now: Instant) -> bool {
+        let double = self.last_click.is_some_and(|(n, t)| n == id && now.saturating_duration_since(t) <= DOUBLE_TIME);
+        self.last_click = (!double).then_some((id, now));
+        !double
+    }
+
     /// Troca o conjunto aberto de uma vez (restaurar sessão), sem animar.
     pub fn set_expanded(&mut self, ids: impl IntoIterator<Item = NodeId>) {
         self.expanded = ids.into_iter().collect();
@@ -327,7 +401,8 @@ impl TreeState {
         &self.filter
     }
 
-    /// Troca o filtro (sem diferenciar maiúsculas); devolve se mudou.
+    /// Troca o filtro (sem diferenciar maiúsculas); devolve se mudou. Ele casa com o rótulo,
+    /// ou com o que `TreeView::filter_by` decidir.
     pub fn set_filter(&mut self, filter: impl Into<String>) -> bool {
         let f = filter.into().to_lowercase();
         if f == self.filter {
@@ -344,6 +419,19 @@ impl TreeState {
     /// `generation` (que o app sobe quando a árvore dele muda) mudaram desde a última
     /// chamada; senão devolve o mesmo `Rc`.
     pub fn rows<'a, S: AsRef<str>>(&self, generation: u64, roots: &[NodeId], children: impl Fn(NodeId) -> Children<'a>, label: impl Fn(NodeId) -> S) -> Rc<[FlatRow]> {
+        self.rows_with(generation, roots, children, label, FlattenOpts::default())
+    }
+
+    /// `rows` com os extras de `flatten_with`. Eles também entram no cache: suba `generation`
+    /// quando a resposta deles mudar.
+    pub fn rows_with<'a, S: AsRef<str>>(
+        &self,
+        generation: u64,
+        roots: &[NodeId],
+        children: impl Fn(NodeId) -> Children<'a>,
+        label: impl Fn(NodeId) -> S,
+        opts: FlattenOpts<'_, 'a>,
+    ) -> Rc<[FlatRow]> {
         let key = CacheKey { rev: self.rev, generation };
         let mut c = self.cache.borrow_mut();
         if c.key == Some(key)
@@ -351,7 +439,7 @@ impl TreeState {
         {
             return r.clone();
         }
-        let rows: Rc<[FlatRow]> = flatten(roots, children, label, &self.expanded, &self.filter).into();
+        let rows: Rc<[FlatRow]> = flatten_with(roots, children, label, &self.expanded, &self.filter, opts).into();
         c.key = Some(key);
         c.rows = Some(rows.clone());
         c.builds += 1;
@@ -449,9 +537,9 @@ impl TreeState {
                     self.expand(rows[i].id);
                     return TreeKey::Expanded(rows[i].id);
                 }
-                RowKind::Node { expanded: true, .. } => match rows.get(i + 1) {
-                    Some(n) if n.depth > rows[i].depth && n.is_node() => Some(i + 1),
-                    _ => return TreeKey::Ignored,
+                RowKind::Node { expanded: true, .. } => match (i + 1..rows.len()).take_while(|&k| rows[k].depth > rows[i].depth).find(|&k| rows[k].is_node()) {
+                    Some(k) => Some(k),
+                    None => return TreeKey::Ignored,
                 },
                 _ => return TreeKey::Ignored,
             },
