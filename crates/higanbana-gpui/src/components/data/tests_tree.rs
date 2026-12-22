@@ -653,3 +653,136 @@ fn linha_com_a_aparencia_do_app() {
     t.mouse_down(Point { x: 2.0, y: TREE_ROW_H * 2.0 + 0.5 }, MouseButton::Left, Modifiers::default(), &mut w, &mut cx);
     assert_eq!(w.tree.focus, Some(1001));
 }
+
+/// 0 abre com o clique; 1 e os outros, só pelo chevron.
+fn clickable(v: &mut G, cx: &mut RenderCx<'_, G>) -> Element<G> {
+    let t = TreeView::new("t", &v.tree, |v: &mut G| &mut v.tree, &v.roots, |n| if n < 100 { Children::Nodes(&v.kids[n as usize]) } else { Children::Leaf }, |n| format!("nó {n}").into())
+        .toggle_on_click_if(|n| n == 0)
+        .draggable(|_| true)
+        .on_toggle(|v: &mut G, n, open, _| v.toggled.push((n, open)))
+        .on_click(|v: &mut G, n, _| v.picked.push(n))
+        .on_activate(|v: &mut G, n, _| v.activated.push(n))
+        .on_drop(|v: &mut G, ids, target, pos, _| v.dropped.push((ids.to_vec(), target, pos)))
+        .tooltip(|n| (n < 2).then(|| format!("dica {n}").into()));
+    div().size_full().child(t.render(cx))
+}
+
+fn closed() -> G {
+    let mut v = big();
+    v.tree.set_expanded([]);
+    v
+}
+
+fn headless(v: &mut G) -> crate::testing::Headless<G> {
+    let mut h = crate::testing::Headless::with_render(400.0, 300.0, clickable);
+    h.settle(v);
+    h
+}
+
+fn at(x: f32, row: f32) -> Point {
+    Point { x, y: TREE_ROW_H * (row + 0.5) }
+}
+
+fn click_at(h: &mut crate::testing::Headless<G>, v: &mut G, p: Point, mods: Modifiers) {
+    h.dispatch(v, |t, v, cx| {
+        t.mouse_down(p, MouseButton::Left, mods, v, cx);
+        t.mouse_up(p, MouseButton::Left, mods, v, cx);
+    });
+    h.settle(v);
+}
+
+#[test]
+fn on_click_e_da_linha_e_o_chevron_so_abre() {
+    let mut v = closed();
+    let mut h = headless(&mut v);
+    let none = Modifiers::default();
+    click_at(&mut h, &mut v, at(200.0, 1.0), none);
+    assert_eq!((v.picked.clone(), v.toggled.len(), v.tree.focus), (vec![1], 0, Some(1)));
+    click_at(&mut h, &mut v, at(200.0, 1.0), none);
+    assert_eq!((v.picked.clone(), v.activated.clone()), (vec![1], vec![1]), "o duplo chama uma vez e ativa");
+    assert!(v.toggled.is_empty(), "nem o duplo clique abre");
+    click_at(&mut h, &mut v, at(14.0, 1.0), none);
+    assert_eq!((v.picked.len(), v.toggled.clone()), (1, vec![(1, true)]), "o chevron não é clique da linha");
+    click_at(&mut h, &mut v, at(200.0, 0.0), cmd());
+    assert_eq!(v.picked.len(), 1, "com modificador só mexe na seleção");
+    // Quem abre com o clique também avisa; folhas também.
+    click_at(&mut h, &mut v, at(200.0, 0.0), none);
+    assert_eq!((v.picked.clone(), v.toggled.last()), (vec![1, 0], Some(&(0, true))));
+    click_at(&mut h, &mut v, at(200.0, 2.0), none);
+    assert_eq!(v.picked.last(), Some(&1001));
+    // Arrastar não é clicar.
+    h.dispatch(&mut v, |t, v, cx| {
+        t.mouse_down(at(200.0, 1.0), MouseButton::Left, none, v, cx);
+        t.pointer_move(at(200.0, 3.0), none, v, cx);
+        t.mouse_up(at(200.0, 4.0), MouseButton::Left, none, v, cx);
+    });
+    assert_eq!((v.picked.len(), v.dropped.len()), (3, 1));
+}
+
+#[test]
+fn dica_da_linha_espera_troca_de_no_e_some_no_clique() {
+    use std::time::Duration;
+    let mut v = closed();
+    let mut h = headless(&mut v);
+    let none = Modifiers::default();
+    let go = |h: &mut crate::testing::Headless<G>, v: &mut G, row: f32| {
+        h.dispatch(v, |t, v, cx| t.pointer_move(at(200.0, row), none, v, cx));
+    };
+    let shown = |h: &crate::testing::Headless<G>, s: &str| (0..h.tree.len()).any(|i| h.tree.text_shown(i) == s);
+    go(&mut h, &mut v, 0.0);
+    h.advance(&mut v, Duration::from_millis(300));
+    assert!(!shown(&h, "dica 0"));
+    h.advance(&mut v, Duration::from_millis(300));
+    assert!(shown(&h, "dica 0"));
+    go(&mut h, &mut v, 1.0);
+    h.advance(&mut v, Duration::from_millis(400));
+    assert!(!shown(&h, "dica 0") && !shown(&h, "dica 1"), "a de cima sai, a nova espera");
+    h.advance(&mut v, Duration::from_millis(300));
+    assert!(shown(&h, "dica 1"));
+    let y = (0..h.tree.len()).find(|&i| h.tree.text_shown(i) == "dica 1").map(|i| h.tree.rect(i).origin.y).unwrap();
+    assert!(y >= 2.0 * TREE_ROW_H && y < 3.5 * TREE_ROW_H, "logo abaixo da linha: {y}");
+    click_at(&mut h, &mut v, at(200.0, 1.0), none);
+    h.advance(&mut v, Duration::from_secs(1));
+    assert!(!shown(&h, "dica 1"), "o clique esconde");
+    // Sem dica para o nó, nada espera; sair antes do prazo cancela.
+    go(&mut h, &mut v, 5.0);
+    assert_eq!(h.pending_timers(), 0);
+    go(&mut h, &mut v, 0.0);
+    assert_eq!(h.pending_timers(), 1);
+    go(&mut h, &mut v, 5.0);
+    assert_eq!(h.pending_timers(), 0);
+}
+
+#[test]
+fn cor_do_detalhe_e_do_ponto() {
+    struct Cores(Vec<(String, Color)>, Vec<Color>);
+    impl crate::paint::Canvas for Cores {
+        fn quad(&mut self, q: &crate::Quad) {
+            self.1.push(q.fill);
+        }
+        fn image(&mut self, _: &ImageSource, _: crate::Rect, _: crate::Corners<f32>, _: Color) {}
+        fn text(&mut self, t: &str, _: &TextStyle, _: Point, _: Option<f32>, c: Color) {
+            self.0.push((t.into(), c));
+        }
+        fn push_clip(&mut self, _: crate::Rect) {}
+        fn pop_clip(&mut self) {}
+        fn layer(&mut self) {}
+    }
+    let (a, b) = (Color::from_hex("#123456").unwrap(), Color::from_hex("#654321").unwrap());
+    let mut v = closed();
+    let mut h = crate::testing::Headless::with_render(400.0, 300.0, move |v: &mut G, cx| {
+        TreeView::new("t", &v.tree, |v: &mut G| &mut v.tree, &v.roots, |_| Children::Leaf, |n| format!("nó {n}").into())
+            .detail(|n| (n < 2).then(|| format!("d{n}").into()))
+            .detail_color(move |n| (n == 0).then_some(a))
+            .status(|n| (n < 2).then_some(NodeStatus::Connected))
+            .status_color(move |n| (n == 0).then_some(b))
+            .render(cx)
+    });
+    h.settle(&mut v);
+    let mut c = Cores(Vec::new(), Vec::new());
+    h.tree.paint(&mut c);
+    let of = |s: &str| c.0.iter().find(|t| t.0 == s).unwrap().1;
+    let t = Theme::dark();
+    assert_eq!((of("d0"), of("d1")), (a, t.muted_foreground));
+    assert!(c.1.contains(&b) && c.1.contains(&t.success), "{:?}", c.1);
+}

@@ -6,6 +6,7 @@
 //! ancestrais) e devolve as linhas na ordem da tela, com linhas sintéticas de
 //! carregando, erro e "carregar mais".
 use crate::components::overlay::SelectState;
+use crate::cx::{EventCx, TimerId};
 use crate::input::{Key, KeyEvent};
 use super::selection::Mode;
 use std::cell::RefCell;
@@ -333,6 +334,9 @@ pub struct TreeState {
     pub(crate) entering: Option<Entering>,
     /// Último clique simples que alternou um nó (ver `click_toggles`).
     last_click: Option<(NodeId, Instant)>,
+    /// Dica da linha: o nó à mostra e o timer do que está sob o mouse.
+    pub(crate) tip: Option<NodeId>,
+    pub(crate) tip_timer: Option<(NodeId, TimerId)>,
 }
 
 impl TreeState {
@@ -381,9 +385,19 @@ impl TreeState {
         }
     }
 
-    /// Com `toggle_on_click`: se este clique simples em `id` deve alternar o nó. O segundo de
-    /// um duplo clique não alterna, senão desfaria o primeiro.
-    pub(crate) fn click_toggles(&mut self, id: NodeId, now: Instant) -> bool {
+    /// Tira a dica de `id` (de qualquer nó com `None`), à mostra ou esperando. Devolve se havia
+    /// uma à mostra.
+    pub(crate) fn hide_tip(&mut self, id: Option<NodeId>, cx: &mut EventCx) -> bool {
+        let is = |n: NodeId| id.is_none_or(|i| i == n);
+        if let Some((_, t)) = self.tip_timer.take_if(|(n, _)| is(*n)) {
+            cx.cancel_timer(t);
+        }
+        self.tip.take_if(|n| is(*n)).is_some()
+    }
+
+    /// Se este clique simples em `id` conta (`toggle_on_click`, `on_click`). O segundo de um duplo
+    /// clique não conta, senão desfaria ou repetiria o primeiro.
+    pub(crate) fn single_click(&mut self, id: NodeId, now: Instant) -> bool {
         let double = self.last_click.is_some_and(|(n, t)| n == id && now.saturating_duration_since(t) <= DOUBLE_TIME);
         self.last_click = (!double).then_some((id, now));
         !double

@@ -237,6 +237,12 @@ pub fn tree_view(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gal
         .label_weight(|n| (n < 100).then_some(500))
         .detail(|n| d.kids.get(&n).map(|k| k.len().to_string().into()))
         .detail_right(true)
+        .detail_color(|n| (n == 1).then_some(tag))
+        .status(|n| d.status.get(&n).copied())
+        .status_color(|n| (n == 1).then_some(primary))
+        .tooltip(|n| (n >= 10_000).then(|| format!("Tabela {}: clique abre os dados", d.label(n)).into()))
+        .toggle_on_click_if(|n| n < 10_000)
+        .on_click(|v: &mut Gallery, n, _| v.tree_demo.note = format!("Clicou em {n}"))
         .detail_font(higanbana_gpui::element::CODE_FONT)
         .indent(14.0)
         .row_inset(6.0, 1.0)
@@ -249,7 +255,7 @@ pub fn tree_view(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gal
         preview(cx, "Normal", div().flex_col().gap(8.0).child(tree_frame(cx, normal, 320.0)).child(text(note).text_size(12.0).text_color(muted))),
         preview(cx, "Filtrada por \"ord\" (ancestrais abertos, trecho destacado)", tree_frame(cx, filtered, 260.0)),
         preview(cx, "Carregando, erro e carregar mais", tree_frame(cx, states, 200.0)),
-        preview(cx, "Linha com a cara do app: cor do ícone, peso, detalhe à direita em mono, recuo e fundo afastado", tree_frame(cx, styled, 260.0)),
+        preview(cx, "Linha com a cara do app: cor do ícone, peso, detalhe à direita em mono, recuo e fundo afastado, cores, dica e clique na linha", tree_frame(cx, styled, 260.0)),
         preview(cx, "Vazia", tree_frame(cx, empty, 100.0)),
     ]
 }
