@@ -70,11 +70,34 @@ pub struct Field<V> {
     error: Option<Cow<'static, str>>,
     position: Option<LabelPosition>,
     label_width: Option<f32>,
+    span: Span,
+}
+
+/// Quanto o campo ocupa numa linha (`Form::row`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Span {
+    /// Parte da sobra, proporcional ao peso.
+    Weight(f32),
+    /// Largura fixa em px.
+    Width(f32),
 }
 
 impl<V: 'static> Field<V> {
     pub fn new(label: impl Into<Cow<'static, str>>, control: impl Into<Element<V>>) -> Self {
-        Self { label: label.into(), control: control.into(), control_id: None, required: false, description: None, error: None, position: None, label_width: None }
+        Self { label: label.into(), control: control.into(), control_id: None, required: false, description: None, error: None, position: None, label_width: None, span: Span::Weight(1.0) }
+    }
+
+    /// Peso do campo numa `row` (padrão 1): com 3 e 1, o primeiro fica com três quartos da
+    /// sobra. Fora de uma linha não faz nada.
+    pub fn weight(mut self, w: f32) -> Self {
+        self.span = Span::Weight(w.max(0.0));
+        self
+    }
+
+    /// Largura fixa do campo numa `row`, em px (ex.: a porta ao lado do host).
+    pub fn width(mut self, px: f32) -> Self {
+        self.span = Span::Width(px);
+        self
     }
 
     /// Id focável do controle: clique no rótulo foca e `focus_first_invalid` o encontra.
@@ -117,9 +140,10 @@ impl<V: 'static> Field<V> {
         self.error.is_some()
     }
 
-    fn build(self, theme: &Theme, position: LabelPosition, label_width: f32) -> Element<V> {
+    /// `label_width` `None` = o rótulo à esquerda tem a largura do próprio texto.
+    fn build(self, theme: &Theme, position: LabelPosition, label_width: Option<f32>) -> Element<V> {
         let position = self.position.unwrap_or(position);
-        let label_width = self.label_width.unwrap_or(label_width);
+        let label_width = self.label_width.or(label_width);
         let target = self.control_id;
         let mut label = div()
             .items_center()
@@ -140,14 +164,14 @@ impl<V: 'static> Field<V> {
         let control = div().flex_col().gap(6.0).w_full().min_w(0.0).child(self.control).children(note);
         match position {
             LabelPosition::Top => div().flex_col().gap(8.0).w_full().child(label).child(control),
-            LabelPosition::Left => div().w_full().gap(16.0).child(label.w(label_width).flex_shrink_0().h(36.0)).child(control),
+            LabelPosition::Left => div().w_full().gap(16.0).child(label.when_some(label_width, |e, w| e.w(w)).flex_shrink_0().h(36.0)).child(control),
         }
     }
 }
 
 impl<V: 'static> Component<V> for Field<V> {
     fn render(self, cx: &mut RenderCx<'_, V>) -> Element<V> {
-        self.build(cx.theme(), LabelPosition::Top, 160.0)
+        self.build(cx.theme(), LabelPosition::Top, Some(160.0))
     }
 }
 
@@ -157,6 +181,8 @@ type SubmitFn<V> = Rc<dyn Fn(&mut V, &mut EventCx)>;
 /// Peça de um formulário ou seção.
 enum Item<V> {
     Field(Field<V>),
+    /// Campos lado a lado.
+    Row(Vec<Field<V>>),
     Section(FormSection<V>),
     Other(Element<V>),
 }
@@ -182,6 +208,12 @@ impl<V: 'static> FormSection<V> {
 
     pub fn field(mut self, f: Field<V>) -> Self {
         self.items.push(Item::Field(f));
+        self
+    }
+
+    /// Ver [`Form::row`].
+    pub fn row(mut self, fields: impl IntoIterator<Item = Field<V>>) -> Self {
+        self.items.push(Item::Row(fields.into_iter().collect()));
         self
     }
 
@@ -229,11 +261,25 @@ fn build_items<V: 'static>(items: Vec<Item<V>>, lay: Layout, cx: &mut RenderCx<'
     items
         .into_iter()
         .map(|it| match it {
-            Item::Field(f) => f.build(cx.theme(), lay.position, lay.label_width),
+            Item::Field(f) => f.build(cx.theme(), lay.position, Some(lay.label_width)),
+            Item::Row(fields) => build_row(fields, lay, cx.theme()),
             Item::Section(s) => build_section(s, lay, cx),
             Item::Other(e) => e,
         })
         .collect()
+}
+
+fn build_row<V: 'static>(fields: Vec<Field<V>>, lay: Layout, theme: &Theme) -> Element<V> {
+    // Alinhada em cima: o erro de um campo não desloca os vizinhos.
+    div().w_full().items_start().gap(lay.gap).children(fields.into_iter().enumerate().map(|(i, f)| {
+        let span = f.span;
+        // Com rótulo à esquerda, só o primeiro segue a coluna do formulário.
+        let e = f.build(theme, lay.position, (i == 0).then_some(lay.label_width));
+        match span {
+            Span::Weight(w) => div().flex_1().with(|s| s.flex_grow = w).min_w(0.0).child(e),
+            Span::Width(px) => div().w(px).flex_shrink_0().child(e),
+        }
+    }))
 }
 
 fn build_section<V: 'static>(s: FormSection<V>, lay: Layout, cx: &mut RenderCx<'_, V>) -> Element<V> {
@@ -313,6 +359,14 @@ impl<'a, V: 'static> Form<'a, V> {
         self
     }
 
+    /// Campos lado a lado, na ordem dada (a mesma do Tab e de `focus_first_invalid`):
+    /// `.row([Field::new("Host", host), Field::new("Porta", port).width(96.0)])`. Dividem a
+    /// largura por igual, salvo `Field::weight`/`Field::width`.
+    pub fn row(mut self, fields: impl IntoIterator<Item = Field<V>>) -> Self {
+        self.items.push(Item::Row(fields.into_iter().collect()));
+        self
+    }
+
     pub fn section(mut self, s: FormSection<V>) -> Self {
         self.items.push(Item::Section(s));
         self
@@ -360,6 +414,11 @@ fn find_invalid<V: 'static>(items: &[Item<V>]) -> Option<(ElementId, Option<Togg
         match it {
             Item::Field(f) => {
                 if let Some(id) = first_invalid([(f.control_id, f.is_invalid())]) {
+                    return Some((id, None));
+                }
+            }
+            Item::Row(fields) => {
+                if let Some(id) = first_invalid(fields.iter().map(|f| (f.control_id, f.is_invalid()))) {
                     return Some((id, None));
                 }
             }

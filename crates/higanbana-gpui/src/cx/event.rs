@@ -161,9 +161,14 @@ impl EventCx {
     /// Troca o comando anterior da mesma combinação. Entra em pânico com texto inválido.
     /// `V` tem de ser o tipo da view do app, senão o pedido é ignorado.
     pub fn bind<V: 'static>(&mut self, keystroke: &str, cmd: impl Fn(&mut V, &mut EventCx) + 'static) {
+        self.bind_in(crate::input::BindScope::Always, keystroke, cmd);
+    }
+
+    /// `bind` com alcance: `BindScope::OutsideModals` não dispara com um diálogo aberto.
+    pub fn bind_in<V: 'static>(&mut self, scope: crate::input::BindScope, keystroke: &str, cmd: impl Fn(&mut V, &mut EventCx) + 'static) {
         let ks = crate::input::parse_or_panic(keystroke);
         let cmd: crate::input::Command<V> = std::rc::Rc::new(cmd);
-        self.keymap_ops.push(crate::input::KeymapOp::Bind(ks, Box::new(cmd)));
+        self.keymap_ops.push(crate::input::KeymapOp::Bind(ks, scope, Box::new(cmd)));
     }
 
     /// Remove o atalho ligado a `keystroke` (texto inválido é ignorado).
@@ -173,7 +178,13 @@ impl EventCx {
         }
     }
 
-    /// Fecha a janela e encerra `App::run`.
+    /// Pede para fechar como o botão da janela: passa por `View::on_close`, que pode salvar ou
+    /// vetar. É o que um item "Sair" costuma querer; `quit` encerra sem perguntar.
+    pub fn close(&mut self) {
+        self.window_command(crate::gfx::WindowCommand::Close);
+    }
+
+    /// Fecha a janela e encerra `App::run` na hora, sem passar por `View::on_close` (ver `close`).
     pub fn quit(&mut self) {
         self.quit = true;
     }
@@ -249,6 +260,16 @@ impl EventCx {
         id
     }
 
+    /// Para um resultado que outro código entrega depois (seletor de arquivo do SO, callback,
+    /// future de outro runtime): devolve um `Responder` que pode ir para qualquer thread; quando
+    /// ele responde, `done` roda na UI com a view. Não ocupa uma thread do pool à espera, como
+    /// um `spawn` que só bloqueasse.
+    pub fn responder<V: 'static, T: Send + 'static>(&mut self, done: impl FnOnce(&mut V, T, &mut EventCx) + 'static) -> super::Responder<T> {
+        let (req, r) = super::responder::responder(done);
+        self.tasks.push(req);
+        r
+    }
+
     /// Descarta o resultado de uma tarefa (o `work` em andamento termina, mas `done` não roda).
     pub fn cancel_task(&mut self, id: TaskId) {
         self.cancelled_tasks.push(id);
@@ -266,5 +287,13 @@ mod window_tests {
         cx.window_command(WindowCommand::Minimize);
         cx.window_command(WindowCommand::Close);
         assert_eq!(cx.window_commands, vec![WindowCommand::Minimize, WindowCommand::Close]);
+    }
+
+    #[test]
+    fn close_asks_and_quit_does_not() {
+        let mut cx = EventCx::default();
+        cx.close();
+        assert!(!cx.quit, "o veto de on_close decide");
+        assert_eq!(cx.window_commands, vec![WindowCommand::Close]);
     }
 }

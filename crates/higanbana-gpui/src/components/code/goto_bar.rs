@@ -1,4 +1,5 @@
 //! Barra "ir para linha" do CodeEditor (Ctrl+G): `linha` ou `linha:coluna`.
+use crate::labels::labels;
 use super::handlers::Shared;
 use crate::code::CodeEditorState;
 use crate::components::basic::Component;
@@ -18,7 +19,7 @@ where
     let editor = sh.id;
     let (l1, l2, l3) = (sh.lens.clone(), sh.lens.clone(), sh.lens.clone());
     let input = Input::new(sh.goto_id, &st.extras.goto_query, move |v: &mut V| &mut l1(v).extras.goto_query)
-        .placeholder("linha[:coluna]")
+        .placeholder(labels().goto_placeholder)
         .width(160.0)
         .height(28.0)
         .on_submit(move |v, _, cx| {
@@ -38,9 +39,9 @@ where
         .flex_shrink_0()
         .text_size(t.typography.xs)
         .text_color(t.muted_foreground)
-        .child(text("Ir para linha"))
+        .child(text(labels().goto_line))
         .child(input)
-        .child(text(format!("1 a {lines}")))
+        .child(text((labels().line_range)(lines)))
         .on_key_down(move |v, ev, cx| {
             if ev.key != Key::Escape {
                 return;

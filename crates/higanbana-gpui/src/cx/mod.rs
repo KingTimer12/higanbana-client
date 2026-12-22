@@ -6,6 +6,7 @@ mod mailbox;
 pub(crate) mod services;
 #[cfg(test)]
 mod tests_services;
+mod responder;
 mod task;
 #[cfg(test)]
 mod tests_mailbox;
@@ -17,6 +18,8 @@ pub(crate) use mailbox::inbox;
 
 pub(crate) use event::FocusRequest;
 pub use event::{EventCx, ScrollRequest};
+pub(crate) use render::Deferred;
 pub use render::{FocusInfo, RenderCx};
+pub use responder::Responder;
 pub use task::{TaskId, Tasks};
 pub use timer::{TimerId, Timers};

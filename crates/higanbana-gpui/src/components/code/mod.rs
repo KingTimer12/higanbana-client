@@ -14,8 +14,7 @@
 //!     .diagnostics(self.erros.clone())
 //!     .on_change(|app, cx| app.salvar_rascunho())
 //!     .on_key(|app, ev, cx| ev.mods.ctrl && ev.key == Key::Enter && { app.executar(cx); true })
-//!     .render(cx)
-//!     .h(360.0)
+//!     .render(cx) // ocupa o pai; `.h(360.0)` fixa a altura
 //! ```
 mod find_bar;
 mod goto_bar;
@@ -274,7 +273,8 @@ where
         self
     }
 
-    /// Problemas sublinhados na cor da gravidade; a mensagem aparece com o mouse.
+    /// Problemas sublinhados na cor da gravidade; a mensagem (e o `detail`) aparece com o mouse,
+    /// junto da dica de `hover`.
     pub fn diagnostics(mut self, list: Vec<Diagnostic>) -> Self {
         self.diagnostics = list;
         self
@@ -301,11 +301,20 @@ where
     /// Provedor do autocompletar: chamado ao digitar uma palavra, um gatilho (`.`),
     /// com Ctrl+Espaço e enquanto a lista está aberta. `None` fecha a lista.
     pub fn completion(mut self, f: impl Fn(&V, &CompletionRequest) -> Option<Completion> + 'static) -> Self {
+        self.hooks.completion = Some(Rc::new(move |v: &mut V, r| f(v, r)));
+        self
+    }
+
+    /// Como `completion`, com a view mutável: o provedor pode pedir ao backend o que falta e
+    /// guardar os itens originais. Devolva `loading` e, quando os dados chegarem, chame
+    /// `CodeEditorState::refresh_completion`. Vale o último dos dois métodos chamado.
+    pub fn completion_mut(mut self, f: impl Fn(&mut V, &CompletionRequest) -> Option<Completion> + 'static) -> Self {
         self.hooks.completion = Some(Rc::new(f));
         self
     }
 
-    /// Dica do mouse: `(view, texto, byte sob o mouse)`. Diagnósticos têm prioridade.
+    /// Dica do mouse: `(view, texto, byte sob o mouse)`. Aparece abaixo dos
+    /// problemas do mesmo ponto; se só repete a mensagem de um deles, é omitida.
     pub fn hover(mut self, f: impl Fn(&V, &str, usize) -> Option<HoverInfo> + 'static) -> Self {
         self.hooks.hover = Some(Rc::new(f));
         self
@@ -330,7 +339,8 @@ where
         self
     }
 
-    /// Chamado com o item aceito (ranking por uso, por exemplo).
+    /// Chamado com o item aceito (ranking por uso, por exemplo); `CompletionItem::key` diz qual
+    /// é nos dados do app.
     pub fn on_accept(mut self, f: impl Fn(&mut V, &CompletionItem, &mut EventCx) + 'static) -> Self {
         self.hooks.accept = Some(Rc::new(f));
         self
@@ -340,6 +350,20 @@ where
     pub fn on_key(mut self, f: impl Fn(&mut V, &KeyEvent, &mut EventCx) -> bool + 'static) -> Self {
         self.hooks.key = Some(Rc::new(f));
         self
+    }
+}
+
+/// Fora do `impl` genérico para `CodeEditor::find_id("sql")` não pedir os tipos da view.
+impl CodeEditor<'static, (), ()> {
+    /// Id do campo de busca do editor `id`: `st.open_find(false); cx.focus(CodeEditor::find_id("sql"))`
+    /// abre a busca por um atalho do app.
+    pub fn find_id(id: impl Into<ElementId>) -> ElementId {
+        ElementId::from(("code-find", id.into().0 as usize))
+    }
+
+    /// Id do campo da barra "ir para linha" (com `CodeEditorState::open_goto`).
+    pub fn goto_id(id: impl Into<ElementId>) -> ElementId {
+        ElementId::from(("code-goto", id.into().0 as usize))
     }
 }
 
@@ -417,16 +441,22 @@ where
             lens: self.lens.clone(),
             hooks: self.hooks,
             id: self.id,
-            find_id: ElementId::from(("code-find", self.id.0 as usize)),
+            find_id: CodeEditor::find_id(self.id),
             triggers: self.triggers,
             diagnostics: diags.clone(),
             page,
             find_enabled: self.find,
-            goto_id: ElementId::from(("code-goto", self.id.0 as usize)),
+            goto_id: CodeEditor::goto_id(self.id),
             goto_enabled: self.goto,
             base_font: self.font_size,
             eat_char: Cell::new(false),
         });
+        if st.take_refresh() && sh.hooks.completion.is_some() {
+            // O provedor precisa da view, que o render só tem emprestada para leitura: uma tarefa
+            // vazia traz a consulta de volta como evento.
+            let sh = sh.clone();
+            cx.spawn(|| (), move |v: &mut V, (), cx| sh.refresh(v, cx));
+        }
         let decs = decorations(st, &colors, &diags, self.brackets, self.occurrences, self.decorations);
         let marks = gutter_marks(st, &colors, &diags);
         let view = code_view(self.id, st, self.lens)
@@ -460,7 +490,8 @@ where
         let ring = t.ring;
         let mut root = div()
             .flex_col()
-            .w_full()
+            // Preenche o pai como `DataGrid` e `TreeView`; `.h(..)` ou `.flex_1()` do app vencem.
+            .size_full()
             .min_h(0.0)
             .overflow_hidden()
             .bg(t.background)

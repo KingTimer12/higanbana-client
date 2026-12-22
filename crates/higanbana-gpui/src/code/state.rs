@@ -1,12 +1,12 @@
 //! Estado do editor guardado na view: texto, cursor/seleção, histórico de desfazer,
 //! linguagem e o retrato pintado (refeito só quando o texto muda).
-use super::completion::{Popup, Snippet};
+use super::completion::{Popup, SnippetStops};
 use super::extras::ExtrasState;
 use super::find::FindState;
 use super::highlight::{Highlighter, PlainText};
 use super::lines::{col_of, Snapshot};
 use std::borrow::Cow;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fmt;
 use std::ops::Range;
 use std::rc::Rc;
@@ -141,11 +141,13 @@ pub struct Diagnostic {
     pub range: Range<usize>,
     pub severity: Severity,
     pub message: String,
+    /// Explicação discreta abaixo da mensagem (tipo do problema, como corrigir). Vazio = nada.
+    pub detail: String,
 }
 
 impl Diagnostic {
     pub fn new(range: Range<usize>, severity: Severity, message: impl Into<String>) -> Self {
-        Self { range, severity, message: message.into() }
+        Self { range, severity, message: message.into(), detail: String::new() }
     }
 
     pub fn error(range: Range<usize>, message: impl Into<String>) -> Self {
@@ -154,6 +156,36 @@ impl Diagnostic {
 
     pub fn warning(range: Range<usize>, message: impl Into<String>) -> Self {
         Self::new(range, Severity::Warning, message)
+    }
+
+    pub fn detail(mut self, d: impl Into<String>) -> Self {
+        self.detail = d.into();
+        self
+    }
+}
+
+/// Problemas mostrados de uma vez no cartão do mouse.
+const MAX_HOVER_PROBLEMS: usize = 4;
+
+/// Cartão do mouse: os problemas do ponto e a dica do app, juntos.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct HoverCard {
+    /// Onde o cartão continua valendo: fora daqui a consulta é refeita.
+    pub range: Range<usize>,
+    pub problems: Vec<Diagnostic>,
+    pub info: Option<HoverInfo>,
+}
+
+impl HoverCard {
+    /// O que mostrar no byte `i`; `None` se não há nada. A dica que só repete a mensagem de um
+    /// problema fica de fora (apps que respondiam pelo problema no `.hover`).
+    pub fn at(i: usize, diagnostics: &[Diagnostic], info: Option<HoverInfo>) -> Option<Self> {
+        let on = |r: &Range<usize>| r.contains(&i) || (r.is_empty() && r.start == i);
+        let problems: Vec<Diagnostic> = diagnostics.iter().filter(|d| on(&d.range)).take(MAX_HOVER_PROBLEMS).cloned().collect();
+        let info = info.filter(|h| (h.range.contains(&i) || h.range.start == i) && !problems.iter().any(|d| d.message == h.title));
+        // A interseção: o problema pode cobrir o comando todo e a dica, uma palavra dele.
+        let range = problems.iter().map(|d| &d.range).chain(info.iter().map(|h| &h.range)).cloned().reduce(|a, b| a.start.max(b.start)..a.end.min(b.end))?;
+        Some(Self { range, problems, info })
     }
 }
 
@@ -173,9 +205,11 @@ pub struct CodeEditorState {
     pub(crate) history: History,
     pub(crate) placeholder: Cow<'static, str>,
     pub(crate) read_only: bool,
-    pub(crate) snippet: Option<Snippet>,
+    pub(crate) snippet: Option<SnippetStops>,
     pub(crate) popup: Option<Popup>,
-    pub(crate) hover: Option<HoverInfo>,
+    /// Pedido de `refresh_completion` esperando o próximo render.
+    pub(crate) refresh: Cell<bool>,
+    pub(crate) hover: Option<HoverCard>,
     /// Posição (byte) sob o mouse esperando o atraso da dica.
     pub(crate) hover_probe: Option<usize>,
     pub(crate) signature: Option<Signature>,
@@ -217,6 +251,7 @@ impl CodeEditorState {
             read_only: false,
             snippet: None,
             popup: None,
+            refresh: Cell::new(false),
             hover: None,
             hover_probe: None,
             signature: None,
@@ -336,7 +371,7 @@ impl CodeEditorState {
         self.epoch
     }
 
-    fn boundary(&self, i: usize) -> usize {
+    pub(crate) fn boundary(&self, i: usize) -> usize {
         let mut i = i.min(self.text.len());
         while !self.text.is_char_boundary(i) {
             i -= 1;

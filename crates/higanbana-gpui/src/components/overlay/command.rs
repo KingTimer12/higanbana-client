@@ -1,5 +1,6 @@
 //! Command (kit): campo de busca + resultados em grupos, navegação por setas.
 //! Não filtra sozinho: o app recebe a consulta (`on_query`) e manda os grupos.
+use crate::labels::labels;
 use super::command_state::{clamp, step, CommandState};
 use super::common::sub;
 use crate::components::basic::{Component, Spinner};
@@ -251,7 +252,7 @@ impl<V: 'static> Component<V> for Command<'_, V> {
         } else if self.state.loading {
             div()
         } else {
-            let empty = self.empty.unwrap_or_else(|| text("Nenhum resultado"));
+            let empty = self.empty.unwrap_or_else(|| text(labels().nothing_found));
             div().w_full().p(4.0).child(div().w_full().justify_center().py(24.0).text_size(sm).text_color(muted).child(empty))
         };
 

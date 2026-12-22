@@ -62,3 +62,22 @@ fn arrow_keys_change_selection() {
     t.key_down(&key(Key::End), &mut v, &mut cx);
     assert_eq!(v.sel, 2);
 }
+
+#[test]
+fn by_value_reports_the_value_and_accepts_an_unknown_current() {
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    enum Ssl {
+        Off,
+        Require,
+        Verify,
+    }
+    let mut v = Ssl::Verify;
+    let (mut h, mut t) = (Harness::new(), Tree::new());
+    h.frame(&mut t, |cx| {
+        SegmentedControl::by_value("ssl", &v, [(Ssl::Off, "Não"), (Ssl::Require, "Exigir")], |v: &mut Ssl, s, _| *v = s).render(cx)
+    });
+    assert!(h.wake.is_none(), "sem opção marcada não há indicador a medir");
+    let p = center(&t, SegmentedControl::<Ssl>::option_id("ssl", 1));
+    click(&mut t, &mut v, p);
+    assert_eq!(v, Ssl::Require);
+}

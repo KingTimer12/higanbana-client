@@ -226,3 +226,24 @@ fn tecla_com_foco_sobe_ate_raiz_uma_vez() {
     t.key_down(&ctrl(Key::Char('k')), &mut v, &mut cx);
     assert_eq!(v.log, vec!["ctrl-k"]);
 }
+
+#[test]
+fn render_focus_needs_the_element_and_beats_overlay_autofocus() {
+    let mut t = build(three_inputs());
+    for id in ["não existe", "off"] {
+        t.focus_from_render(Some(id.into()));
+        assert_eq!(t.focused(), None, "{id}");
+    }
+    t.focus_from_render(Some("b".into()));
+    assert!(t.is_focused("b") && t.take_focus_moved(), "pede um render com o foco novo");
+    t.focus_from_render(Some("b".into()));
+    assert!(!t.take_focus_moved(), "repetir não muda nada: sem laço de quadros");
+
+    let dialog = div().track_focus("fechar").child(div().track_focus("nome"));
+    t.rebuild(three_inputs().child(overlay(Anchor::center(), dialog).modal().autofocus("fechar")), &TextStyle::default(), size(300.0, 200.0), &mut FakeMeasurer);
+    assert!(t.is_focused("fechar"));
+    t.focus_from_render(Some("nome".into()));
+    assert!(t.is_focused("nome"));
+    t.focus_from_render(Some("a".into()));
+    assert!(t.is_focused("nome"), "fora do modal não recebe");
+}

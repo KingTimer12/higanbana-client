@@ -1,18 +1,21 @@
 //! FileField: caminho de arquivo num `Input` + botão "Procurar…" que chama o app
 //! (ele abre o seletor do SO e grava o caminho). Também aceita arquivo solto do SO
 //! (Explorer/Finder): o primeiro caminho vai para o campo e chega em `on_change`/`on_drop`.
+use crate::labels::labels;
 use super::input::Input;
 use crate::components::basic::{Button, Component};
 use crate::components::overlay::common::sub;
 use crate::components::Variant;
-use crate::cx::{EventCx, RenderCx};
+use crate::cx::{EventCx, RenderCx, Responder};
 use crate::element::{div, Element, ElementId};
 use crate::style::{pct, Length, Styled};
 use crate::text_input::TextInputState;
 use std::borrow::Cow;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 type BrowseFn<V> = Rc<dyn Fn(&mut V, &mut EventCx)>;
+type BrowseAsyncFn<V> = Rc<dyn Fn(&mut V, Responder<Option<PathBuf>>, &mut EventCx)>;
 type EditFn<V> = Rc<dyn Fn(&mut V, &str, &mut EventCx)>;
 type DropFn<V> = Rc<dyn Fn(&mut V, &[std::path::PathBuf], &mut EventCx)>;
 
@@ -26,7 +29,9 @@ pub struct FileField<'a, V, L> {
     width: Length,
     disabled: bool,
     invalid: bool,
+    folder: bool,
     on_browse: Option<BrowseFn<V>>,
+    on_browse_async: Option<BrowseAsyncFn<V>>,
     on_change: Option<EditFn<V>>,
     on_drop: Option<DropFn<V>>,
 }
@@ -41,11 +46,13 @@ where
             state,
             lens,
             placeholder: None,
-            button: Cow::Borrowed("Procurar…"),
+            button: Cow::Borrowed(labels().browse),
             width: pct(100.0),
             disabled: false,
             invalid: false,
+            folder: false,
             on_browse: None,
+            on_browse_async: None,
             on_change: None,
             on_drop: None,
         }
@@ -77,7 +84,34 @@ where
         self
     }
 
-    /// Clique no botão: o app abre o seletor de arquivo e grava o caminho no estado.
+    /// O campo é de uma pasta: ícone de pasta no botão e, de um arquivo solto do SO, vai para o
+    /// campo a pasta que o contém. O seletor é do app: em `on_browse`, abra o de pastas.
+    pub fn folder(mut self) -> Self {
+        self.folder = true;
+        self
+    }
+
+    /// Como `on_browse`, sem travar a janela enquanto o seletor está aberto: o app recebe um
+    /// [`Responder`] e responde quando o usuário escolher (`Some(caminho)` vai para o campo e
+    /// para `on_change`; `None` ou soltar o `Responder` = cancelou).
+    ///
+    /// ```ignore
+    /// .on_browse_async(|_, reply, _| {
+    ///     std::thread::spawn(move || reply.send(rfd::FileDialog::new().pick_file()));
+    /// })
+    /// ```
+    ///
+    /// Assim serve no Windows e no Linux. No macOS os painéis só abrem na thread principal, e o
+    /// `rfd` (mesmo o `AsyncFileDialog`) exige `NSApp.isRunning()`, falso aqui porque o laço de
+    /// eventos é o da lib: fora da principal ele entra em pânico e nela bloqueia. Lá, abra um
+    /// `NSOpenPanel` com `beginWithCompletionHandler:` e responda no bloco, ou use `on_browse`.
+    pub fn on_browse_async(mut self, f: impl Fn(&mut V, Responder<Option<PathBuf>>, &mut EventCx) + 'static) -> Self {
+        self.on_browse_async = Some(Rc::new(f));
+        self
+    }
+
+    /// Clique no botão: o app abre o seletor de arquivo e grava o caminho no estado. Um seletor
+    /// síncrono (`rfd::FileDialog`) trava a janela enquanto aberto; ver `on_browse_async`.
     pub fn on_browse(mut self, f: impl Fn(&mut V, &mut EventCx) + 'static) -> Self {
         self.on_browse = Some(Rc::new(f));
         self
@@ -121,15 +155,38 @@ where
             input = input.on_change(move |v, t, cx| f(v, t, cx));
         }
         let input = div().flex_1().min_w(0.0).child(input.render(cx));
-        let browse = self.on_browse;
+        let (browse, browse_async) = (self.on_browse, self.on_browse_async);
+        let set = {
+            let (lens, change) = (lens.clone(), change.clone());
+            move |v: &mut V, path: &std::path::Path, cx: &mut EventCx| {
+                let text = path.to_string_lossy().into_owned();
+                lens(v).set_text(text.clone());
+                if let Some(f) = &change {
+                    f(v, &text, cx);
+                }
+                cx.notify();
+            }
+        };
+        let set = Rc::new(set);
+        let picked = set.clone();
+        let icon = if self.folder { "folder" } else { "folder-open" };
         let fg = cx.theme().muted_foreground;
         let button = Button::new(Self::browse_id(self.id), self.button)
             .variant(Variant::Outline)
-            .icon(crate::icon::icon("folder-open").size(14.0).text_color(fg))
+            .icon(crate::icon::icon(icon).size(14.0).text_color(fg))
             .disabled(self.disabled)
             .on_click(move |v: &mut V, _, cx| {
                 if let Some(f) = &browse {
                     f(v, cx);
+                }
+                if let Some(f) = &browse_async {
+                    let set = picked.clone();
+                    let reply = cx.responder(move |v: &mut V, path: Option<PathBuf>, cx| {
+                        if let Some(p) = path {
+                            set(v, &p, cx);
+                        }
+                    });
+                    f(v, reply, cx);
                 }
             })
             .render(cx);
@@ -137,7 +194,7 @@ where
         let over = !self.disabled && cx.file_drag().is_some_and(|d| d.over == Some(drop_id));
         let theme = cx.theme();
         let (ring, radius) = (theme.ring, theme.radius);
-        let on_drop = self.on_drop;
+        let (on_drop, folder) = (self.on_drop, self.folder);
         // Borda sempre presente (transparente) para o destaque não deslocar o conteúdo.
         let ring = if over { ring } else { ring.alpha(0.0) };
         let row = div().id(drop_id).w(self.width).gap(8.0).items_center().rounded(radius + 2.0).border(2.0, ring);
@@ -146,17 +203,17 @@ where
         } else {
             row.on_file_drop(move |v: &mut V, ev, cx| {
                 let Some(first) = ev.paths.first() else { return };
-                let text = first.to_string_lossy().into_owned();
-                lens(v).set_text(text.clone());
-                if let Some(f) = &change {
-                    f(v, &text, cx);
-                }
+                set(v, if folder { folder_of(first) } else { first }, cx);
                 if let Some(f) = &on_drop {
                     f(v, &ev.paths, cx);
                 }
-                cx.notify();
             })
         };
         row.child(input).child(div().flex_shrink_0().child(button))
     }
+}
+
+/// A própria pasta, ou a que contém o arquivo.
+fn folder_of(path: &std::path::Path) -> &std::path::Path {
+    if path.is_dir() { path } else { path.parent().unwrap_or(path) }
 }

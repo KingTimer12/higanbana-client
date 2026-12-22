@@ -59,3 +59,15 @@ fn sem_submit_on_enter_enter_so_quebra() {
     t.key_down(&ev(false, true), &mut v, &mut EventCx::default());
     assert_eq!(v.sent.len(), 1);
 }
+
+#[test]
+fn envio_vence_o_atalho_da_janela_com_a_mesma_combinacao() {
+    let mut v = V { s: RichTextState::with_text("oi"), ..V::default() };
+    let mut t = build(area(&v, false));
+    t.keymap.bind(crate::Keystroke::parse("cmd-enter").unwrap(), std::rc::Rc::new(|v: &mut V, _| v.sent.push("global".into())));
+    let send = KeyEvent::new(Key::Enter, Modifiers::platform_command());
+    t.key_down(&send, &mut v, &mut EventCx::default());
+    t.focus("t");
+    t.key_down(&send, &mut v, &mut EventCx::default());
+    assert_eq!(v.sent, ["global", "oi"]);
+}

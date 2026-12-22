@@ -272,6 +272,17 @@ impl DiffState {
         }
     }
 
+    /// Recolhe de novo o bloco `block` (o de `RowKind::Fold`).
+    pub fn collapse(&mut self, block: usize) {
+        if self.expanded.remove(&block) {
+            self.rebuild_rows();
+        }
+    }
+
+    pub fn is_expanded(&self, block: usize) -> bool {
+        self.expanded.contains(&block)
+    }
+
     pub fn expand_all(&mut self) {
         self.expanded = (0..self.blocks.len()).collect();
         self.rebuild_rows();

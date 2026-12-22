@@ -5,15 +5,17 @@
 //! na célula, na escala do maior total; a métrica ativa usa `primary`, a outra `muted`.
 //! Com plano anterior, a coluna Δ mostra a variação colorida (`success` melhor,
 //! `destructive` pior).
-use super::plan::{bar_fraction, flame_layout, heat_color, Metric, Trend};
+use crate::labels::labels;
+use super::plan::{bar_fraction, flame_layout, heat_color, BadgeTone, Metric, PlanBadge, PlanNode, Trend};
 use super::plan_state::PlanState;
 use crate::color::Color;
 use crate::components::basic::{Button, Component};
-use crate::components::data::{NodeId, RowKind};
-use crate::components::list::Axis1D;
+use crate::components::data::{Mode, NodeId, RowKind};
+use crate::components::overlay::common::sub_i;
 use crate::components::shared::{ComponentSize, Variant};
 use crate::cx::RenderCx;
-use crate::element::{div, scroll_xy, text, Element, ElementId};
+use crate::element::{div, overlay, scroll_xy, text, Anchor, Element, ElementId};
+use crate::geometry::{point, Size};
 use crate::icon::icon;
 use crate::style::{pct, Styled};
 use crate::theme::Theme;
@@ -24,7 +26,12 @@ use std::rc::Rc;
 pub const PLAN_ROW_H: f32 = 26.0;
 /// Altura de um nível do flame graph.
 pub const FLAME_ROW_H: f32 = 22.0;
+/// Altura de cada `PlanNode::detail_lines`.
+pub const DETAIL_LINE_H: f32 = 17.0;
+/// Valor que o banco não informou.
+const ABSENT: &str = "—";
 const INDENT: f32 = 16.0;
+const BADGE_PAD: f32 = 6.0;
 const MEASURE_SAMPLE: usize = 2000;
 const BAR_W: f32 = 150.0;
 const ROWS_W: f32 = 80.0;
@@ -50,6 +57,41 @@ fn fmt_ms(v: f64) -> String {
     if v >= 1000.0 { format!("{:.2} s", v / 1000.0) } else { format!("{v:.2} ms") }
 }
 
+fn fmt_metric(v: f64, m: Metric) -> String {
+    match m {
+        Metric::Cost => fmt_num(v),
+        Metric::Time => fmt_ms(v),
+    }
+}
+
+/// Cor de um selo.
+fn tone_color(t: &Theme, tone: BadgeTone) -> Color {
+    match tone {
+        BadgeTone::Info => t.info,
+        BadgeTone::Warning => t.warning,
+        BadgeTone::Error => t.destructive,
+    }
+}
+
+/// Cor de destaque de um nó pelos selos (`Info` não destaca).
+fn node_tone(t: &Theme, n: &PlanNode) -> Option<Color> {
+    n.tone().filter(|b| *b != BadgeTone::Info).map(|b| tone_color(t, b))
+}
+
+fn badge_el<V>(t: &Theme, b: &PlanBadge) -> Element<V> {
+    let c = tone_color(t, b.tone);
+    div()
+        .flex_row()
+        .items_center()
+        .flex_shrink_0()
+        .gap(6.0)
+        .whitespace_nowrap()
+        .text_size(t.typography.xs)
+        .font_weight(400)
+        .child(div().px(BADGE_PAD).rounded(8.0).bg(c.alpha(0.15)).text_color(c).child(text(b.label.clone())))
+        .when(!b.hint.is_empty(), |e| e.child(text(b.hint.clone()).text_color(t.muted_foreground)))
+}
+
 /// Cor do delta.
 pub(crate) fn trend_color(t: &Theme, tr: Trend) -> Color {
     match tr {
@@ -61,10 +103,9 @@ pub(crate) fn trend_color(t: &Theme, tr: Trend) -> Color {
 
 impl<'a, V: 'static> TreeTable<'a, V> {
     pub fn new(id: impl Into<ElementId>, state: &'a PlanState, lens: impl Fn(&mut V) -> &mut PlanState + 'static) -> Self {
-        Self { id: id.into(), state, lens: Rc::new(lens), toolbar: true, heatmap: false, empty: "Sem plano. Rode um EXPLAIN.".into() }
+        Self { id: id.into(), state, lens: Rc::new(lens), toolbar: true, heatmap: false, empty: labels().plan_empty.into() }
     }
 
-    /// Barra com Custo/Tempo e abrir/fechar tudo (padrão sim).
     /// Barras da métrica ativa coloridas pela intensidade relativa (`heat_color`: barato em
     /// `success`, médio em `warning`, o mais caro em `destructive`). Padrão: desligado (`primary`).
     pub fn heatmap(mut self, on: bool) -> Self {
@@ -72,6 +113,7 @@ impl<'a, V: 'static> TreeTable<'a, V> {
         self
     }
 
+    /// Barra com o total, Custo/Tempo e abrir/fechar tudo (padrão sim).
     pub fn toolbar(mut self, on: bool) -> Self {
         self.toolbar = on;
         self
@@ -102,23 +144,25 @@ impl<'a, V: 'static> TreeTable<'a, V> {
                     cx.notify();
                 })
         };
-        let cost = metric_btn("plan-cost", "Custo", Metric::Cost, self.lens.clone()).render(cx);
-        let time = metric_btn("plan-time", "Tempo", Metric::Time, self.lens.clone()).render(cx);
+        let cost = metric_btn("plan-cost", labels().cost, Metric::Cost, self.lens.clone()).render(cx);
+        let time = metric_btn("plan-time", labels().time, Metric::Time, self.lens.clone()).render(cx);
         let (le, lc) = (self.lens.clone(), self.lens.clone());
-        let expand = Button::new(key("plan-expand"), "Abrir tudo").size(ComponentSize::Compact).variant(Variant::Ghost).on_click(move |v: &mut V, _, cx| {
+        let expand = Button::new(key("plan-expand"), labels().expand_nodes).size(ComponentSize::Compact).variant(Variant::Ghost).on_click(move |v: &mut V, _, cx| {
             le(v).expand_all();
             cx.notify();
         });
-        let collapse = Button::new(key("plan-collapse"), "Fechar tudo").size(ComponentSize::Compact).variant(Variant::Ghost).on_click(move |v: &mut V, _, cx| {
+        let collapse = Button::new(key("plan-collapse"), labels().collapse_nodes).size(ComponentSize::Compact).variant(Variant::Ghost).on_click(move |v: &mut V, _, cx| {
             lc(v).collapse_all();
             cx.notify();
         });
         let p = st.plan();
         let m = st.metric();
-        let summary = p.roots().first().map_or(String::new(), |&r| match m {
-            Metric::Cost => format!("custo total {}", fmt_num(p.value(r, m))),
-            Metric::Time => format!("tempo total {}", fmt_ms(p.value(r, m))),
+        let summary = p.total(m).map_or(String::new(), |v| match m {
+            Metric::Cost => (labels().total_cost)(&fmt_num(v)),
+            Metric::Time => (labels().total_time)(&fmt_ms(v)),
         });
+        // Escolher a métrica só faz sentido com as duas.
+        let both = p.has(Metric::Cost) && p.has(Metric::Time);
         div()
             .flex_row()
             .items_center()
@@ -132,23 +176,21 @@ impl<'a, V: 'static> TreeTable<'a, V> {
             .child(div().flex_1())
             .child(expand.render(cx))
             .child(collapse.render(cx))
-            .child(cost)
-            .child(time)
+            .when(both, |e| e.child(cost).child(time))
     }
 }
 
-/// Célula com barra que cresce da esquerda e o valor por cima.
-fn bar_cell<V: 'static>(frac: f32, label: String, fill: Color, fg: Color) -> Element<V> {
-    div()
-        .relative()
-        .flex_shrink_0()
-        .w(BAR_W)
-        .h(PLAN_ROW_H - 8.0)
-        .mx(4.0)
-        .rounded(3.0)
-        .overflow_hidden()
-        .child(div().absolute().left(0.0).top(0.0).h_full().w(BAR_W * frac).bg(fill))
-        .child(div().absolute().left(6.0).top(0.0).h_full().items_center().text_color(fg).whitespace_nowrap().child(text(label)))
+/// Célula com barra que cresce da esquerda e o valor por cima; sem valor, só "—".
+fn bar_cell<V: 'static>(t: &Theme, value: Option<f64>, max: f64, m: Metric, fill: impl Fn(f32) -> Color) -> Element<V> {
+    let cell = div().relative().flex_shrink_0().w(BAR_W).h(PLAN_ROW_H - 8.0).mx(4.0).rounded(3.0).overflow_hidden();
+    let label = |s: String, fg: Color| div().absolute().left(6.0).top(0.0).h_full().items_center().text_color(fg).whitespace_nowrap().child(text(s));
+    match value {
+        None => cell.child(label(ABSENT.to_owned(), t.muted_foreground)),
+        Some(v) => {
+            let frac = bar_fraction(v, max);
+            cell.child(div().absolute().left(0.0).top(0.0).h_full().w(BAR_W * frac).bg(fill(frac))).child(label(fmt_metric(v, m), t.foreground))
+        }
+    }
 }
 
 impl<V: 'static> Component<V> for TreeTable<'_, V> {
@@ -168,19 +210,28 @@ impl<V: 'static> Component<V> for TreeTable<'_, V> {
         let m = st.metric();
         let with_delta = st.has_baseline();
 
-        // Coluna da árvore: recuo + chevron + rótulo mais largo + detalhe.
+        // Coluna da árvore: recuo + chevron + rótulo mais largo + detalhe + selos. As linhas de
+        // detalhe passam por baixo das outras colunas: só alargam o conteúdo rolável.
         let xs = t.typography.xs;
-        let tree_w = st.tree_width(size, |p| {
-            let mut w: f32 = 200.0;
+        let (tree_w, lines_w) = st.widths(size, |p| {
+            let (mut w, mut lines): (f32, f32) = (200.0, 0.0);
+            let xw = |s: &str| if s.is_empty() { 0.0 } else { cx.measure_text(s, xs, None).width };
             for id in p.ids().take(MEASURE_SAMPLE) {
                 let n = p.node(id);
                 let lw = cx.measure_text(&n.label, size, None).width;
                 let dw = if n.detail.is_empty() { 0.0 } else { cx.measure_text(&n.detail, xs, None).width + 8.0 };
-                w = w.max(p.depth(id) as f32 * INDENT + 20.0 + lw + dw + 16.0);
+                let bw: f32 = n.badges.iter().map(|b| xw(&b.label) + 2.0 * BADGE_PAD + 8.0 + if b.hint.is_empty() { 0.0 } else { xw(&b.hint) + 6.0 }).sum();
+                let indent = p.depth(id) as f32 * INDENT + 20.0;
+                w = w.max(indent + lw + dw + bw + 16.0);
+                lines = n.detail_lines.iter().fold(lines, |a, l| a.max(indent + xw(l) + 24.0));
             }
-            w
+            (w, lines)
         });
-        let total_w = tree_w + 2.0 * (BAR_W + 8.0) + ROWS_W + if with_delta { DELTA_W } else { 0.0 } + 8.0;
+        // Coluna que nó nenhum preenche some inteira.
+        let (has_cost, has_time, has_rows) = (p.has(Metric::Cost), p.has(Metric::Time), p.ids().any(|i| p.node(i).rows.is_some()));
+        let opt = |on: bool, w: f32| if on { w } else { 0.0 };
+        let cols_w = tree_w + opt(has_cost, BAR_W + 8.0) + opt(has_time, BAR_W + 8.0) + opt(has_rows, ROWS_W) + opt(with_delta, DELTA_W) + 8.0;
+        let total_w = cols_w.max(lines_w);
 
         let (cost_max, time_max) = (p.max_value(Metric::Cost), p.max_value(Metric::Time));
         let hot = p.hottest(m);
@@ -196,10 +247,10 @@ impl<V: 'static> Component<V> for TreeTable<'_, V> {
             .h(PLAN_ROW_H)
             .text_size(t.typography.xs)
             .text_color(t.muted_foreground)
-            .child(div().flex_shrink_0().w(tree_w).px(8.0).child(text("Operação")))
-            .child(head_cell(BAR_W + 8.0, "Custo"))
-            .child(head_cell(BAR_W + 8.0, "Tempo"))
-            .child(head_cell(ROWS_W, "Linhas"));
+            .child(div().flex_shrink_0().w(tree_w).px(8.0).child(text(labels().operation)))
+            .when(has_cost, |e| e.child(head_cell(BAR_W + 8.0, labels().cost)))
+            .when(has_time, |e| e.child(head_cell(BAR_W + 8.0, labels().time)))
+            .when(has_rows, |e| e.child(head_cell(ROWS_W, labels().rows)));
         if with_delta {
             header = header.child(head_cell(DELTA_W, "Δ"));
         }
@@ -208,57 +259,136 @@ impl<V: 'static> Component<V> for TreeTable<'_, V> {
         let off_xy = cx.scroll_offset_xy(sid);
         let view = cx.scroll_view_size(sid).unwrap_or(cx.viewport());
         let rows = st.rows();
-        let range = Axis1D::uniform(rows.len(), PLAN_ROW_H, 0.0).visible_range(off_xy.y, view.height, 1.0);
+        let axis = st.axis(&rows);
+        let range = axis.visible_range(off_xy.y, view.height, 1.0);
         let row_w = total_w.max(view.width);
         let hover_bg = t.list_hover;
+        let id = self.id;
+        let (sel, focused) = (st.selected(), cx.is_focused(id));
+        let sel_bg = if focused { t.list_active } else { t.list_active.alpha(0.6) };
         let mut content = div().relative().flex_shrink_0().w(total_w).h(range.total);
         for (i, r) in rows.iter().enumerate().take(range.end).skip(range.start) {
             let RowKind::Node { expandable, expanded, .. } = r.kind else { continue };
-            let id: NodeId = r.id;
-            let n = p.node(id);
+            let node: NodeId = r.id;
+            let n = p.node(node);
             let chev = if expandable {
                 let lens = self.lens.clone();
                 div().w(16.0).h(16.0).flex_shrink_0().items_center().justify_center().text_color(t.muted_foreground).cursor_pointer().child(icon(if expanded { "chevron-down" } else { "chevron-right" }).size(14.0)).on_click(move |v: &mut V, _, cx| {
-                    lens(v).toggle(id);
+                    lens(v).toggle(node);
                     cx.notify();
                 })
             } else {
                 div().w(16.0).flex_shrink_0()
             };
             let mut label = div().flex_row().items_center().gap(8.0).whitespace_nowrap().child(text(n.label.clone()));
-            if Some(id) == hot {
+            if Some(node) == hot {
                 label = label.text_color(t.warning).font_weight(600);
+            }
+            let tone = node_tone(t, n);
+            if let Some(c) = tone {
+                label = label.text_color(c);
             }
             if !n.detail.is_empty() {
                 label = label.child(div().text_size(t.typography.xs).text_color(t.muted_foreground).font_weight(400).child(text(n.detail.clone())));
             }
+            for b in &n.badges {
+                label = label.child(badge_el(t, b));
+            }
             let tree = div().flex_row().items_center().flex_shrink_0().w(tree_w).pl(8.0 + r.depth as f32 * INDENT).gap(4.0).child(chev).child(label);
-            let (cost_frac, time_frac) = (bar_fraction(n.cost, cost_max), bar_fraction(n.time_ms, time_max));
+            let fill = |active: bool, base: Color| {
+                let heat = self.heatmap && active;
+                move |frac: f32| match tone {
+                    _ if heat => heat_color(t, frac),
+                    Some(c) if active => c.alpha(0.35),
+                    _ => base,
+                }
+            };
             let mut line = div()
-                .absolute()
-                .left(0.0)
-                .top(i as f32 * PLAN_ROW_H)
-                .w(row_w)
-                .h(PLAN_ROW_H)
                 .flex_row()
                 .items_center()
-                .hover(move |s| s.bg(hover_bg))
+                .flex_shrink_0()
+                .h(PLAN_ROW_H)
                 .child(tree)
-                .child(bar_cell(cost_frac, fmt_num(n.cost), if self.heatmap && m == Metric::Cost { heat_color(t, cost_frac) } else { fill_cost }, t.foreground))
-                .child(bar_cell(time_frac, fmt_ms(n.time_ms), if self.heatmap && m == Metric::Time { heat_color(t, time_frac) } else { fill_time }, t.foreground))
-                .child(div().flex_shrink_0().w(ROWS_W).px(4.0).justify_end().text_color(t.muted_foreground).child(text(n.rows.to_string())));
-            if let Some(d) = st.delta(id) {
+                .when(has_cost, |e| e.child(bar_cell(t, n.cost, cost_max, Metric::Cost, fill(m == Metric::Cost, fill_cost))))
+                .when(has_time, |e| e.child(bar_cell(t, n.time_ms, time_max, Metric::Time, fill(m == Metric::Time, fill_time))))
+                .when(has_rows, |e| {
+                    let s = n.rows.map_or_else(|| ABSENT.to_owned(), |r| r.to_string());
+                    e.child(div().flex_shrink_0().w(ROWS_W).px(4.0).justify_end().text_color(t.muted_foreground).child(text(s)))
+                });
+            if let Some(d) = st.delta(node) {
                 let (s, c) = match d {
                     Some(d) => (d.label(), trend_color(t, d.trend())),
-                    None => ("novo".to_owned(), t.info),
+                    None => (labels().plan_new.to_owned(), t.info),
                 };
                 line = line.child(div().flex_shrink_0().w(DELTA_W).px(4.0).justify_end().font_weight(600).text_color(c).child(text(s)));
             }
-            content = content.child(line);
+            let pick = self.lens.clone();
+            let mut row = div()
+                .absolute()
+                .left(0.0)
+                .top(axis.offset(i))
+                .w(row_w)
+                .h(axis.size(i))
+                .flex_col()
+                .child(line)
+                .on_mouse_down(move |v: &mut V, _, cx| {
+                    let s = pick(v);
+                    let rows = s.rows();
+                    s.tree.click(node, Mode::Replace, &rows);
+                    cx.focus(id);
+                    cx.notify();
+                });
+            row = if sel == Some(node) { row.bg(sel_bg) } else { row.hover(move |s| s.bg(hover_bg)) };
+            for l in &n.detail_lines {
+                row = row.child(
+                    div()
+                        .flex_shrink_0()
+                        .h(DETAIL_LINE_H)
+                        .items_center()
+                        .pl(8.0 + r.depth as f32 * INDENT + 20.0)
+                        .whitespace_nowrap()
+                        .text_size(xs)
+                        .text_color(t.muted_foreground)
+                        .child(text(l.clone())),
+                );
+            }
+            content = content.child(row);
         }
         let rule = div().flex_shrink_0().w(total_w).h(1.0).bg(t.border);
         let body = div().flex_col().child(header).child(rule).child(content);
-        root.child(scroll_xy(sid).rerender_on_scroll().flex_1().min_h(0.0).w_full().child(body))
+        let lens = self.lens.clone();
+        let page = ((view.height / PLAN_ROW_H) as usize).saturating_sub(1).max(1);
+        root.track_focus(id)
+            .on_key_down(move |v: &mut V, ev, cx| {
+                let s = lens(v);
+                let (handled, show) = s.key(ev, page);
+                if !handled {
+                    return;
+                }
+                if let Some(i) = show
+                    && let Some(y) = into_view(axis.offset(i), axis.size(i), off_xy.y, view)
+                {
+                    cx.scroll_to_xy(sid, point(off_xy.x, y));
+                }
+                cx.stop_propagation();
+                cx.notify();
+            })
+            .child(scroll_xy(sid).rerender_on_scroll().flex_1().min_h(0.0).w_full().child(body))
+    }
+}
+
+/// Rolagem vertical que deixa a linha em `top` à vista, ou `None` se já está. O cabeçalho rola
+/// junto com o conteúdo e ocupa o começo dele.
+fn into_view(top: f32, h: f32, off: f32, view: Size) -> Option<f32> {
+    let head = PLAN_ROW_H + 1.0;
+    let (y0, y1) = (top + head, top + head + h);
+    if y0 < off {
+        // Na primeira linha volta o cabeçalho também.
+        Some(if top <= 0.0 { 0.0 } else { y0 })
+    } else if y1 > off + view.height {
+        Some(y1 - view.height)
+    } else {
+        None
     }
 }
 
@@ -269,12 +399,25 @@ pub struct FlameGraph<'a> {
     id: ElementId,
     state: &'a PlanState,
     min_w: f32,
+    tooltip: bool,
     empty: Cow<'static, str>,
 }
 
 impl<'a> FlameGraph<'a> {
     pub fn new(id: impl Into<ElementId>, state: &'a PlanState) -> Self {
-        Self { id: id.into(), state, min_w: 0.002, empty: "Sem plano.".into() }
+        Self { id: id.into(), state, min_w: 0.002, tooltip: false, empty: labels().flame_empty.into() }
+    }
+
+    /// Cartão com os dados do passo sob o mouse: rótulo, valores, linhas de detalhe e selos
+    /// (padrão: não). O app não guarda estado nenhum.
+    pub fn tooltip(mut self, on: bool) -> Self {
+        self.tooltip = on;
+        self
+    }
+
+    /// Id da barra do nó `node` (o mesmo de `cx.is_hovered`).
+    pub fn node_id(id: impl Into<ElementId>, node: NodeId) -> ElementId {
+        sub_i(id.into(), "flame", node as usize)
     }
 
     /// Fração mínima da largura para desenhar um nó (padrão 0,2%).
@@ -305,9 +448,9 @@ impl<V: 'static> Component<V> for FlameGraph<'_> {
             let n = p.node(r.id);
             let base = if r.heat > 0.5 { t.destructive } else { t.warning };
             let fill = base.alpha(0.3 + 0.55 * r.heat);
-            let value = match m {
-                Metric::Cost => fmt_num(p.value(r.id, m)),
-                Metric::Time => fmt_ms(p.value(r.id, m)),
+            let label = match n.metric(m) {
+                Some(v) => format!("{} · {}", n.label, fmt_metric(v, m)),
+                None => n.label.clone(),
             };
             let mut cell = div()
                 .absolute()
@@ -322,12 +465,59 @@ impl<V: 'static> Component<V> for FlameGraph<'_> {
                 .bg(fill)
                 .border(1.0, t.background)
                 .text_color(t.foreground)
-                .child(text(format!("{} · {value}", n.label)));
+                .child(text(label));
+            if let Some(c) = node_tone(t, n) {
+                cell = cell.child(div().absolute().left(0.0).top(0.0).w(3.0).h_full().bg(c));
+            }
             if let Some(Some(d)) = st.delta(r.id) {
-                cell = cell.relative().child(div().absolute().left(0.0).top(FLAME_ROW_H - 4.0).w_full().h(3.0).bg(trend_color(t, d.trend())));
+                cell = cell.child(div().absolute().left(0.0).top(FLAME_ROW_H - 4.0).w_full().h(3.0).bg(trend_color(t, d.trend())));
+            }
+            if self.tooltip {
+                let cid = Self::node_id(self.id, r.id);
+                // O handler só pede o quadro; quem sabe da barra sob o mouse é a árvore.
+                cell = cell.id(cid).on_hover(|_: &mut V, _, cx| cx.notify());
+                if cx.is_hovered(cid) {
+                    cell = cell.child(overlay(Anchor::below(cid), step_card(t, n)).gap(4.0));
+                }
             }
             area = area.child(cell);
         }
         area
     }
+}
+
+/// Dados de um passo (tooltip do flame graph).
+fn step_card<V: 'static>(t: &Theme, n: &PlanNode) -> Element<V> {
+    let muted = |s: String| div().text_size(t.typography.xs).text_color(t.muted_foreground).child(text(s));
+    let l = labels();
+    let figures: Vec<String> = [n.cost.map(|v| format!("{} {}", l.cost, fmt_num(v))), n.time_ms.map(|v| format!("{} {}", l.time, fmt_ms(v))), n.rows.map(|v| format!("{} {v}", l.rows))]
+        .into_iter()
+        .flatten()
+        .collect();
+    let mut card = div()
+        .max_w(440.0)
+        .flex_col()
+        .gap(3.0)
+        .px(10.0)
+        .py(6.0)
+        .bg(t.popover)
+        .text_color(t.popover_foreground)
+        .text_size(t.typography.sm)
+        .border(1.0, t.border)
+        .rounded(t.radius)
+        .shadow(Color::BLACK.alpha(0.2), 10.0)
+        .child(div().font_weight(600).child(text(n.label.clone())));
+    if !n.detail.is_empty() {
+        card = card.child(muted(n.detail.clone()));
+    }
+    if !figures.is_empty() {
+        card = card.child(muted(figures.join(" · ")));
+    }
+    for d in &n.detail_lines {
+        card = card.child(muted(d.clone()));
+    }
+    for b in &n.badges {
+        card = card.child(badge_el(t, b));
+    }
+    card
 }

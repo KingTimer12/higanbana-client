@@ -2,6 +2,7 @@
 use super::*;
 use crate::anim::Animator;
 use crate::components::basic::Component;
+use crate::components::overlay::{ContextMenu, MenuItem, MenuState};
 use crate::cx::{EventCx, RenderCx};
 use crate::gfx::{BackendKind, Stats};
 use crate::input::{Key, KeyEvent};
@@ -313,6 +314,56 @@ fn abrir_marca_a_entrada_e_fechar_nao() {
     assert_eq!(s.entering.map(|e| (e.parent, e.serial)), Some((6, e.serial + 1)));
 }
 
+#[test]
+fn abrir_lista_vazia_nao_mostra_linha_nenhuma() {
+    let (mut d, roots) = sample();
+    d.kids.insert(7, Vec::new());
+    assert_eq!(flat(&d, &roots, &[7], ""), [(1, 0, node(true, false)), (7, 0, node(true, true))]);
+}
+
+#[test]
+fn estado_aparece_junto_dos_filhos() {
+    let (mut d, roots) = sample();
+    d.loading.insert(3);
+    let state = |n: NodeId| match n {
+        1 => Some(ChildState::Error("caiu")),
+        2 | 3 | 7 => Some(ChildState::Loading),
+        _ => None,
+    };
+    let opts = FlattenOpts { child_state: Some(&state), matches: None };
+    let mut s = TreeState::new();
+    s.set_expanded([1, 2, 3, 7]);
+    let rows = s.rows_with(0, &roots, |n| d.children(n), |n| d.label(n), opts);
+    let got: Vec<_> = rows.iter().map(|r| (r.id, r.depth, r.kind)).collect();
+    assert_eq!(got, [
+        (1, 0, node(true, true)),
+        (1, 1, RowKind::Error),
+        (2, 1, node(true, true)),
+        (2, 2, RowKind::Loading),
+        (4, 2, node(false, false)),
+        (5, 2, node(false, false)),
+        (3, 1, node(true, true)),
+        (3, 2, RowKind::Loading), // `Children::Loading` + `ChildState::Loading`: uma linha só
+        (7, 0, node(true, true)), // folha com estado vira expansível
+        (7, 1, RowKind::Loading),
+    ]);
+    // → num nó aberto passa por cima da linha de estado até o primeiro filho.
+    s.click(1, Mode::Replace, &rows);
+    assert_eq!(key(&mut s, &rows, Key::Right, Modifiers::default()), TreeKey::Moved(2));
+    s.click(3, Mode::Replace, &rows);
+    assert_eq!(key(&mut s, &rows, Key::Right, Modifiers::default()), TreeKey::Ignored);
+}
+
+#[test]
+fn filtro_do_app_no_lugar_do_rotulo() {
+    let (d, roots) = sample();
+    // Busca num texto que não é o rótulo.
+    let by = |n: NodeId, q: &str| matches_filter(if n == 6 { "sessões" } else { "" }, q);
+    let opts = FlattenOpts { child_state: None, matches: Some(&by) };
+    let rows = flatten_with(&roots, |n| d.children(n), |n| d.label(n), &HashSet::new(), "sess", opts);
+    assert_eq!(rows.iter().map(|r| r.id).collect::<Vec<_>>(), [1, 3, 6]);
+}
+
 // ---- render ----
 
 /// 100 raízes × 1000 filhos: 100 100 linhas abertas.
@@ -323,6 +374,10 @@ struct G {
     toggled: Vec<(NodeId, bool)>,
     menu: Option<NodeId>,
     dropped: Vec<(Vec<NodeId>, NodeId, DropPosition)>,
+    by_click: bool,
+    activated: Vec<NodeId>,
+    ctx: MenuState,
+    picked: Vec<NodeId>,
 }
 
 fn big() -> G {
@@ -330,12 +385,16 @@ fn big() -> G {
     let kids = (0..100u64).map(|r| (0..1000u64).map(|k| 1000 + r * 1000 + k).collect()).collect();
     let mut tree = TreeState::new();
     tree.set_expanded(roots.iter().copied());
-    G { tree, roots, kids, toggled: Vec::new(), menu: None, dropped: Vec::new() }
+    G { tree, roots, kids, toggled: Vec::new(), menu: None, dropped: Vec::new(), by_click: false, activated: Vec::new(), ctx: MenuState::default(), picked: Vec::new() }
 }
 
 fn view(v: &G, cx: &mut RenderCx<'_, G>) -> Element<G> {
     let t = TreeView::new("t", &v.tree, |v: &mut G| &mut v.tree, &v.roots, |n| if n < 100 { Children::Nodes(&v.kids[n as usize]) } else { Children::Leaf }, |n| format!("nó {n}").into())
         .draggable(|_| true)
+        .toggle_on_click(v.by_click)
+        .detail(|n| (n == 0).then(|| "detalhe".into()))
+        .on_activate(|v: &mut G, n, _| v.activated.push(n))
+        .context_menu(&v.ctx, |v: &mut G| &mut v.ctx, |n| if n == 1 { Vec::new() } else { vec![MenuItem::action("Abrir", move |v: &mut G, _| v.picked.push(n))] })
         .on_toggle(|v: &mut G, n, open, _| v.toggled.push((n, open)))
         .on_context_menu(|v: &mut G, n, _, _| v.menu = Some(n))
         .on_drop(|v: &mut G, ids, target, pos, _| v.dropped.push((ids.to_vec(), target, pos)))
@@ -408,6 +467,94 @@ fn teclado_abre_e_avisa_o_app() {
     frame(&mut tree, &v, &mut anim);
     assert_eq!(v.tree.cached_rows().map(|r| r.len()), Some(1100));
     assert_eq!(v.tree.flatten_count(), 2);
+}
+
+/// Clique completo na linha `row`, a `x` px da borda da lista.
+fn click_row(tree: &mut Tree<G>, v: &mut G, x: f32, row: f32, mods: Modifiers) {
+    let b = tree.rect(tree.find(TreeView::<G>::list_id("t")).expect("lista"));
+    let p = Point { x: b.origin.x + x, y: b.origin.y + TREE_ROW_H * (row + 0.5) };
+    let mut cx = EventCx::default();
+    tree.mouse_down(p, MouseButton::Left, mods, v, &mut cx);
+    tree.mouse_up(p, MouseButton::Left, mods, v, &mut cx);
+}
+
+#[test]
+fn clique_simples_alterna_uma_vez_e_o_duplo_tambem_ativa() {
+    let (mut tree, mut anim) = (Tree::new(), Animator::default());
+    let mut v = big();
+    v.tree.set_expanded([]);
+    let none = Modifiers::default();
+    // Sem a opção: um clique só escolhe, o duplo alterna e ativa.
+    frame(&mut tree, &v, &mut anim);
+    frame(&mut tree, &v, &mut anim);
+    click_row(&mut tree, &mut v, 200.0, 3.0, none);
+    assert!(v.toggled.is_empty());
+    click_row(&mut tree, &mut v, 200.0, 3.0, none);
+    assert_eq!((v.toggled.clone(), v.activated.clone()), (vec![(3, true)], vec![3]));
+    // Com ela.
+    (v.by_click, v.toggled, v.activated) = (true, Vec::new(), Vec::new());
+    v.tree.set_expanded([]);
+    frame(&mut tree, &v, &mut anim);
+    click_row(&mut tree, &mut v, 200.0, 2.0, none);
+    assert_eq!(v.toggled, [(2, true)]);
+    click_row(&mut tree, &mut v, 200.0, 2.0, none);
+    assert_eq!(v.toggled, [(2, true)], "o segundo clique do duplo não desfaz");
+    assert_eq!(v.activated, [2]);
+    click_row(&mut tree, &mut v, 200.0, 2.0, none);
+    assert_eq!(v.toggled, [(2, true), (2, false)], "o terceiro já é outro clique");
+    click_row(&mut tree, &mut v, 200.0, 1.0, cmd());
+    assert_eq!(v.toggled.len(), 2, "com modificador só mexe na seleção");
+    // Chevron: alterna ao apertar e a linha não repete ao soltar.
+    click_row(&mut tree, &mut v, 14.0, 0.0, none);
+    assert_eq!(v.toggled[2..], [(0, true)]);
+}
+
+#[test]
+fn arrastar_nao_alterna_com_clique_simples() {
+    let (mut tree, mut anim) = (Tree::new(), Animator::default());
+    let mut v = big();
+    v.by_click = true;
+    v.tree.set_expanded([]);
+    frame(&mut tree, &v, &mut anim);
+    frame(&mut tree, &v, &mut anim);
+    let b = tree.rect(tree.find(TreeView::<G>::list_id("t")).expect("lista"));
+    let at = |r: f32| Point { x: b.origin.x + 200.0, y: b.origin.y + TREE_ROW_H * r };
+    let (mut cx, m) = (EventCx::default(), Modifiers::default());
+    tree.mouse_down(at(0.5), MouseButton::Left, m, &mut v, &mut cx);
+    tree.pointer_move(at(2.0), m, &mut v, &mut cx);
+    tree.pointer_move(at(3.5), m, &mut v, &mut cx);
+    tree.mouse_up(at(3.5), MouseButton::Left, m, &mut v, &mut cx);
+    assert_eq!(v.dropped.len(), 1);
+    assert!(v.toggled.is_empty());
+}
+
+#[test]
+fn menu_de_contexto_traz_os_itens_do_no() {
+    let (mut tree, mut anim) = (Tree::new(), Animator::default());
+    let mut v = big();
+    v.tree.set_expanded([]);
+    frame(&mut tree, &v, &mut anim);
+    frame(&mut tree, &v, &mut anim);
+    let b = tree.rect(tree.find(TreeView::<G>::list_id("t")).expect("lista"));
+    let mut cx = EventCx::default();
+    let right = |r: f32| Point { x: b.origin.x + 100.0, y: b.origin.y + TREE_ROW_H * (r + 0.5) };
+    tree.mouse_down(right(4.0), MouseButton::Right, Modifiers::default(), &mut v, &mut cx);
+    assert_eq!(v.ctx.target().key, Some(4));
+    frame(&mut tree, &v, &mut anim);
+    let before = v.tree.focus;
+    tree.key_down(&KeyEvent::new(Key::Char('n'), Modifiers::default()), &mut v, &mut cx);
+    assert_eq!(v.tree.focus, before, "tecla no menu não anda na árvore");
+    let item = ContextMenu::<G>::item_id(TreeView::<G>::menu_id("t"), 0, 0);
+    let r = tree.rect(tree.find(item).expect("item do menu"));
+    let p = Point { x: r.origin.x + 10.0, y: r.origin.y + 10.0 };
+    tree.mouse_down(p, MouseButton::Left, Modifiers::default(), &mut v, &mut cx);
+    tree.mouse_up(p, MouseButton::Left, Modifiers::default(), &mut v, &mut cx);
+    assert_eq!(v.picked, [4]);
+    assert!(!v.ctx.is_open());
+    // Nó sem itens: nada abre.
+    tree.mouse_down(right(1.0), MouseButton::Right, Modifiers::default(), &mut v, &mut cx);
+    frame(&mut tree, &v, &mut anim);
+    assert_eq!(tree.overlay_count(), 0);
 }
 
 #[test]

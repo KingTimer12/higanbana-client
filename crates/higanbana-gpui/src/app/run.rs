@@ -4,7 +4,7 @@ use super::measurer::GpuMeasurer;
 use super::{overlay, App, View};
 use crate::anim::Animator;
 use crate::cx::services::Services;
-use crate::cx::{Inbox, RenderCx, Tasks, Timers};
+use crate::cx::{Deferred, Inbox, RenderCx, Tasks, Timers};
 use crate::error::Result;
 use crate::geometry::Size;
 use crate::gfx::{enumerate, BackendInfo, Context, DrawList, FontSpec, Window, WindowOptions, WindowState, HitRegion};
@@ -138,7 +138,9 @@ pub(super) fn run<V: View>(mut app: App, options: WindowOptions, view: V) -> Res
     r.animator.set_reduce_motion(app.reduce_motion.unwrap_or_else(crate::gfx::system_reduce_motion));
     r.tree.keymap.apply(app.keymap_ops);
     loop {
-        r.frame();
+        if !r.frame() {
+            return Ok(());
+        }
         let mut next = match r.deadline() {
             None => Some(r.win.wait_event()?),
             Some(t) => r.win.wait_event_timeout(t.saturating_duration_since(Instant::now()))?,
@@ -173,7 +175,8 @@ impl<V: View> Runner<'_, V> {
     }
 
     /// Chama `View::render` com foco e animações; agenda o próximo frame se algo anima.
-    fn render(&mut self, now: Instant, measurer: &mut GpuMeasurer<'_>) {
+    /// Devolve o que o render adiou (`cx.defer`).
+    fn render(&mut self, now: Instant, measurer: &mut GpuMeasurer<'_>) -> Vec<Deferred<V>> {
         self.animator.begin();
         self.step_theme_fade(now);
         let base = self.base_text();
@@ -194,10 +197,13 @@ impl<V: View> Runner<'_, V> {
         let wake = cx.wake;
         let waker = cx.waker.clone();
         let scrolls = std::mem::take(&mut cx.scroll_requests);
+        let deferred = std::mem::take(&mut cx.deferred);
+        let focus = cx.focus_request;
         for req in std::mem::take(&mut cx.tasks) {
             self.tasks.submit(req, &waker);
         }
         self.tree.rebuild(root, &base, self.viewport, measurer);
+        self.tree.focus_from_render(focus);
         self.scrolls.extend(scrolls);
         let next = self.animator.next_frame();
         self.animator.end();
@@ -212,6 +218,7 @@ impl<V: View> Runner<'_, V> {
         if next == Some(std::time::Duration::ZERO) {
             self.request_frame(now);
         }
+        deferred
     }
 
     /// Começa um cross-fade do tema mostrado agora (mesmo no meio de outro fade) até `to`.
@@ -249,16 +256,17 @@ impl<V: View> Runner<'_, V> {
         }
     }
 
-    /// Faz o mínimo necessário para o estado sujo e apresenta.
-    fn frame(&mut self) {
+    /// Faz o mínimo necessário para o estado sujo e apresenta. `false` = encerrar.
+    fn frame(&mut self) -> bool {
         if self.dirty == Dirty::Clean || self.viewport.width < 1.0 || self.viewport.height < 1.0 {
-            return;
+            return true;
         }
+        let mut deferred = Vec::new();
         let now = Instant::now();
         let mut measurer = GpuMeasurer { ctx: self.ctx, scale: self.scale };
         match self.dirty {
             Dirty::Rebuild => {
-                self.render(now, &mut measurer);
+                deferred = self.render(now, &mut measurer);
                 self.shaders.prepare(&self.tree);
             }
             Dirty::Relayout => self.tree.relayout(self.viewport, &mut measurer),
@@ -277,13 +285,10 @@ impl<V: View> Runner<'_, V> {
             self.mark(Dirty::Rebuild);
         }
         let visible = self.tree.take_visible();
-        if !visible.is_empty() {
-            let mut cx = crate::cx::EventCx::default();
-            for f in visible {
-                f(&mut self.view, &mut cx);
+        if let Some(cx) = run_after_layout(&mut self.view, visible, deferred)
+            && !self.apply(cx) {
+                return false;
             }
-            self.apply(cx);
-        }
         self.sync_text_input();
         self.blink = self.tree.next_blink(now);
         self.tree.resolve_icons(self.scale);
@@ -307,5 +312,46 @@ impl<V: View> Runner<'_, V> {
         self.pool = Some(list.recycle());
         self.after_shaders(animated, missed, now);
         crate::paint::cache::end_frame();
+        true
+    }
+}
+
+/// Roda o que esperava o layout: primeiro `on_visible`, depois `cx.defer` (o último a pedir
+/// foco vence). `None` = nada rodou.
+fn run_after_layout<V>(view: &mut V, visible: Vec<crate::element::VisibleHandler<V>>, deferred: Vec<Deferred<V>>) -> Option<crate::cx::EventCx> {
+    if visible.is_empty() && deferred.is_empty() {
+        return None;
+    }
+    let mut cx = crate::cx::EventCx::default();
+    for f in visible {
+        f(view, &mut cx);
+    }
+    for f in deferred {
+        f(view, &mut cx);
+    }
+    Some(cx)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cx::EventCx;
+
+    #[test]
+    fn deferred_runs_once_after_visible_with_a_full_event_cx() {
+        let theme = Theme::dark();
+        let mut anim = Animator::default();
+        let mut cx: RenderCx<'_, Vec<&str>> =
+            RenderCx::new(&theme, crate::gfx::BackendKind::Auto, &[], crate::gfx::Stats::default(), &mut anim);
+        cx.defer(|v, cx| {
+            v.push("adiado");
+            cx.focus("campo");
+        });
+        assert!(cx.wake.is_none(), "adiar não pede quadro");
+        let mut v = Vec::new();
+        let ecx = run_after_layout(&mut v, vec![Box::new(|v: &mut Vec<&str>, _: &mut EventCx| v.push("visível"))], cx.deferred).unwrap();
+        assert_eq!(v, ["visível", "adiado"]);
+        assert!(ecx.focus.is_some() && !ecx.notified);
+        assert!(run_after_layout(&mut v, Vec::new(), Vec::new()).is_none(), "sem nada adiado, nada a aplicar");
     }
 }

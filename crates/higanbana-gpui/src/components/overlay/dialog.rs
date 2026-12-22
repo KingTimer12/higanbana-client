@@ -5,6 +5,9 @@
 //! altura máxima (a da viewport menos uma margem). Diálogos empilham: o Escape fecha só
 //! o do topo (`dismiss_top`), o foco fica preso no do topo e volta ao de baixo ao fechar.
 //! Entrada: fundo com fade e conteúdo com escala 0,95 → 1 em mola (`reduce_motion` vale).
+//! Saída: o inverso, com o último conteúdo desenhado e sem responder a clique nem tecla, mesmo
+//! que o app já tenha zerado o estado. Para isso o app continua montando o `Dialog` com
+//! `open: false` (o corpo pode vir vazio); quem deixa de montá-lo perde só a animação.
 use crate::components::basic::{Button, Component, Spinner};
 use super::common::{close_button, nothing, panel, presence, sub, OnChange};
 use crate::anim::Transition;
@@ -24,6 +27,9 @@ pub struct Dialog<V> {
     description: Option<Cow<'static, str>>,
     body: Vec<Element<V>>,
     footer: Vec<Element<V>>,
+    footer_start: Vec<Element<V>>,
+    secondary: Vec<Button<V>>,
+    initial_focus: Option<ElementId>,
     cancel: Option<Button<V>>,
     primary: Option<Button<V>>,
     width: f32,
@@ -74,7 +80,7 @@ const SCALE_FROM: f32 = 0.95;
 impl<V: 'static> Dialog<V> {
     pub fn new(id: impl Into<ElementId>, open: bool) -> Self {
         let id = id.into();
-        Self { id, open, on_open_change: None, title: None, description: None, body: Vec::new(), footer: Vec::new(), cancel: None, primary: None, width: 512.0, size: None, busy: false, kit: false, blur: false }
+        Self { id, open, on_open_change: None, title: None, description: None, body: Vec::new(), footer: Vec::new(), footer_start: Vec::new(), secondary: Vec::new(), initial_focus: None, cancel: None, primary: None, width: 512.0, size: None, busy: false, kit: false, blur: false }
     }
 
     /// Id do corpo rolável (para `scroll_to`/`scroll_offset`).
@@ -82,7 +88,7 @@ impl<V: 'static> Dialog<V> {
         sub(id.into(), "corpo")
     }
 
-    /// Id do botão "×" (recebe o foco quando o diálogo abre; volta ao fechar).
+    /// Id do botão "×" (recebe o foco quando o diálogo abre, salvo `initial_focus`).
     pub fn close_id(id: impl Into<ElementId>) -> ElementId {
         sub(id.into(), "fechar")
     }
@@ -116,6 +122,25 @@ impl<V: 'static> Dialog<V> {
         self
     }
 
+    /// Conteúdo do lado esquerdo do rodapé (ex.: um aviso, uma caixa de seleção).
+    pub fn footer_start(mut self, e: impl Into<Element<V>>) -> Self {
+        self.footer_start.push(e.into());
+        self
+    }
+
+    /// Botão do lado esquerdo do rodapé (ex.: "Testar"), depois de `footer_start`. Pode repetir.
+    pub fn secondary(mut self, b: Button<V>) -> Self {
+        self.secondary.push(b);
+        self
+    }
+
+    /// Elemento focado ao abrir, no lugar do botão "×": em geral o primeiro campo. Precisa estar
+    /// no diálogo e aceitar foco.
+    pub fn initial_focus(mut self, id: impl Into<ElementId>) -> Self {
+        self.initial_focus = Some(id.into());
+        self
+    }
+
     /// Botão secundário do rodapé (ex.: "Cancelar"), depois das ações de `footer`.
     pub fn cancel(mut self, b: Button<V>) -> Self {
         self.cancel = Some(b);
@@ -128,7 +153,7 @@ impl<V: 'static> Dialog<V> {
         self
     }
 
-    /// Ocupado (salvando...): desabilita os botões do rodapé e o "×", põe um spinner no
+    /// Ocupado (salvando...): desabilita o rodapé inteiro e o "×", põe um spinner no
     /// primário e ignora Escape e clique fora até terminar.
     pub fn busy(mut self, busy: bool) -> Self {
         self.busy = busy;
@@ -186,7 +211,7 @@ impl<V: 'static> Component<V> for Dialog<V> {
             }
             cx.notify();
         };
-        let close_id = Self::close_id(self.id);
+        let focus = self.initial_focus.unwrap_or_else(|| Self::close_id(self.id));
         let close_btn = {
             let close = close.clone();
             close_button(Self::close_id(self.id), theme, ring)
@@ -226,10 +251,24 @@ impl<V: 'static> Component<V> for Dialog<V> {
             .child(header)
             .child(body);
         p = super::frost::frosted(p, theme.background, self.blur);
-        let has_footer = !self.footer.is_empty() || self.cancel.is_some() || self.primary.is_some();
+        let has_start = !self.footer_start.is_empty() || !self.secondary.is_empty();
+        let has_footer = has_start || !self.footer.is_empty() || self.cancel.is_some() || self.primary.is_some();
         if has_footer {
-            let custom = (!self.footer.is_empty())
-                .then(|| div().gap(8.0).children(self.footer).when(busy, |e| e.opacity(0.5).disabled(true)));
+            let side = |items: Vec<Element<V>>| {
+                (!items.is_empty()).then(|| div().gap(8.0).children(items).when(busy, |e| e.opacity(0.5).disabled(true)))
+            };
+            let start = side(self.footer_start).map(|e| e.items_center());
+            let secondary: Vec<_> = self
+                .secondary
+                .into_iter()
+                .map(|b| {
+                    let off = busy || b.is_disabled();
+                    b.disabled(off).render(cx)
+                })
+                .collect();
+            // Empurra o resto para a direita.
+            let spacer = has_start.then(|| div().flex_grow());
+            let custom = side(self.footer);
             let cancel = self.cancel.map(|b| {
                 let off = busy || b.is_disabled();
                 b.disabled(off).render(cx)
@@ -244,19 +283,19 @@ impl<V: 'static> Component<V> for Dialog<V> {
                 }
                 .render(cx)
             });
-            p = p.child(div().flex_shrink_0().justify_end().gap(8.0).children(custom).children(cancel).children(primary));
+            p = p.child(div().flex_shrink_0().justify_end().gap(8.0).children(start).children(secondary).children(spacer).children(custom).children(cancel).children(primary));
         }
         p = p.child(div().absolute().top(16.0).right(16.0).child(close_btn));
         // Embrulhado: a raiz do overlay tem o `max_h` trocado pelo da janela, o painel não.
         let (anchor, p) = if self.kit { (Anchor::window(0.5, 0.0), div().pt(top).child(p)) } else { (Anchor::center(), div().child(p)) };
-        let o = overlay(anchor, p).backdrop(rgba(0x0000_00cc).fade(t));
-        // Fechando: sem modal nem dismiss, só a animação de saída.
+        let o = overlay(anchor, p).backdrop(rgba(0x0000_00cc).fade(t)).exit(self.id, !self.open);
+        // Fechando: sem modal nem dismiss, só a animação de saída do último conteúdo.
         if !self.open {
             return o.into();
         }
         // Ocupado: continua modal, mas Escape e clique fora não fecham.
         o.modal()
-            .autofocus(close_id)
+            .autofocus(focus)
             .on_dismiss(move |v, cx| {
                 if !busy {
                     close(v, cx)

@@ -1,9 +1,10 @@
 //! Componentes do grupo `form`: Form/Field, Input, NumberInput, PasswordInput, FileField,
-//! KeyValueList, SegmentedControl, Checkbox, Switch e Slider (shadcn/ui new-york).
+//! KeyValueList, SegmentedControl, ColorSwatches, Checkbox, Switch e Slider (shadcn/ui new-york).
 //!
 //! O estado mora na view; o componente recebe o valor atual e devolve mudanças por
 //! callbacks (`on_change`). Todos viram `Element<V>` via `Component::render(cx)`.
 mod checkbox;
+mod color_swatches;
 mod file_field;
 #[allow(clippy::module_inception)]
 mod form;
@@ -50,8 +51,11 @@ mod tests_toggle;
 mod tests_textarea;
 #[cfg(test)]
 mod tests_radio;
+#[cfg(test)]
+mod tests_color_swatches;
 
 pub use checkbox::{CheckState, Checkbox};
+pub use color_swatches::ColorSwatches;
 pub use file_field::FileField;
 pub use shortcut_recorder::ShortcutRecorder;
 pub use shortcut_state::{find_conflict, is_modifier_key, RecordOutcome, ShortcutRecorderState};

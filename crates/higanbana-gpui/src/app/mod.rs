@@ -24,7 +24,7 @@ pub trait View: Sized + 'static {
     /// `false` mantém a janela aberta (ex.: para perguntar "salvar alterações?" e depois
     /// chamar `cx.quit()`). Os pedidos feitos em `cx` valem se o fechamento for vetado;
     /// fechando, só o que já aconteceu dentro da função (gravar em disco) conta.
-    /// Padrão: fecha. `cx.quit()` encerra sem passar por aqui.
+    /// Padrão: fecha. `cx.close()` passa por aqui; `cx.quit()` encerra sem passar.
     fn on_close(&mut self, cx: &mut crate::cx::EventCx) -> bool {
         let _ = cx;
         true
@@ -92,6 +92,13 @@ impl App {
         self
     }
 
+    /// Textos dos componentes (padrão: português). `App::new().labels(Labels::en())` troca para
+    /// inglês. Vale na hora: chamar antes de criar estados que guardam texto (ex.: `ChatState`).
+    pub fn labels(self, labels: crate::labels::Labels) -> Self {
+        crate::labels::set(labels);
+        self
+    }
+
     /// Pasta com fontes (.ttf/.otf) que o app usa sem instalar no Windows.
     /// Pasta ausente é ignorada; se a família do tema faltar, cai no Segoe UI.
     pub fn fonts_dir(mut self, dir: impl Into<std::path::PathBuf>) -> Self {
@@ -133,10 +140,18 @@ impl App {
     /// passada a `run` (outro tipo é ignorado). Combinação com ctrl/cmd/alt/meta roda antes dos
     /// handlers dos elementos (um campo focado não a engole); tecla simples (`"f5"`) roda depois
     /// deles e dos padrões (Tab, Escape...), se ninguém tratou. Entra em pânico com texto inválido.
-    pub fn bind<V: View>(mut self, keystroke: &str, cmd: impl Fn(&mut V, &mut crate::cx::EventCx) + 'static) -> Self {
+    /// Exceção: a combinação que o focado reivindica (`Element::claim_keys`: o envio de um
+    /// `TextArea` com `on_submit`, um `ShortcutRecorder` gravando) passa antes por ele.
+    pub fn bind<V: View>(self, keystroke: &str, cmd: impl Fn(&mut V, &mut crate::cx::EventCx) + 'static) -> Self {
+        self.bind_in(crate::input::BindScope::Always, keystroke, cmd)
+    }
+
+    /// `bind` com alcance: `App::new().bind_in(BindScope::OutsideModals, "cmd-w", ..)` não dispara
+    /// com um diálogo aberto, sem o comando ter de perguntar.
+    pub fn bind_in<V: View>(mut self, scope: crate::input::BindScope, keystroke: &str, cmd: impl Fn(&mut V, &mut crate::cx::EventCx) + 'static) -> Self {
         let ks = crate::input::parse_or_panic(keystroke);
         let cmd: crate::input::Command<V> = std::rc::Rc::new(cmd);
-        self.keymap_ops.push(crate::input::KeymapOp::Bind(ks, Box::new(cmd)));
+        self.keymap_ops.push(crate::input::KeymapOp::Bind(ks, scope, Box::new(cmd)));
         self
     }
 

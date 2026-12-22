@@ -1,5 +1,6 @@
 //! ConfirmDialog: pergunta curta de sim/não sobre um [`Dialog`] `Sm`, com botão
 //! destrutivo e, opcional, a caixa "Não perguntar de novo" cujo valor chega ao callback.
+use crate::labels::labels;
 use super::common::{sub, OnChange};
 use super::dialog::{Dialog, DialogSize};
 use crate::components::basic::{Button, Component};
@@ -24,6 +25,7 @@ pub struct ConfirmDialog<V> {
     busy: bool,
     dont_ask_again: Option<bool>,
     dont_ask_label: Cow<'static, str>,
+    initial_focus: Option<ElementId>,
     on_dont_ask_again: Option<OnChange<V, bool>>,
     on_confirm: Option<OnChange<V, Option<bool>>>,
     on_cancel: Option<OnChange<V, Option<bool>>>,
@@ -34,14 +36,15 @@ impl<V: 'static> ConfirmDialog<V> {
         Self {
             id: id.into(),
             open,
-            title: "Tem certeza?".into(),
+            title: labels().confirm_title.into(),
             text: None,
-            confirm_label: "Confirmar".into(),
-            cancel_label: "Cancelar".into(),
+            confirm_label: labels().confirm.into(),
+            cancel_label: labels().cancel.into(),
             destructive: true,
             busy: false,
             dont_ask_again: None,
-            dont_ask_label: "Não perguntar de novo".into(),
+            dont_ask_label: labels().dont_ask_again.into(),
+            initial_focus: None,
             on_dont_ask_again: None,
             on_confirm: None,
             on_cancel: None,
@@ -84,6 +87,12 @@ impl<V: 'static> ConfirmDialog<V> {
     /// Botão de confirmar vermelho (`Variant::Destructive`, padrão) ou primário comum.
     pub fn destructive(mut self, d: bool) -> Self {
         self.destructive = d;
+        self
+    }
+
+    /// Foco ao abrir: ver [`Dialog::initial_focus`]. Ex.: `ConfirmDialog::<V>::cancel_id(id)`.
+    pub fn initial_focus(mut self, id: impl Into<ElementId>) -> Self {
+        self.initial_focus = Some(id.into());
         self
     }
 
@@ -156,6 +165,9 @@ impl<V: 'static> Component<V> for ConfirmDialog<V> {
             .cancel(cancel_btn)
             .primary(confirm_btn)
             .on_open_change(move |v, _, cx| cancel(v, cx));
+        if let Some(f) = self.initial_focus {
+            d = d.initial_focus(f);
+        }
         if let Some(t) = self.text {
             d = d.child(text(t).text_color(theme.muted_foreground));
         }

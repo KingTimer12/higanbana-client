@@ -124,7 +124,8 @@ impl<V> Tree<V> {
                 }
                 NodeKind::Flow(f) => {
                     let focused = n.id.is_some() && n.id == self.focused;
-                    super::flow::paint_flow(out, n, f, focused, now, opacity, text_style);
+                    let inherited = text_color.unwrap_or(n.text.color);
+                    super::flow::paint_flow(out, n, f, focused, now, opacity, text_style, inherited);
                 }
                 NodeKind::Code(c) => {
                     let focused = n.id.is_some() && n.id == self.focused;

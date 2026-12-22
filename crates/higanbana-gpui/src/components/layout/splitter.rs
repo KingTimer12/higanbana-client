@@ -76,12 +76,13 @@ pub struct Splitter<V> {
     lens: Lens<V>,
     panels: Vec<Panel<V>>,
     on_resize: Option<OnResize<V>>,
+    on_resize_end: Option<OnResize<V>>,
 }
 
 impl<V: 'static> Splitter<V> {
     /// Painéis lado a lado, alças verticais.
     pub fn horizontal(id: impl Into<ElementId>, state: &SplitterState, lens: impl Fn(&mut V) -> &mut SplitterState + 'static) -> Self {
-        Self { id: id.into(), vertical: false, state: state.clone(), lens: Rc::new(lens), panels: Vec::new(), on_resize: None }
+        Self { id: id.into(), vertical: false, state: state.clone(), lens: Rc::new(lens), panels: Vec::new(), on_resize: None, on_resize_end: None }
     }
 
     /// Painéis empilhados, alças horizontais.
@@ -94,9 +95,17 @@ impl<V: 'static> Splitter<V> {
         self
     }
 
-    /// Tamanhos finais em px depois de um arraste ou de recolher/restaurar.
+    /// Tamanhos em px a cada movimento do arraste e ao recolher/restaurar. Para gravar em
+    /// disco use `on_resize_end`.
     pub fn on_resize(mut self, f: impl Fn(&mut V, &[f32], &mut EventCx) + 'static) -> Self {
         self.on_resize = Some(Rc::new(f));
+        self
+    }
+
+    /// Tamanhos finais em px, uma vez: ao soltar a alça (só se o arraste mudou algo) e no
+    /// duplo clique que recolhe/restaura. Em frações: [`split_fractions`](super::split_fractions).
+    pub fn on_resize_end(mut self, f: impl Fn(&mut V, &[f32], &mut EventCx) + 'static) -> Self {
+        self.on_resize_end = Some(Rc::new(f));
         self
     }
 }
@@ -136,7 +145,7 @@ impl<V: 'static> Component<V> for Splitter<V> {
             root = root.child(cell.when(w <= 0.0, |e| e.hidden()).child(p.el));
         }
         let lens = self.lens;
-        let on_resize = self.on_resize;
+        let (on_resize, on_end) = (self.on_resize, self.on_resize_end);
         let mut cum = 0.0;
         for i in 0..n.saturating_sub(1) {
             cum += sizes[i];
@@ -155,8 +164,9 @@ impl<V: 'static> Component<V> for Splitter<V> {
                 handle.top(0.0).h_full().w(HANDLE_HIT).left(pct(at)).ml(px(-HANDLE_HIT / 2.0)).cursor(CursorStyle::ResizeHorizontal)
             };
             let (l1, l2, l3, l4) = (lens.clone(), lens.clone(), lens.clone(), lens.clone());
-            let (s1, s2, s3) = (specs.clone(), specs.clone(), specs.clone());
+            let (s1, s2, s3, s4) = (specs.clone(), specs.clone(), specs.clone(), specs.clone());
             let (r1, r2) = (on_resize.clone(), on_resize.clone());
+            let (e1, e2) = (on_end.clone(), on_end.clone());
             let handle = handle
                 .on_hover(|_, _, cx| cx.notify())
                 .on_mouse_down(move |v, ev, cx| {
@@ -177,7 +187,11 @@ impl<V: 'static> Component<V> for Splitter<V> {
                     }
                 })
                 .on_mouse_up(move |v, _, cx| {
-                    l3(v).end_drag();
+                    if let Some(out) = l3(v).finish_drag(total, &s4)
+                        && let Some(f) = &e1
+                    {
+                        f(v, &out, cx);
+                    }
                     cx.notify();
                 })
                 .on_double_click(move |v, _, cx| {
@@ -185,7 +199,7 @@ impl<V: 'static> Component<V> for Splitter<V> {
                     let target = if s3[i].collapsible { i } else { i + 1 };
                     if st.toggle(target, &s3) {
                         let out = st.layout(total, &s3);
-                        if let Some(f) = &r2 {
+                        for f in [&r2, &e2].into_iter().flatten() {
                             f(v, &out, cx);
                         }
                         cx.notify();

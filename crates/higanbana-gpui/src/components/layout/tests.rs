@@ -1,5 +1,5 @@
 //! Testes do Splitter: lógica pura (layout, arraste, recolher) e um render com eventos.
-use super::splitter_state::{drag, layout, PanelSize, PanelSpec, SplitterState};
+use super::splitter_state::{drag, layout, split_fractions, PanelSize, PanelSpec, SplitterState};
 use PanelSize::{Fraction, Px};
 
 fn spec(size: PanelSize) -> PanelSpec {
@@ -121,6 +121,33 @@ fn estado_arrasta_desde_o_inicio_sem_acumular() {
 }
 
 #[test]
+fn fim_do_arraste_so_devolve_tamanhos_se_mudou() {
+    let p = [spec(Px(200.0)), PanelSpec { flex: true, ..spec(Px(1.0)) }];
+    let mut s = SplitterState::default();
+    assert_eq!(s.finish_drag(1000.0, &p), None, "sem arraste");
+    s.begin_drag(0, 200.0, 1000.0, &p);
+    assert_eq!(s.finish_drag(1000.0, &p), None, "clique sem mover");
+    s.begin_drag(0, 200.0, 1000.0, &p);
+    s.drag_to(300.0, 1000.0, &p);
+    s.drag_to(200.0, 1000.0, &p);
+    assert_eq!(s.finish_drag(1000.0, &p), None, "voltou ao começo");
+    s.begin_drag(0, 200.0, 1000.0, &p);
+    s.drag_to(250.0, 1000.0, &p);
+    approx(&s.finish_drag(1000.0, &p).expect("mudou"), &[250.0, 750.0]);
+    assert_eq!(s.dragging(), None);
+}
+
+#[test]
+fn fracoes_e_tamanhos_restaurados() {
+    approx(&split_fractions(&[250.0, 750.0]), &[0.25, 0.75]);
+    approx(&split_fractions(&[0.0, 0.0]), &[0.0, 0.0]);
+    let p = [PanelSpec { min: 160.0, ..spec(Px(240.0)) }, PanelSpec { flex: true, ..spec(Px(1.0)) }];
+    // O salvo vence a spec, o resto vem dela e o mínimo continua valendo.
+    approx(&SplitterState::with_sizes(vec![Px(300.0)]).fractions(1000.0, &p), &[0.3, 0.7]);
+    approx(&SplitterState::with_sizes(vec![Px(10.0)]).layout(1000.0, &p), &[160.0, 840.0]);
+}
+
+#[test]
 fn arraste_mantem_fracao_como_fracao() {
     let p = [spec(Fraction(0.5)), spec(Fraction(0.5))];
     let mut s = SplitterState::default();
@@ -189,6 +216,7 @@ mod render {
     struct V {
         s: SplitterState,
         resized: Vec<Vec<f32>>,
+        ended: Vec<Vec<f32>>,
     }
 
     fn frame(tree: &mut Tree<V>, v: &V, anim: &mut Animator, now: Instant) {
@@ -201,6 +229,7 @@ mod render {
             .panel(Panel::new(div().id("a").size_full()).size(PanelSize::Px(200.0)).min(100.0).collapsible())
             .panel(Panel::new(div().id("b").size_full()).flex())
             .on_resize(|v: &mut V, s, _| v.resized.push(s.to_vec()))
+            .on_resize_end(|v: &mut V, s, _| v.ended.push(s.to_vec()))
             .render(&mut cx);
         anim.end();
         tree.rebuild(div().size_full().child(el), &TextStyle::default(), size(800.0, 600.0), &mut FakeMeasurer);
@@ -215,10 +244,14 @@ mod render {
         let mut cx = EventCx::default();
         t.mouse_down(point(200.0, 300.0), MouseButton::Left, Modifiers::default(), &mut v, &mut cx);
         assert_eq!(v.s.dragging(), Some(0));
+        t.pointer_move(point(280.0, 300.0), Modifiers::default(), &mut v, &mut cx);
         t.pointer_move(point(320.0, 300.0), Modifiers::default(), &mut v, &mut cx);
+        assert!(v.ended.is_empty(), "só ao soltar");
         t.mouse_up(point(320.0, 300.0), MouseButton::Left, Modifiers::default(), &mut v, &mut cx);
         assert_eq!(v.s.dragging(), None);
+        assert_eq!(v.resized.len(), 2);
         assert_eq!(v.resized.last().map(|s| s[0].round()), Some(320.0));
+        assert_eq!(v.ended, [v.resized[1].clone()]);
         frame(&mut t, &v, &mut anim, now);
         let a = t.rect(t.find("a").unwrap());
         assert!((a.size.width - 320.0).abs() < 0.5, "{a:?}");
@@ -235,6 +268,7 @@ mod render {
         }
         assert!(v.s.is_collapsed(0));
         assert_eq!(v.resized.last().map(|s| s[0]), Some(0.0));
+        assert_eq!(v.ended, v.resized, "cliques sem mover não avisam; o duplo clique avisa uma vez");
         frame(&mut t, &v, &mut anim, now + std::time::Duration::from_millis(16));
         frame(&mut t, &v, &mut anim, now + std::time::Duration::from_millis(80));
         let w = t.rect(t.find("a").unwrap()).size.width;

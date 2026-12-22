@@ -126,3 +126,30 @@ fn section_height_animates_and_rests() {
     }
     assert!(t.find(body).is_none(), "fechada some depois de animar");
 }
+
+#[test]
+fn row_puts_fields_side_by_side_keeping_order_and_validation() {
+    let (mut h, mut t, mut v) = (Harness::new(), Tree::new(), V { host_err: Some("inválido"), ..V::default() });
+    v.form.focus_first_invalid(&mut EventCx::default());
+    h.frame(&mut t, |cx| {
+        let cell = |id: &'static str| div().track_focus(id).w_full().h(36.0);
+        let f = Form::new("f", &v.form, |v: &mut V| &mut v.form)
+            .gap(10.0)
+            .row([
+                Field::new("Host", cell("host")).control_id("host").weight(3.0).error(v.host_err),
+                Field::new("Banco", cell("banco")).control_id("banco"),
+                Field::new("Porta", cell("porta")).control_id("porta").width(80.0),
+            ])
+            .field(Field::new("Nome", cell("nome")).control_id("nome").error(Some("vazio")))
+            .render(cx);
+        div().size_full().child(div().w(500.0).child(f))
+    });
+    let r = |id: &'static str| t.rect(t.find(id).unwrap());
+    // 500 - 80 fixos - 2 vãos de 10 = 400, em 3:1.
+    assert_eq!((r("host").size.width, r("banco").size.width, r("porta").size.width), (300.0, 100.0, 80.0));
+    assert_eq!((r("banco").origin.x, r("porta").origin.x), (310.0, 420.0));
+    assert!(r("host").origin.y == r("banco").origin.y && r("nome").origin.y > r("host").origin.y, "erro não desloca a linha");
+    assert_eq!(focus_of(&visible(&mut t, &mut v)), Some("host".into()), "o inválido da linha vem antes");
+    let order: Vec<_> = (0..4).map(|_| { t.focus_next(false); t.focused().unwrap() }).collect();
+    assert_eq!(order, ["host", "banco", "porta", "nome"].map(crate::ElementId::from));
+}

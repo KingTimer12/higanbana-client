@@ -31,6 +31,13 @@ impl From<Color> for [f32; 4] {
     }
 }
 
+/// `[r, g, b]` opaco (o formato comum em configurações salvas).
+impl From<[u8; 3]> for Color {
+    fn from([r, g, b]: [u8; 3]) -> Self {
+        rgb(u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b))
+    }
+}
+
 impl Color {
     pub const TRANSPARENT: Color = Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 };
     pub const WHITE: Color = Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
@@ -51,6 +58,11 @@ impl Color {
         let t = t.clamp(0.0, 1.0);
         let m = |a: f32, b: f32| a + (b - a) * t;
         Color { r: m(self.r, to.r), g: m(self.g, to.g), b: m(self.b, to.b), a: m(self.a, to.a) }
+    }
+
+    /// Bytes `[r, g, b]`, sem o alfa; desfaz `Color::from([r, g, b])`.
+    pub fn to_rgb8(self) -> [u8; 3] {
+        [self.r, self.g, self.b].map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8)
     }
 
     pub fn is_transparent(&self) -> bool {

@@ -33,5 +33,5 @@ pub use drag::{DragEndHandler, DragInfo, DragPayload, DragStartHandler, DropAcce
 pub use file_drop::{FileDragInfo, FileDropEvent, FileDropHandler};
 pub use key::{Key, KeyEvent};
 pub(crate) use keymap::{parse_or_panic, KeymapOp};
-pub use keymap::{Command, Keymap};
+pub use keymap::{BindScope, Command, Keymap};
 pub use keystroke::{Keystroke, KeystrokeError};

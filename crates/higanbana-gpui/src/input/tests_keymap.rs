@@ -166,3 +166,49 @@ fn unbind_and_runtime_bind_via_cx() {
     press(&mut t, &mut v, "cmd-b");
     assert_eq!(v.log, ["field"]);
 }
+
+#[test]
+fn claimed_keys_reach_the_focused_field_before_the_keymap() {
+    for (stops, expect) in [(true, vec!["field"]), (false, vec!["field", "global"])] {
+        let field = div().track_focus("field").w(50.0).h(20.0).claim_keys(|ev| ev.key == Key::Enter).on_key_down(move |v: &mut V, _, cx| {
+            v.log.push("field");
+            if stops {
+                cx.stop_propagation();
+            }
+        });
+        let mut t = Tree::new();
+        t.rebuild(div().child(field), &TextStyle::default(), size(200.0, 200.0), &mut FakeMeasurer);
+        bind(&mut t, "cmd-enter", "global");
+        bind(&mut t, "cmd-k", "palette");
+        let mut v = V::default();
+        t.focus("field");
+        press(&mut t, &mut v, "cmd-enter");
+        assert_eq!(v.log, expect);
+        v.log.clear();
+        press(&mut t, &mut v, "cmd-k");
+        assert_eq!(v.log, ["palette"], "só o que reivindicou");
+        v.log.clear();
+        t.blur();
+        press(&mut t, &mut v, "cmd-enter");
+        assert_eq!(v.log, ["global"], "sem foco o atalho é da janela");
+    }
+}
+
+#[test]
+fn outside_modals_binding_sleeps_while_a_modal_is_open() {
+    use super::BindScope;
+    let mut v = V::default();
+    let mut t = tree(false);
+    let mut cx = EventCx::default();
+    cx.bind_in(BindScope::OutsideModals, "cmd-w", |v: &mut V, _| v.log.push("fecha aba"));
+    cx.bind("cmd-q", |v: &mut V, _| v.log.push("sai"));
+    t.keymap.apply(std::mem::take(&mut cx.keymap_ops));
+    press(&mut t, &mut v, "cmd-w");
+    assert_eq!(v.log, ["fecha aba"]);
+    v.log.clear();
+    let modal = overlay(Anchor::center(), div().track_focus("dlg").on_key_down(|v: &mut V, _, _| v.log.push("diálogo"))).modal();
+    t.rebuild(div().child(modal), &TextStyle::default(), size(200.0, 200.0), &mut FakeMeasurer);
+    press(&mut t, &mut v, "cmd-w");
+    press(&mut t, &mut v, "cmd-q");
+    assert_eq!(v.log, ["diálogo", "sai"]);
+}

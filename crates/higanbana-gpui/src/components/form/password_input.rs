@@ -4,6 +4,7 @@
 //! Segurança: o buffer é secreto (`TextInputState::secret`), copiar/recortar ficam
 //! bloqueados enquanto mascarado e, com o foco no campo, o runner liga o modo secreto
 //! da janela (sem IME no Win32, `EnableSecureEventInput` no macOS).
+use crate::labels::labels;
 use super::input::Input;
 use super::password_state::{PasswordState, Strength};
 use crate::anim::Transition;
@@ -18,7 +19,8 @@ use crate::theme::Theme;
 use std::borrow::Cow;
 use std::rc::Rc;
 
-/// Placeholder de senha salva (a senha em si nunca vem para o campo).
+/// Placeholder de senha salva em português (a senha em si nunca vem para o campo). O campo usa
+/// `Labels::saved_password`, que segue o idioma.
 pub const SAVED_PLACEHOLDER: &str = "\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}  (salva)";
 
 type StrengthFn = Rc<dyn Fn(&str) -> Strength>;
@@ -191,7 +193,7 @@ impl<V: 'static> Component<V> for PasswordInput<'_, V> {
         }
         let n_buttons = 1 + usize::from(caps) + usize::from(saved_empty && self.on_forget.is_some());
         field = field.pad_right(8.0 + 26.0 * n_buttons as f32);
-        let placeholder = if saved_empty { Some(Cow::Borrowed(SAVED_PLACEHOLDER)) } else { self.placeholder };
+        let placeholder = if saved_empty { Some(Cow::Borrowed(labels().saved_password)) } else { self.placeholder };
         if let Some(p) = placeholder {
             field = field.placeholder(p);
         }
@@ -213,7 +215,7 @@ impl<V: 'static> Component<V> for PasswordInput<'_, V> {
         if caps {
             let ic = div().w(24.0).h(24.0).items_center().justify_center().child(crate::icon::icon("arrow-big-up").size(14.0).text_color(theme.warning));
             let lens = self.lens.clone();
-            let tip = Tooltip::new(sub(id, "caps"), &st.caps_tip, move |v: &mut V| &mut lens(v).caps_tip, ic, "Caps Lock ativado").render(cx);
+            let tip = Tooltip::new(sub(id, "caps"), &st.caps_tip, move |v: &mut V| &mut lens(v).caps_tip, ic, labels().caps_lock_on).render(cx);
             suffix = suffix.child(tip);
         }
         if let (true, Some(f)) = (saved_empty, self.on_forget) {

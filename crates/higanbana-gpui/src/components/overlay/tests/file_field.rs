@@ -62,6 +62,46 @@ fn arquivo_solto_vai_para_o_campo() {
 }
 
 #[test]
+fn async_browse_answers_later_and_cancel_keeps_the_path() {
+    use crate::cx::Responder;
+    #[derive(Default)]
+    struct A {
+        path: TextInputState,
+        edits: Vec<String>,
+        reply: Option<Responder<Option<std::path::PathBuf>>>,
+    }
+    let (mut h, mut t, mut v) = (Harness::new(), Tree::new(), A::default());
+    h.frame(&mut t, |cx| {
+        FileField::new("dir", &v.path, |v: &mut A| &mut v.path)
+            .folder()
+            .on_browse_async(|v: &mut A, reply, _| v.reply = Some(reply))
+            .on_change(|v: &mut A, s, _| v.edits.push(s.to_owned()))
+            .render(cx)
+    });
+    let p = center(&t, FileField::<A, fn(&mut A) -> &mut TextInputState>::browse_id("dir"));
+    let mut tasks = crate::cx::Tasks::default();
+    for (answer, expect) in [(Some("/tmp"), "/tmp"), (None, "/tmp")] {
+        let mut cx = click(&mut t, &mut v, p);
+        tasks.absorb(&mut cx, &crate::gfx::Waker::noop());
+        assert!(tasks.drain(&mut v).is_none(), "a UI segue livre enquanto o seletor está aberto");
+        v.reply.take().unwrap().send(answer.map(Into::into));
+        tasks.drain(&mut v);
+        assert_eq!(v.path.text(), expect);
+    }
+    assert_eq!(v.edits, ["/tmp"]);
+}
+
+#[test]
+fn folder_field_takes_the_folder_of_a_dropped_file() {
+    let (mut h, mut t, mut v) = (Harness::new(), Tree::new(), V::default());
+    h.frame(&mut t, |cx| FileField::new("dir", &v.path, |v: &mut V| &mut v.path).folder().render(cx));
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+    let p = center(&t, "dir");
+    assert!(t.file_drop(p, vec![file], &mut v, &mut EventCx::default()));
+    assert_eq!(v.path.text(), env!("CARGO_MANIFEST_DIR"));
+}
+
+#[test]
 fn desabilitado_recusa_arquivo_solto() {
     let (mut h, mut t, mut v) = (Harness::new(), Tree::new(), V::default());
     frame(&mut h, &mut t, &v, true);

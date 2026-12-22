@@ -1,5 +1,6 @@
 //! Barra de ferramentas do RichEditor: botões de ícone (ligados quando o estilo vale
 //! no cursor) e paletas de cor do texto / marca-texto.
+use crate::labels::labels;
 use super::{ChangeFn, ToolbarItems};
 use crate::color::Color;
 use crate::components::basic::{Button, Component};
@@ -217,7 +218,7 @@ where
         .cursor_pointer()
         .text_size(t.typography.xs)
         .hover(move |s| s.bg(accent))
-        .child(text(if highlight { "Sem marca-texto" } else { "Cor padrão" }))
+        .child(text(if highlight { labels().no_highlight } else { labels().default_color }))
         .on_click(move |v, _, cx| apply(v, cx, &l, &ch, id, highlight, None));
     let card = div().flex_col().gap(6.0).p(8.0).bg(t.popover).border(1.0, t.border).rounded(t.radius).shadow(Color::BLACK.alpha(0.25), 12.0).child(grid).child(none);
     let l = c.lens.clone();

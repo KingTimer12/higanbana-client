@@ -12,7 +12,9 @@
 //!   desliza num `Rect` animado; a ativa é rolada para a vista.
 //!
 //! Tudo anima pelo `Animator` (respeita `reduce_motion`); em repouso não há frames.
-//! O fechar passa por `on_close`, que pode vetar (ex.: documento não salvo).
+//! O fechar passa por `on_close`, que pode vetar (ex.: documento não salvo); os lotes do menu
+//! ("Fechar outras", "Fechar à direita"), por `on_close_many`, se houver.
+use crate::labels::labels;
 use super::doc_tabs_state::{drag_shift, DocTabsState, TabId};
 use crate::anim::Transition;
 use crate::components::basic::{Component, Spinner};
@@ -34,6 +36,7 @@ use std::rc::Rc;
 type Lens<V> = Rc<dyn Fn(&mut V) -> &mut DocTabsState>;
 type TabFn<V> = Rc<dyn Fn(&mut V, TabId, &mut EventCx)>;
 type CloseFn<V> = Rc<dyn Fn(&mut V, TabId, &mut EventCx) -> bool>;
+type CloseManyFn<V> = Rc<dyn Fn(&mut V, &[TabId], &mut EventCx) -> bool>;
 type ReorderFn<V> = Rc<dyn Fn(&mut V, TabId, usize, &mut EventCx)>;
 type RenameFn<V> = Rc<dyn Fn(&mut V, TabId, String, &mut EventCx)>;
 type PinFn<V> = Rc<dyn Fn(&mut V, TabId, bool, &mut EventCx)>;
@@ -99,6 +102,7 @@ struct Hooks<V> {
     lens: Lens<V>,
     on_select: Option<TabFn<V>>,
     on_close: Option<CloseFn<V>>,
+    on_close_many: Option<CloseManyFn<V>>,
     on_reorder: Option<ReorderFn<V>>,
     on_rename: Option<RenameFn<V>>,
     on_pin: Option<PinFn<V>>,
@@ -111,6 +115,7 @@ impl<V> Clone for Hooks<V> {
             lens: self.lens.clone(),
             on_select: self.on_select.clone(),
             on_close: self.on_close.clone(),
+            on_close_many: self.on_close_many.clone(),
             on_reorder: self.on_reorder.clone(),
             on_rename: self.on_rename.clone(),
             on_pin: self.on_pin.clone(),
@@ -149,7 +154,26 @@ impl<V: 'static> Hooks<V> {
         cx.notify();
     }
 
+    /// Fecha um lote e deixa `keep` ativa. Com `on_close_many`, uma pergunta só para todas e um
+    /// só aviso de nova ativa; sem ele, cada aba passa por `on_close`.
     fn close_many(&self, v: &mut V, ids: Vec<TabId>, keep: TabId, cx: &mut EventCx) {
+        if let Some(f) = &self.on_close_many {
+            let before = (self.lens)(v).active;
+            if f(v, &ids, cx) {
+                let s = (self.lens)(v);
+                for t in ids {
+                    s.close(t);
+                }
+                if s.index_of(keep).is_some() {
+                    s.active = Some(keep);
+                }
+                if let (Some(a), Some(f)) = (s.active.filter(|_| s.active != before), &self.on_select) {
+                    f(v, a, cx);
+                }
+            }
+            cx.notify();
+            return;
+        }
         for t in ids {
             self.close(v, t, cx);
         }
@@ -191,6 +215,7 @@ pub struct DocumentTabs<'a, V> {
     state: &'a DocTabsState,
     tabs: Vec<DocTab>,
     empty: Option<Cow<'static, str>>,
+    menu_items: Vec<MenuItem<V>>,
     hooks: Hooks<V>,
 }
 
@@ -200,7 +225,8 @@ impl<'a, V: 'static> DocumentTabs<'a, V> {
             state,
             tabs: Vec::new(),
             empty: None,
-            hooks: Hooks { id: id.into(), lens: Rc::new(lens), on_select: None, on_close: None, on_reorder: None, on_rename: None, on_pin: None },
+            menu_items: Vec::new(),
+            hooks: Hooks { id: id.into(), lens: Rc::new(lens), on_select: None, on_close: None, on_close_many: None, on_reorder: None, on_rename: None, on_pin: None },
         }
     }
 
@@ -221,6 +247,15 @@ impl<'a, V: 'static> DocumentTabs<'a, V> {
         self
     }
 
+    /// Itens do app no menu de contexto da aba, depois dos padrões e de um separador (salvar,
+    /// histórico, copiar caminho). `f` só roda com o menu aberto, para a aba dele.
+    pub fn menu_items(mut self, f: impl FnOnce(TabId) -> Vec<MenuItem<V>>) -> Self {
+        if let Some(t) = self.state.menu_tab.filter(|_| self.state.menu.is_open()) {
+            self.menu_items = f(t);
+        }
+        self
+    }
+
     /// Uma aba virou a ativa (clique, fechar a ativa, lista de todas as abas).
     pub fn on_select(mut self, f: impl Fn(&mut V, TabId, &mut EventCx) + 'static) -> Self {
         self.hooks.on_select = Some(Rc::new(f));
@@ -234,7 +269,19 @@ impl<'a, V: 'static> DocumentTabs<'a, V> {
         self
     }
 
-    /// Aba movida arrastando, com a posição final em `order`.
+    /// "Fechar outras" e "Fechar à direita" pedem o lote de uma vez, no lugar de um `on_close`
+    /// por aba. Roda antes de o estado fechar: devolva `true` para fechar todas ou `false`
+    /// para nenhuma (ex.: perguntar uma vez pelas não salvas e depois chamar
+    /// `DocTabsState::close` nas confirmadas). As fixadas nunca vêm em `ids`.
+    pub fn on_close_many(mut self, f: impl Fn(&mut V, &[TabId], &mut EventCx) -> bool + 'static) -> Self {
+        self.hooks.on_close_many = Some(Rc::new(f));
+        self
+    }
+
+    /// Aba movida arrastando, com a posição final em `order`. Um app que guarda os documentos
+    /// num `Vec` na mesma ordem repete o movimento, sem ressincronizar a cada render:
+    /// `let i = posição do id; let d = docs.remove(i); docs.insert(to, d)`. Fixar também muda a
+    /// posição, mas avisa por `on_pin`; aí use `DocTabsState::sort_items`.
     pub fn on_reorder(mut self, f: impl Fn(&mut V, TabId, usize, &mut EventCx) + 'static) -> Self {
         self.hooks.on_reorder = Some(Rc::new(f));
         self
@@ -492,7 +539,7 @@ impl<V: 'static> Component<V> for DocumentTabs<'_, V> {
             bar = bar.child(arrow(true, off < max));
         }
         bar = bar.child(all_tabs(cx, &h, st, &data));
-        bar.child(menu(cx, &h, st, &titles))
+        bar.child(menu(cx, &h, st, &titles, self.menu_items))
     }
 }
 
@@ -680,8 +727,8 @@ fn all_tabs<V: 'static>(cx: &mut RenderCx<'_, V>, h: &Hooks<V>, st: &DocTabsStat
     let combo = Combobox::new(DocumentTabs::<V>::all_id(h.id), &st.all, move |v: &mut V| &mut l(v).all)
         .trigger(trigger)
         .items(items)
-        .search_placeholder("Buscar abas…")
-        .empty("Nenhuma aba")
+        .search_placeholder(labels().tabs_search)
+        .empty(labels().tabs_none)
         .panel_width(260.0)
         .on_query(move |v: &mut V, q: &str, cx| {
             lq(v).all_query = q.trim().to_lowercase();
@@ -699,7 +746,7 @@ fn all_tabs<V: 'static>(cx: &mut RenderCx<'_, V>, h: &Hooks<V>, st: &DocTabsStat
 }
 
 /// Menu de contexto da aba em que o botão direito desceu.
-fn menu<V: 'static>(cx: &mut RenderCx<'_, V>, h: &Hooks<V>, st: &DocTabsState, titles: &Rc<HashMap<TabId, Cow<'static, str>>>) -> Element<V> {
+fn menu<V: 'static>(cx: &mut RenderCx<'_, V>, h: &Hooks<V>, st: &DocTabsState, titles: &Rc<HashMap<TabId, Cow<'static, str>>>, extra: Vec<MenuItem<V>>) -> Element<V> {
     let l = h.lens.clone();
     let mut m = ContextMenu::new(DocumentTabs::<V>::menu_id(h.id), &st.menu, move |v: &mut V| &mut l(v).menu).min_width(200.0);
     if let Some(tid) = st.menu_tab.filter(|&t| st.index_of(t).is_some()) {
@@ -707,16 +754,16 @@ fn menu<V: 'static>(cx: &mut RenderCx<'_, V>, h: &Hooks<V>, st: &DocTabsState, t
         let pinned = st.is_pinned(tid);
         let title = titles.get(&tid).map(|t| t.to_string()).unwrap_or_default();
         m = m
-            .item(MenuItem::action("Fechar", move |v: &mut V, cx| h1.close(v, tid, cx)).icon("x"))
+            .item(MenuItem::action(labels().tab_close, move |v: &mut V, cx| h1.close(v, tid, cx)).icon("x"))
             .item(
-                MenuItem::action("Fechar outras", move |v: &mut V, cx| {
+                MenuItem::action(labels().tab_close_others, move |v: &mut V, cx| {
                     let ids = (h2.lens)(v).others_of(tid);
                     h2.close_many(v, ids, tid, cx);
                 })
                 .disabled(st.others_of(tid).is_empty()),
             )
             .item(
-                MenuItem::action("Fechar à direita", move |v: &mut V, cx| {
+                MenuItem::action(labels().tab_close_right, move |v: &mut V, cx| {
                     let s = (h3.lens)(v);
                     let ids = s.right_of(tid);
                     let keep = if s.active.is_some_and(|a| ids.contains(&a)) { tid } else { s.active.unwrap_or(tid) };
@@ -725,11 +772,14 @@ fn menu<V: 'static>(cx: &mut RenderCx<'_, V>, h: &Hooks<V>, st: &DocTabsState, t
                 .disabled(st.right_of(tid).is_empty()),
             )
             .item(MenuItem::separator())
-            .item(MenuItem::action(if pinned { "Desafixar" } else { "Fixar" }, move |v: &mut V, cx| h4.pin(v, tid, !pinned, cx)).icon("pin"))
-            .item(MenuItem::action("Renomear", move |v: &mut V, cx| {
+            .item(MenuItem::action(if pinned { labels().tab_unpin } else { labels().tab_pin }, move |v: &mut V, cx| h4.pin(v, tid, !pinned, cx)).icon("pin"))
+            .item(MenuItem::action(labels().tab_rename, move |v: &mut V, cx| {
                 (h5.lens)(v).start_rename(tid, &title);
                 cx.notify();
             }));
+        if !extra.is_empty() {
+            m = m.item(MenuItem::separator()).items(extra);
+        }
     }
     m.render(cx)
 }

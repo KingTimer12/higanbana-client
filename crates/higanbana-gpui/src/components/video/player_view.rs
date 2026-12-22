@@ -1,4 +1,5 @@
 //! Render do `VideoPlayer`: superfície, estados (carregando/erro), teclado e cliques.
+use crate::labels::labels;
 use super::{controls, controls_id, surface_id, Lens, VideoPlayer, VideoSurface};
 use crate::anim::Transition;
 use crate::color::rgba;
@@ -51,8 +52,8 @@ impl<V: 'static> Component<V> for VideoPlayer<'_, V> {
 
         let center: Option<Element<V>> = match &st.status {
             Status::Error(e) => Some(message(e.clone())),
-            Status::Loading if self.state.player.frame_source().is_none() => Some(message("Carregando…".into())),
-            Status::Idle => Some(message("Nenhum vídeo".into())),
+            Status::Loading if self.state.player.frame_source().is_none() => Some(message(labels().loading.into())),
+            Status::Idle => Some(message(labels().no_video.into())),
             _ => None,
         };
         let (lg, lc) = (lens.clone(), lens.clone());

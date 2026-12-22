@@ -14,6 +14,7 @@ pub mod element;
 pub mod error;
 pub mod geometry;
 pub mod icon;
+pub mod labels;
 pub mod gfx;
 pub mod input;
 pub mod layout;
@@ -29,13 +30,14 @@ pub mod video;
 pub use app::{App, View};
 pub use color::{premultiply_rgba8, rgb, rgba, Color};
 pub use anim::{Easing, Transition};
-pub use cx::{EventCx, FocusInfo, RenderCx, TimerId};
+pub use cx::{EventCx, FocusInfo, RenderCx, Responder, TimerId};
 pub use element::{
     code_view, div, flow_view, img, on_visible, overlay, polygon, scroll, scroll_x, scroll_xy, text, text_field, Anchor, AnchorAlign, CodeColors, Decoration, DecorationKind, Element, ElementId, FlowColors, ImageData, ImageSource,
     MouseEvent, Overlay, PointerEvent, Side,
 };
 pub use icon::{icon, IconSet};
-pub use input::{Command, DragInfo, DragPayload, DropEvent, FileDragInfo, FileDropEvent, Key, KeyEvent, Keymap, Keystroke, KeystrokeError, DRAG_THRESHOLD};
+pub use labels::Labels;
+pub use input::{BindScope, Command, DragInfo, DragPayload, DropEvent, FileDragInfo, FileDropEvent, Key, KeyEvent, Keymap, Keystroke, KeystrokeError, DRAG_THRESHOLD};
 pub use text_input::{ClipboardItem, InputOutcome, TextInputState};
 pub use code::CodeEditorState;
 pub use rich::{RichTextState, TextAreaState};

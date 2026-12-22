@@ -292,6 +292,20 @@ fn measure_leaf<V>(
             let (w, h) = super::code_content_size(&c.data, &k);
             taffy::Size { width: known.width.unwrap_or(w), height: known.height.unwrap_or(h) }
         }
+        NodeKind::Flow(f) if f.data.selectable.is_some() => {
+            // Como `text(..)`: a largura é a do texto, limitada pelo espaço.
+            let s = &f.data.doc.text;
+            let w = known.width.unwrap_or_else(|| {
+                let natural = s.lines().map(|l| cache.measure(measurer, l, &node.text, None).width).fold(0.0, f32::max).ceil() + 1.0;
+                match avail.width {
+                    AvailableSpace::Definite(w) => natural.min(w),
+                    AvailableSpace::MinContent => natural.min(cache.measure(measurer, s, &node.text, Some(1.0)).width.ceil() + 1.0),
+                    AvailableSpace::MaxContent => natural,
+                }
+            });
+            let (h, _) = crate::rich::layout::flow_height(cache, measurer, &f.data, w, &node.text);
+            taffy::Size { width: w, height: known.height.unwrap_or(h.ceil()) }
+        }
         NodeKind::Flow(f) => {
             let w = known.width.or(match avail.width {
                 AvailableSpace::Definite(w) => Some(w),

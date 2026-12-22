@@ -2,6 +2,7 @@
 //! recebe a busca (`on_query`, como no `Command`) e manda só os itens que casam.
 //! Itens têm valor, ícone e descrição; `.create(|q| rótulo)` oferece criar o que foi digitado.
 //! Serve também como seletor genérico (ex.: "todas as abas" das `DocumentTabs`) via `.trigger`.
+use crate::labels::labels;
 use super::combobox_state::{show_create, ComboboxState};
 use super::common::{panel, ring, sub, sub_i};
 use crate::components::basic::Component;
@@ -48,6 +49,13 @@ impl ComboItem {
     }
 }
 
+/// Rótulo simples, para as opções de `Combobox::by_value` (que ignoram `value`).
+impl<S: Into<Cow<'static, str>>> From<S> for ComboItem {
+    fn from(label: S) -> Self {
+        ComboItem::new(0, label)
+    }
+}
+
 /// `Combobox::new("lang", &v.lang, |v: &mut App| &mut v.lang).items(v.filtrados()).on_query(..).on_change(..)`.
 pub struct Combobox<'a, V> {
     id: ElementId,
@@ -66,6 +74,9 @@ pub struct Combobox<'a, V> {
     on_create: Option<TextFn<V>>,
     on_query: Option<TextFn<V>>,
     on_change: Option<ValueFn<V>>,
+    /// `by_value`: quem manda na escolha é o app (o rótulo dela, com o `value` na lista) e a
+    /// lista completa é filtrada aqui.
+    chosen: Option<Option<(usize, Cow<'static, str>)>>,
 }
 
 fn search_lens<V>(l: Lens<V>) -> impl Fn(&mut V) -> &mut TextInputState + Clone {
@@ -136,9 +147,9 @@ impl<'a, V: 'static> Combobox<'a, V> {
             state,
             lens: Rc::new(lens),
             items: Vec::new(),
-            placeholder: Cow::Borrowed("Selecione..."),
-            search_placeholder: Cow::Borrowed("Buscar..."),
-            empty: Cow::Borrowed("Nenhum resultado"),
+            placeholder: Cow::Borrowed(labels().select),
+            search_placeholder: Cow::Borrowed(labels().search),
+            empty: Cow::Borrowed(labels().nothing_found),
             width: 220.0,
             panel_width: None,
             max_height: 260.0,
@@ -148,7 +159,41 @@ impl<'a, V: 'static> Combobox<'a, V> {
             on_create: None,
             on_query: None,
             on_change: None,
+            chosen: None,
         }
+    }
+
+    /// Por valor em vez de índice: o app guarda a escolha (`current`) e recebe o valor escolhido;
+    /// `state` fica só com a lista aberta e a busca. Cada opção é `(valor, rótulo)`, ou
+    /// `(valor, ComboItem::new(0, rótulo).icon(..))`. Passe a lista inteira: ela é filtrada aqui
+    /// pelo texto da busca, sem precisar de `on_query`. Um item fixo no topo é só uma opção a
+    /// mais, com `T = Option<_>`:
+    ///
+    /// ```ignore
+    /// let opcoes = std::iter::once((None, "(raiz)".to_owned())).chain(pastas.iter().map(|p| (Some(p.id), p.nome.clone())));
+    /// Combobox::by_value("pasta", &self.combo, |v: &mut App| &mut v.combo, &self.pasta, opcoes, |v, pasta, _| v.pasta = pasta)
+    /// ```
+    pub fn by_value<T: Clone + PartialEq + 'static, I: Into<ComboItem>>(
+        id: impl Into<ElementId>,
+        state: &'a ComboboxState,
+        lens: impl Fn(&mut V) -> &mut ComboboxState + 'static,
+        current: &T,
+        options: impl IntoIterator<Item = (T, I)>,
+        on_change: impl Fn(&mut V, T, &mut EventCx) + 'static,
+    ) -> Self {
+        let (mut values, mut items) = (Vec::new(), Vec::new());
+        for (i, (value, item)) in options.into_iter().enumerate() {
+            values.push(value);
+            items.push(ComboItem { value: i, ..item.into() });
+        }
+        let chosen = values.iter().position(|v| v == current).map(|i| (i, items[i].label.clone()));
+        let query = state.query().trim().to_lowercase();
+        if state.is_open() && !query.is_empty() {
+            items.retain(|i| i.label.to_lowercase().contains(&query));
+        }
+        let mut c = Self::new(id, state, lens).items(items).on_change(move |v, i, cx| on_change(v, values[i].clone(), cx));
+        c.chosen = Some(chosen);
+        c
     }
 
     pub fn item(mut self, it: ComboItem) -> Self {
@@ -267,7 +312,11 @@ impl<V: 'static> Component<V> for Combobox<'_, V> {
 
         // ---- gatilho ----
         let (s1, s2) = (sh.clone(), sh.clone());
-        let has_value = st.selected().is_some();
+        let selected = match &self.chosen {
+            Some(c) => c.clone(),
+            None => st.selected().map(|v| (v, Cow::Owned(st.selected_label().to_owned()))),
+        };
+        let chosen_value = selected.as_ref().map(|s| s.0);
         let custom = self.trigger.is_some();
         let content: Element<V> = match self.trigger {
             Some(e) => e,
@@ -277,7 +326,10 @@ impl<V: 'static> Component<V> for Combobox<'_, V> {
                 .items_center()
                 .justify_between()
                 .gap(8.0)
-                .child(if has_value { text(st.selected_label().to_owned()) } else { text(self.placeholder.clone()).text_color(t.muted_foreground) })
+                .child(match selected {
+                    Some((_, label)) => text(label),
+                    None => text(self.placeholder.clone()).text_color(t.muted_foreground),
+                })
                 .child(icon("chevron-down").size(14.0).text_color(t.muted_foreground)),
         };
         let mut trigger = div()
@@ -408,7 +460,7 @@ impl<V: 'static> Component<V> for Combobox<'_, V> {
                     if let Some(name) = it.icon {
                         row = row.child(icon(name).size(16.0).text_color(fg_muted));
                     }
-                    let chosen = st.selected() == Some(it.value);
+                    let chosen = chosen_value == Some(it.value);
                     let body = div()
                         .flex_col()
                         .flex_1()

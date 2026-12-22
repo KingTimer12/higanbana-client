@@ -4,6 +4,7 @@ mod command;
 mod confirm_dialog;
 mod context_menu;
 mod dialog;
+mod dialog_exit;
 mod dialog_f2;
 mod doc_tabs;
 mod file_field;

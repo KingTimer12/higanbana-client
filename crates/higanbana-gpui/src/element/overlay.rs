@@ -102,6 +102,17 @@ pub(crate) struct OverlaySpec<V> {
     pub autofocus: Option<ElementId>,
     /// Overlays do mesmo grupo contam como "dentro" uns dos outros no dismiss.
     pub group: Option<ElementId>,
+    /// Some com animação, mostrando o último conteúdo.
+    pub exit: Option<Exit>,
+}
+
+/// Ver [`Overlay::exit`].
+#[derive(Clone, Copy)]
+pub(crate) struct Exit {
+    /// Id do painel animado; também identifica o overlay entre frames.
+    pub key: ElementId,
+    /// Já fechado: só a animação de saída.
+    pub leaving: bool,
 }
 
 /// Construtor de overlay; vira `Element` ao ser passado para `.child(...)`.
@@ -113,7 +124,7 @@ pub struct Overlay<V> {
 /// Overlay com `content` posicionado por `anchor`. Pode ser filho de qualquer
 /// elemento: sai do fluxo e é pintado acima de tudo (overlays posteriores por cima).
 pub fn overlay<V>(anchor: Anchor, content: impl Into<Element<V>>) -> Overlay<V> {
-    let spec = OverlaySpec { anchor, gap: 4.0, modal: false, backdrop: None, match_width: false, offset: (0.0, 0.0), on_dismiss: None, autofocus: None, group: None };
+    let spec = OverlaySpec { anchor, gap: 4.0, modal: false, backdrop: None, match_width: false, offset: (0.0, 0.0), on_dismiss: None, autofocus: None, group: None, exit: None };
     Overlay { spec, content: content.into() }
 }
 
@@ -140,6 +151,13 @@ impl<V> Overlay<V> {
     /// Menu e submenus: clique em qualquer overlay do grupo não dispensa os outros.
     pub fn group(mut self, id: impl Into<ElementId>) -> Self {
         self.spec.group = Some(id.into());
+        self
+    }
+
+    /// Overlay que some animando: com `leaving`, a árvore mostra o conteúdo do frame anterior
+    /// (inerte) na opacidade e escala do painel `key` deste frame.
+    pub(crate) fn exit(mut self, key: ElementId, leaving: bool) -> Self {
+        self.spec.exit = Some(Exit { key, leaving });
         self
     }
 

@@ -1,27 +1,113 @@
 //! Plano de execução puro: árvore em arena, métricas, barras, flame graph e deltas.
 use crate::components::data::NodeId;
+use crate::labels::labels;
 use std::collections::HashMap;
 
+/// Gravidade de um selo: escolhe a cor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BadgeTone {
+    Info,
+    #[default]
+    Warning,
+    Error,
+}
+
+/// Selo ao lado do rótulo de um nó (varredura completa, estimativa errada...).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PlanBadge {
+    pub label: String,
+    /// Explicação curta, em texto discreto depois do selo.
+    pub hint: String,
+    pub tone: BadgeTone,
+}
+
+impl PlanBadge {
+    pub fn new(label: impl Into<String>, tone: BadgeTone) -> Self {
+        Self { label: label.into(), hint: String::new(), tone }
+    }
+
+    pub fn info(label: impl Into<String>) -> Self {
+        Self::new(label, BadgeTone::Info)
+    }
+
+    pub fn warning(label: impl Into<String>) -> Self {
+        Self::new(label, BadgeTone::Warning)
+    }
+
+    pub fn error(label: impl Into<String>) -> Self {
+        Self::new(label, BadgeTone::Error)
+    }
+
+    pub fn hint(mut self, h: impl Into<String>) -> Self {
+        self.hint = h.into();
+        self
+    }
+}
+
+/// Texto solto vira um aviso.
+impl From<&str> for PlanBadge {
+    fn from(s: &str) -> Self {
+        Self::warning(s)
+    }
+}
+
+impl From<String> for PlanBadge {
+    fn from(s: String) -> Self {
+        Self::warning(s)
+    }
+}
+
 /// Um nó do plano como o app o descreve (estilo EXPLAIN ANALYZE). `cost` e `time_ms`
-/// são totais do nó (incluem os filhos), como o Postgres reporta.
+/// são totais do nó (incluem os filhos), como o Postgres reporta. `None` = o banco não
+/// informou (EXPLAIN sem ANALYZE não tem tempo; o SQLite não tem nem custo).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlanNode {
     pub label: String,
     pub detail: String,
-    pub cost: f64,
-    pub time_ms: f64,
-    pub rows: u64,
+    pub cost: Option<f64>,
+    pub time_ms: Option<f64>,
+    pub rows: Option<u64>,
+    /// Linhas extras abaixo do rótulo (condições, buffers...).
+    pub detail_lines: Vec<String>,
+    pub badges: Vec<PlanBadge>,
     pub children: Vec<PlanNode>,
 }
 
 impl PlanNode {
-    pub fn new(label: impl Into<String>, cost: f64, time_ms: f64, rows: u64) -> Self {
-        Self { label: label.into(), cost, time_ms, rows, ..Default::default() }
+    /// Aceita números ou `Option`: `new("Scan", 10.0, None, 50)`.
+    pub fn new(label: impl Into<String>, cost: impl Into<Option<f64>>, time_ms: impl Into<Option<f64>>, rows: impl Into<Option<u64>>) -> Self {
+        Self { label: label.into(), cost: cost.into(), time_ms: time_ms.into(), rows: rows.into(), ..Default::default() }
     }
 
     pub fn detail(mut self, d: impl Into<String>) -> Self {
         self.detail = d.into();
         self
+    }
+
+    /// Linhas extras abaixo do rótulo, somadas às que já existem.
+    pub fn detail_lines(mut self, lines: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.detail_lines.extend(lines.into_iter().map(Into::into));
+        self
+    }
+
+    /// Selo ao lado do rótulo. Um texto vira aviso; para outra gravidade ou explicação,
+    /// `PlanBadge::error("...").hint("...")`.
+    pub fn badge(mut self, b: impl Into<PlanBadge>) -> Self {
+        self.badges.push(b.into());
+        self
+    }
+
+    /// Gravidade mais alta entre os selos.
+    pub fn tone(&self) -> Option<BadgeTone> {
+        self.badges.iter().map(|b| b.tone).max_by_key(|t| *t as u8)
+    }
+
+    /// Valor na métrica, se o banco informou.
+    pub fn metric(&self, m: Metric) -> Option<f64> {
+        match m {
+            Metric::Cost => self.cost,
+            Metric::Time => self.time_ms,
+        }
     }
 
     pub fn child(mut self, c: PlanNode) -> Self {
@@ -42,6 +128,7 @@ pub enum Metric {
 #[derive(Clone, Debug, Default)]
 pub struct Plan {
     nodes: Vec<PlanNode>,
+    roots: Vec<NodeId>,
     children: Vec<Vec<NodeId>>,
     parent: Vec<Option<NodeId>>,
     depth: Vec<u16>,
@@ -52,8 +139,19 @@ pub struct Plan {
 
 impl Plan {
     pub fn new(root: PlanNode) -> Self {
+        Self::from_roots([root])
+    }
+
+    /// Plano com várias raízes (um comando que gera mais de um plano, os passos do SQLite).
+    pub fn from_roots(roots: impl IntoIterator<Item = PlanNode>) -> Self {
         let mut p = Plan::default();
-        p.push(root, None, 0, String::new());
+        for (k, r) in roots.into_iter().enumerate() {
+            // O caminho da raiz é a posição, não o rótulo: trocar "Sort" por "Limit" no topo
+            // ainda compara as duas raízes.
+            let path = if k == 0 { String::new() } else { format!("#{k}") };
+            let id = p.push(r, None, 0, path);
+            p.roots.push(id);
+        }
         p
     }
 
@@ -93,9 +191,8 @@ impl Plan {
         self.nodes.len()
     }
 
-    /// Raízes (zero ou uma).
     pub fn roots(&self) -> &[NodeId] {
-        if self.nodes.is_empty() { &[] } else { &[0] }
+        &self.roots
     }
 
     pub fn node(&self, id: NodeId) -> &PlanNode {
@@ -114,18 +211,23 @@ impl Plan {
         self.depth[id as usize]
     }
 
-    pub fn ids(&self) -> impl Iterator<Item = NodeId> {
+    pub fn ids(&self) -> impl DoubleEndedIterator<Item = NodeId> + use<> {
         0..self.nodes.len() as NodeId
     }
 
-    /// Total do nó na métrica.
+    /// Total do nó na métrica (0 quando ausente; ver `PlanNode::metric`).
     pub fn value(&self, id: NodeId, m: Metric) -> f64 {
-        let n = self.node(id);
-        let v = match m {
-            Metric::Cost => n.cost,
-            Metric::Time => n.time_ms,
-        };
-        v.max(0.0)
+        self.node(id).metric(m).unwrap_or(0.0).max(0.0)
+    }
+
+    /// Algum nó informa a métrica?
+    pub fn has(&self, m: Metric) -> bool {
+        self.nodes.iter().any(|n| n.metric(m).is_some())
+    }
+
+    /// Soma das raízes na métrica; `None` se nenhuma informa.
+    pub fn total(&self, m: Metric) -> Option<f64> {
+        self.roots.iter().filter_map(|&r| self.node(r).metric(m)).reduce(|a, b| a + b)
     }
 
     /// Valor próprio: total menos os filhos (nunca negativo).
@@ -139,9 +241,9 @@ impl Plan {
         self.ids().map(|i| self.value(i, m)).fold(0.0, f64::max)
     }
 
-    /// Nó com mais valor próprio (o gargalo).
+    /// Nó com mais valor próprio (o gargalo). `None` se nenhum tem valor.
     pub fn hottest(&self, m: Metric) -> Option<NodeId> {
-        self.ids().max_by(|&a, &b| self.self_value(a, m).total_cmp(&self.self_value(b, m)))
+        self.ids().filter(|&i| self.self_value(i, m) > 0.0).max_by(|&a, &b| self.self_value(a, m).total_cmp(&self.self_value(b, m)))
     }
 
     /// Id do nó com o mesmo caminho estrutural.
@@ -180,31 +282,40 @@ pub struct FlameRect {
 
 /// Layout do flame graph (raiz embaixo é escolha do render): cada filho ocupa a fração do
 /// seu total dentro da faixa do pai; se os filhos somam mais que o pai, são normalizados.
+/// Várias raízes dividem a largura. Nó sem valor pesa a soma dos filhos; onde ninguém tem
+/// valor, os irmãos dividem por igual.
 /// Retângulos com largura abaixo de `min_w` (fração) são omitidos com os descendentes.
 pub fn flame_layout(plan: &Plan, m: Metric, min_w: f32) -> Vec<FlameRect> {
     let mut out = Vec::new();
     let hot = plan.ids().map(|i| plan.self_value(i, m)).fold(0.0, f64::max);
-    let mut stack: Vec<(NodeId, f32, f32)> = plan.roots().iter().map(|&r| (r, 0.0, 1.0)).collect();
+    // Pré-ordem: de trás para frente os filhos já estão prontos.
+    let mut span = vec![0.0f64; plan.len()];
+    for id in plan.ids().rev() {
+        span[id as usize] = match plan.node(id).metric(m) {
+            Some(v) => v.max(0.0),
+            None => plan.children(id).iter().map(|&c| span[c as usize]).sum(),
+        };
+    }
+    let split = |ids: &[NodeId], x: f32, w: f32, total: f64| {
+        let sum: f64 = ids.iter().map(|&c| span[c as usize]).sum();
+        let scale = sum.max(total);
+        let mut cx = x;
+        let mut next = Vec::with_capacity(ids.len());
+        for &c in ids {
+            let share = if scale > 0.0 { (span[c as usize] / scale) as f32 } else { 1.0 / ids.len() as f32 };
+            next.push((c, cx, w * share));
+            cx += w * share;
+        }
+        next.reverse();
+        next
+    };
+    let mut stack: Vec<(NodeId, f32, f32)> = split(plan.roots(), 0.0, 1.0, 0.0);
     while let Some((id, x, w)) = stack.pop() {
         if w < min_w {
             continue;
         }
         out.push(FlameRect { id, depth: plan.depth(id), x, w, heat: bar_fraction(plan.self_value(id, m), hot) });
-        let total = plan.value(id, m);
-        let kids = plan.children(id);
-        let sum: f64 = kids.iter().map(|&c| plan.value(c, m)).sum();
-        let scale = if sum > total { sum } else { total };
-        if scale <= 0.0 {
-            continue;
-        }
-        let mut cx = x;
-        let mut next = Vec::with_capacity(kids.len());
-        for &c in kids {
-            let cw = w * (plan.value(c, m) / scale) as f32;
-            next.push((c, cx, cw));
-            cx += cw;
-        }
-        stack.extend(next.into_iter().rev());
+        stack.extend(split(plan.children(id), x, w, span[id as usize]));
     }
     out
 }
@@ -243,7 +354,7 @@ impl Delta {
         }
     }
 
-    /// "−35%", "+120%", "=" ou "novo".
+    /// "−35%", "+120%", "=" ou "novo" (`Labels::plan_new`).
     pub fn label(&self) -> String {
         match self.ratio() {
             Some(r) if r.abs() < 0.005 => "=".into(),
@@ -251,10 +362,15 @@ impl Delta {
                 let p = (r * 100.0).round() as i64;
                 if p < 0 { format!("−{}%", -p) } else { format!("+{p}%") }
             }
-            None if self.after > 0.0 => "novo".into(),
+            None if self.after > 0.0 => labels().plan_new.into(),
             None => "=".into(),
         }
     }
+}
+
+/// O par de `id` (de `after`) em `before`, pelo caminho estrutural.
+pub(crate) fn pair(before: &Plan, after: &Plan, id: NodeId) -> Option<NodeId> {
+    before.find_path(&after.path[id as usize])
 }
 
 /// Delta de cada nó de `after` contra o nó de mesmo caminho em `before`
@@ -262,6 +378,6 @@ impl Delta {
 pub fn compare(before: &Plan, after: &Plan, m: Metric) -> Vec<Option<Delta>> {
     after
         .ids()
-        .map(|id| before.find_path(&after.path[id as usize]).map(|b| Delta { before: before.value(b, m), after: after.value(id, m) }))
+        .map(|id| pair(before, after, id).map(|b| Delta { before: before.value(b, m), after: after.value(id, m) }))
         .collect()
 }
