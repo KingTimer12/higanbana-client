@@ -140,10 +140,18 @@ impl App {
     /// passada a `run` (outro tipo é ignorado). Combinação com ctrl/cmd/alt/meta roda antes dos
     /// handlers dos elementos (um campo focado não a engole); tecla simples (`"f5"`) roda depois
     /// deles e dos padrões (Tab, Escape...), se ninguém tratou. Entra em pânico com texto inválido.
-    pub fn bind<V: View>(mut self, keystroke: &str, cmd: impl Fn(&mut V, &mut crate::cx::EventCx) + 'static) -> Self {
+    /// Exceção: a combinação que o focado reivindica (`Element::claim_keys`: o envio de um
+    /// `TextArea` com `on_submit`, um `ShortcutRecorder` gravando) passa antes por ele.
+    pub fn bind<V: View>(self, keystroke: &str, cmd: impl Fn(&mut V, &mut crate::cx::EventCx) + 'static) -> Self {
+        self.bind_in(crate::input::BindScope::Always, keystroke, cmd)
+    }
+
+    /// `bind` com alcance: `App::new().bind_in(BindScope::OutsideModals, "cmd-w", ..)` não dispara
+    /// com um diálogo aberto, sem o comando ter de perguntar.
+    pub fn bind_in<V: View>(mut self, scope: crate::input::BindScope, keystroke: &str, cmd: impl Fn(&mut V, &mut crate::cx::EventCx) + 'static) -> Self {
         let ks = crate::input::parse_or_panic(keystroke);
         let cmd: crate::input::Command<V> = std::rc::Rc::new(cmd);
-        self.keymap_ops.push(crate::input::KeymapOp::Bind(ks, Box::new(cmd)));
+        self.keymap_ops.push(crate::input::KeymapOp::Bind(ks, scope, Box::new(cmd)));
         self
     }
 

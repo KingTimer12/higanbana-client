@@ -1,4 +1,5 @@
-//! ShortcutRecorder: campo que grava o próximo atalho com modificador e o mostra com `Kbd`.
+//! ShortcutRecorder: campo que grava o próximo atalho (com modificador, ou F1..F24) e o mostra
+//! com `Kbd`. Enquanto grava, recebe até as combinações ligadas em `App::bind`.
 //! Clique ou Enter/Espaço começa a gravar; Escape cancela; Backspace/Delete limpa. Um atalho
 //! que já está em `taken` chama `on_conflict` e não muda o valor.
 use crate::labels::labels;
@@ -123,6 +124,10 @@ impl<V: 'static> Component<V> for ShortcutRecorder<V> {
             cx.focus(id);
             cx.notify();
         });
+        if active {
+            // Gravando, toda tecla é do campo: nenhum atalho da janela dispara no meio.
+            e = e.claim_keys(|_| true);
+        }
         let (lens, taken, change, conflict) = (self.lens, self.taken, self.on_change, self.on_conflict);
         e.on_key_down(move |v: &mut V, ev, cx| {
             let st = lens(v);

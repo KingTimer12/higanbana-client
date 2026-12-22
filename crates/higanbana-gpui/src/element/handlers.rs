@@ -40,6 +40,8 @@ impl PointerEvent {
 
 pub type ClickHandler<V> = Box<dyn Fn(&mut V, &MouseEvent, &mut EventCx)>;
 pub type KeyHandler<V> = Box<dyn Fn(&mut V, &KeyEvent, &mut EventCx)>;
+/// Teclas que o elemento quer ver antes dos atalhos da janela.
+pub type KeyClaim = Box<dyn Fn(&KeyEvent) -> bool>;
 pub type CharHandler<V> = Box<dyn Fn(&mut V, char, &mut EventCx)>;
 pub type PointerHandler<V> = Box<dyn Fn(&mut V, &PointerEvent, &mut EventCx)>;
 /// Chamado uma vez quando o elemento entra na área visível (com margem).
@@ -61,6 +63,7 @@ pub(crate) struct Interactivity<V> {
     pub disabled: bool,
     pub disabled_style: Option<StyleFn>,
     pub on_key_down: Option<KeyHandler<V>>,
+    pub claim_keys: Option<KeyClaim>,
     pub on_char: Option<CharHandler<V>>,
     pub on_mouse_down: Option<PointerHandler<V>>,
     pub on_mouse_up: Option<PointerHandler<V>>,
@@ -90,6 +93,7 @@ impl<V> Default for Interactivity<V> {
             disabled: false,
             disabled_style: None,
             on_key_down: None,
+            claim_keys: None,
             on_char: None,
             on_mouse_down: None,
             on_mouse_up: None,

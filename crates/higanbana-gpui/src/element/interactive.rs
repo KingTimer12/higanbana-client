@@ -42,6 +42,14 @@ impl<V> Element<V> {
         self
     }
 
+    /// Teclas que, com o foco aqui (ou num descendente), passam pelos `on_key_down` antes dos
+    /// atalhos da janela (`App::bind`), que normalmente vencem: `.claim_keys(|ev| ev.key == Key::Enter
+    /// && ev.mods.command())`. Se nenhum handler parar a propagação, o atalho roda como sempre.
+    pub fn claim_keys(mut self, f: impl Fn(&KeyEvent) -> bool + 'static) -> Self {
+        self.interact().claim_keys = Some(Box::new(f));
+        self
+    }
+
     /// Tecla pressionada com o foco neste elemento ou num descendente.
     /// Chame `cx.stop_propagation()` para não chegar aos ancestrais.
     pub fn on_key_down(mut self, f: impl Fn(&mut V, &KeyEvent, &mut EventCx) + 'static) -> Self {

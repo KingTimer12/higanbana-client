@@ -161,9 +161,14 @@ impl EventCx {
     /// Troca o comando anterior da mesma combinação. Entra em pânico com texto inválido.
     /// `V` tem de ser o tipo da view do app, senão o pedido é ignorado.
     pub fn bind<V: 'static>(&mut self, keystroke: &str, cmd: impl Fn(&mut V, &mut EventCx) + 'static) {
+        self.bind_in(crate::input::BindScope::Always, keystroke, cmd);
+    }
+
+    /// `bind` com alcance: `BindScope::OutsideModals` não dispara com um diálogo aberto.
+    pub fn bind_in<V: 'static>(&mut self, scope: crate::input::BindScope, keystroke: &str, cmd: impl Fn(&mut V, &mut EventCx) + 'static) {
         let ks = crate::input::parse_or_panic(keystroke);
         let cmd: crate::input::Command<V> = std::rc::Rc::new(cmd);
-        self.keymap_ops.push(crate::input::KeymapOp::Bind(ks, Box::new(cmd)));
+        self.keymap_ops.push(crate::input::KeymapOp::Bind(ks, scope, Box::new(cmd)));
     }
 
     /// Remove o atalho ligado a `keystroke` (texto inválido é ignorado).
