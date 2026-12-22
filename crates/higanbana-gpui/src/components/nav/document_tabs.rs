@@ -17,6 +17,7 @@
 use crate::labels::labels;
 use super::doc_tabs_state::{drag_shift, DocTabsState, TabId};
 use crate::anim::Transition;
+use crate::color::Color;
 use crate::components::basic::{Component, Spinner};
 use crate::components::form::Input;
 use crate::components::overlay::common::{sub, sub_i};
@@ -62,19 +63,33 @@ pub struct DocTab {
     pub id: TabId,
     pub title: Cow<'static, str>,
     pub icon: Option<&'static str>,
+    /// Etiqueta da aba (ver [`DocTab::color`]).
+    pub color: Option<Color>,
     pub unsaved: bool,
     pub loading: bool,
 }
 
 impl DocTab {
     pub fn new(id: TabId, title: impl Into<Cow<'static, str>>) -> Self {
-        DocTab { id, title: title.into(), icon: None, unsaved: false, loading: false }
+        DocTab { id, title: title.into(), icon: None, color: None, unsaved: false, loading: false }
     }
 
     /// Ícone Lucide antes do título.
     pub fn icon(mut self, name: &'static str) -> Self {
         self.icon = Some(name);
         self
+    }
+
+    /// Etiqueta de cor (ex.: a da conexão), ativa ou não: tinge o ícone ou o spinner; sem ícone,
+    /// é um ponto antes do título.
+    pub fn color(mut self, c: impl Into<Option<Color>>) -> Self {
+        self.color = c.into();
+        self
+    }
+
+    /// Há algo antes do título (ícone, spinner ou ponto da etiqueta)?
+    fn has_lead(&self) -> bool {
+        self.icon.is_some() || self.loading || self.color.is_some()
     }
 
     /// Ponto de "não salvo" no lugar do fechar (o fechar volta no hover).
@@ -394,7 +409,7 @@ impl<'a, V: 'static> DocumentTabs<'a, V> {
 fn natural_width<V>(cx: &RenderCx<'_, V>, t: &DocTab, renaming: bool) -> f32 {
     let sm = cx.theme().typography.sm;
     let title = if renaming { RENAME_W } else { cx.measure_text(&t.title, sm, None).width.min(TITLE_MAX) };
-    let lead = if t.icon.is_some() || t.loading { 14.0 + 6.0 } else { 0.0 };
+    let lead = if t.has_lead() { 14.0 + 6.0 } else { 0.0 };
     12.0 + lead + title.ceil() + 6.0 + 16.0 + 8.0
 }
 
@@ -562,10 +577,13 @@ fn tab<V: 'static>(
     let hovered = cx.is_hovered(tab_id);
     let fg = if active { t.foreground } else { t.muted_foreground };
     let mut inner = div().w_full().h_full().pl(12.0).pr(8.0).gap(6.0).items_center();
+    let tint = d.color.unwrap_or(fg);
     if d.loading {
-        inner = inner.child(Spinner::new(sub_i(id, "spinner", tid as usize)).size(14.0).color(fg).render(cx));
+        inner = inner.child(Spinner::new(sub_i(id, "spinner", tid as usize)).size(14.0).color(tint).render(cx));
     } else if let Some(name) = d.icon {
-        inner = inner.child(icon(name).size(14.0).text_color(fg));
+        inner = inner.child(icon(name).size(14.0).text_color(tint));
+    } else if let Some(c) = d.color {
+        inner = inner.child(div().size(14.0).flex_shrink_0().items_center().justify_center().child(div().size(8.0).rounded_full().bg(c)));
     }
     if renaming {
         inner = inner.child(div().w(RENAME_W).h(24.0).flex_shrink_0());
@@ -650,7 +668,7 @@ fn tab<V: 'static>(
         hdrop.reorder(v, from, to, cx);
     });
     el = el.child(inner);
-    if renaming && let Some(r) = rename_field(cx, h, st, d.icon.is_some() || d.loading) {
+    if renaming && let Some(r) = rename_field(cx, h, st, d.has_lead()) {
         el = el.child(r);
     }
     el

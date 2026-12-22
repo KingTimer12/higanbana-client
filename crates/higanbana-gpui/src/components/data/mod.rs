@@ -19,12 +19,15 @@ mod edit;
 mod grid_state;
 mod node_ids;
 mod row_order;
+mod rows;
 mod selection;
 mod tree_state;
 mod tree_view;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_detail;
 #[cfg(test)]
 mod tests_tree;
 

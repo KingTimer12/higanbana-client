@@ -1,11 +1,12 @@
-//! Barra de título desenhada pelo app (`Decorations::Custom`): arrasta a janela,
-//! duplo clique maximiza, botões minimizar/maximizar/fechar no padrão do Windows.
+//! Barra de título desenhada pelo app (`Decorations::Custom` ou `Overlay`): arrasta a janela,
+//! duplo clique maximiza, botões minimizar/maximizar/fechar no padrão do Windows (no macOS com
+//! `Overlay`, os nativos ficam à mostra e a barra deixa o espaço deles).
 use crate::color::{rgb, Color};
 use crate::icon::icon;
 use crate::components::Component;
 use crate::cx::RenderCx;
 use crate::element::{div, text, Element};
-use crate::gfx::{HitKind, WindowCommand};
+use crate::gfx::{HitKind, WindowCommand, NATIVE_BUTTONS_WIDTH};
 use crate::style::Styled;
 use std::borrow::Cow;
 
@@ -132,7 +133,8 @@ impl<V: 'static> TitleBar<V> {
             .child(command(kit_button("window-minimize", fg, hb, hf), WindowCommand::Minimize))
             .child(command(kit_button(max_icon, fg, hb, hf), WindowCommand::ToggleMaximize).window_control(HitKind::Maximize))
             .child(command(kit_button("window-close", fg, t.destructive, t.destructive_foreground), WindowCommand::Close));
-        let mut bar = div().flex_1().min_w(0.0).h_full().items_center().pl(12.0).children(self.leading);
+        let native = state.native_buttons;
+        let mut bar = div().flex_1().min_w(0.0).h_full().items_center().pl(if native { NATIVE_BUTTONS_WIDTH } else { 12.0 }).children(self.leading);
         if !self.title.is_empty() {
             bar = bar.child(text(self.title).text_size(t.typography.sm).font_weight(500).whitespace_nowrap());
         }
@@ -145,7 +147,7 @@ impl<V: 'static> TitleBar<V> {
             .bg(mix(t.title_bar, t.background, 0.55))
             .text_color(fg)
             .window_drag()
-            .child(div().w_full().flex_1().min_h(0.0).items_center().child(bar).child(buttons))
+            .child(div().w_full().flex_1().min_h(0.0).items_center().child(bar).when(!native, |e| e.child(buttons)))
             .child(div().w_full().h(1.0).flex_shrink_0().bg(t.title_bar_border))
     }
 }
@@ -184,12 +186,12 @@ impl<V: 'static> Component<V> for TitleBar<V> {
                     .h(TITLE_BAR_HEIGHT)
                     .items_center()
                     .gap(10.0)
-                    .pl(12.0)
+                    .pl(if state.native_buttons { NATIVE_BUTTONS_WIDTH } else { 12.0 })
                     .children(self.leading)
                     .child(text(self.title).text_size(theme.typography.sm).font_weight(500).whitespace_nowrap())
                     .child(div().flex_1().min_w(0.0).h(TITLE_BAR_HEIGHT).items_center().justify_center().children(self.content))
                     .children(self.trailing.map(|t| div().items_center().pr(8.0).child(t))),
             )
-            .child(buttons)
+            .when(!state.native_buttons, |e| e.child(buttons))
     }
 }

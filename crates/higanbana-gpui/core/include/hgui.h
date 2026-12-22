@@ -183,9 +183,12 @@ typedef enum hg_window_cmd {
 #define HG_WINDOW_MINIMIZED  2u
 #define HG_WINDOW_FULLSCREEN 4u
 #define HG_WINDOW_FOCUSED    8u
+#define HG_WINDOW_NATIVE_BUTTONS 16u /* macOS: botões nativos sobre o conteúdo (custom == 2) */
 
 /* custom != 0: sem barra nativa; o app desenha a barra e publica as regiões.
- * Mantém snap, sombra e animações do Windows. */
+ * Mantém snap, sombra e animações do Windows.
+ * custom == 2: no macOS os botões nativos continuam à mostra, centrados na região
+ * HG_HIT_CAPTION do topo; no Windows é igual a 1. */
 hg_result hg_window_set_decorations(hg_window* win, int custom);
 /* Copia as regiões; a última que contém o ponto vence (ordem de pintura).
  * Bordas de redimensionar (6 px) são do core. */

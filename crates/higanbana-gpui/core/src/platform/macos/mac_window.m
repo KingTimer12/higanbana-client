@@ -77,6 +77,7 @@ static uint32_t compute_state(const hg_window* win) {
     if (w.isMiniaturized) s |= HG_WINDOW_MINIMIZED;
     if (fullscreen) s |= HG_WINDOW_FULLSCREEN;
     if (win->active) s |= HG_WINDOW_FOCUSED;
+    if (win->keep_buttons && !fullscreen) s |= HG_WINDOW_NATIVE_BUTTONS;
     return s;
 }
 
@@ -212,6 +213,38 @@ static hg_hit region_at(const hg_window* win, float x, float y) {
         if (x >= r->x && y >= r->y && x < r->x + r->w && y < r->y + r->h) return r->kind;
     }
     return HG_HIT_CLIENT;
+}
+
+/* Centra os botões nativos na barra do app (a região de arrastar do topo). O AppKit os devolve
+ * ao lugar dele a cada layout, então roda de novo depois de cada um
+ * (`layoutIfNeeded` da janela), no resize e a cada publicação das regiões. */
+static void align_buttons(hg_window* win) {
+    NSWindow* w = ns_window(win);
+    if (!win->keep_buttons || (w.styleMask & NSWindowStyleMaskFullScreen)) return;
+    CGFloat bar = 0;
+    for (uint32_t i = 0; i < win->region_count && bar <= 0; i++)
+        if (win->regions[i].kind == HG_HIT_CAPTION && win->regions[i].y <= 1) bar = win->regions[i].y + win->regions[i].h;
+    NSView* parent = [w standardWindowButton:NSWindowCloseButton].superview;
+    NSView* container = parent.superview;
+    if (bar <= 0 || !container) return;
+    NSRect r = container.frame;
+    r.size.height = bar;
+    r.origin.y = w.frame.size.height - bar;
+    if (!NSEqualRects(container.frame, r)) container.frame = r;
+    r = parent.frame;
+    r.origin.y = 0;
+    r.size.height = bar;
+    if (!NSEqualRects(parent.frame, r)) parent.frame = r;
+    /* A distância entre eles muda com a versão do macOS: vale a do sistema. */
+    CGFloat step = [w standardWindowButton:NSWindowMiniaturizeButton].frame.origin.x -
+                   [w standardWindowButton:NSWindowCloseButton].frame.origin.x;
+    if (win->button_step <= 0) win->button_step = step > 0 ? step : 20;
+    NSWindowButton kinds[] = { NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton };
+    for (int i = 0; i < 3; i++) {
+        NSButton* b = [w standardWindowButton:kinds[i]];
+        NSPoint at = NSMakePoint(16 + win->button_step * i, (bar - b.frame.size.height) / 2);
+        if (!NSEqualPoints(b.frame.origin, at)) [b setFrameOrigin:at];
+    }
 }
 
 /* Duplo clique na barra: o que o usuário escolheu em Ajustes (zoom, minimizar ou nada). */
@@ -534,6 +567,11 @@ static NSString* plain(id s) { return [s isKindOfClass:[NSAttributedString class
     sync_secure(self.hg);
     update_state(self.hg);
 }
+/* O ciclo de exibição do AppKit passa por aqui: por último, os botões voltam à barra do app. */
+- (void)layoutIfNeeded {
+    [super layoutIfNeeded];
+    if (self.hg) align_buttons(self.hg);
+}
 - (void)windowDidBecomeKey:(NSNotification*)n { [self focusChanged:YES]; }
 - (void)windowDidResignKey:(NSNotification*)n { [self focusChanged:NO]; }
 - (void)refreshState {
@@ -542,7 +580,10 @@ static NSString* plain(id s) { return [s isKindOfClass:[NSAttributedString class
 - (void)windowDidMiniaturize:(NSNotification*)n { [self refreshState]; }
 - (void)windowDidDeminiaturize:(NSNotification*)n { [self refreshState]; }
 - (void)windowDidResize:(NSNotification*)n {
-    if (self.hg) remember_normal_frame(self.hg);
+    if (self.hg) {
+        remember_normal_frame(self.hg);
+        align_buttons(self.hg);
+    }
     [self refreshState];
 }
 /* Antes de cada zoom (botão verde, duplo clique, [w zoom:]): o frame atual ainda é o normal
@@ -573,7 +614,10 @@ static NSString* plain(id s) { return [s isKindOfClass:[NSAttributedString class
     ev.u.resize.dpi_scale = win->dpi_scale;
     push(win, &ev);
 }
-- (void)windowDidExitFullScreen:(NSNotification*)n { [self refreshState]; }
+- (void)windowDidExitFullScreen:(NSNotification*)n {
+    if (self.hg) align_buttons(self.hg);
+    [self refreshState];
+}
 @end
 
 /* ---- NSApplication ------------------------------------------------------ */
@@ -879,15 +923,18 @@ hg_result hg_window_set_min_size(hg_window* win, float width, float height) {
 hg_result hg_window_set_decorations(hg_window* win, int custom) {
     if (!win) return hg__fail(HG_ERR_INVALID, "set_decorations: janela nula");
     win->custom = custom != 0;
+    win->keep_buttons = custom == 2;
     NSWindow* w = ns_window(win);
     /* Barra própria: conteúdo até o topo, barra nativa transparente e sem os botões
-     * (o app desenha os dele); bordas, sombra, cantos e tela cheia continuam do sistema. */
+     * (o app desenha os dele, salvo com custom == 2); bordas, sombra, cantos e tela cheia continuam do sistema. */
     if (win->custom) w.styleMask |= NSWindowStyleMaskFullSizeContentView;
     else w.styleMask &= ~NSWindowStyleMaskFullSizeContentView;
     w.titlebarAppearsTransparent = win->custom;
     w.titleVisibility = win->custom ? NSWindowTitleHidden : NSWindowTitleVisible;
     NSWindowButton buttons[] = { NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton };
-    for (int i = 0; i < 3; i++) [w standardWindowButton:buttons[i]].hidden = win->custom;
+    for (int i = 0; i < 3; i++) [w standardWindowButton:buttons[i]].hidden = win->custom && !win->keep_buttons;
+    align_buttons(win);
+    update_state(win);
     return HG_OK;
 }
 
@@ -901,6 +948,7 @@ hg_result hg_window_set_hit_regions(hg_window* win, const hg_hit_region* regions
     }
     if (count) memcpy(win->regions, regions, sizeof *regions * count);
     win->region_count = count;
+    align_buttons(win);
     return HG_OK;
 }
 

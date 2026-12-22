@@ -110,3 +110,16 @@ fn kit_conteudo_ocupa_a_barra() {
     assert_eq!(c.origin.x, 12.0, "pl-3");
     assert_eq!(c.right(), 800.0 - 3.0 * 34.0);
 }
+
+#[test]
+fn com_botoes_nativos_a_barra_deixa_o_espaco_deles() {
+    let s = WindowState { native_buttons: true, ..Default::default() };
+    for t in [bar(s), kit_bar(s)] {
+        let mut r: Vec<HitRegion> = Vec::new();
+        t.hit_regions(&mut r);
+        assert_eq!(r.iter().map(|x| x.kind).collect::<Vec<_>>(), [HitKind::Caption], "sem botões próprios");
+    }
+    let t = kit_bar(s);
+    let c = t.rect(t.find("conteudo").unwrap());
+    assert_eq!((c.origin.x, c.right()), (crate::NATIVE_BUTTONS_WIDTH, 800.0));
+}

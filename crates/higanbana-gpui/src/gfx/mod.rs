@@ -19,7 +19,7 @@ pub mod window;
 pub use backend::{enumerate, BackendInfo, BackendKind};
 pub use context::{Context, Stats};
 pub use cursor::CursorStyle;
-pub use decor::{Decorations, HitKind, HitRegion, WindowCommand, WindowState};
+pub use decor::{Decorations, HitKind, HitRegion, WindowCommand, WindowState, NATIVE_BUTTONS_WIDTH};
 pub use draw::{ClipGuard, DrawList, Quad};
 pub use event::{caps_lock, Event, Modifiers, MouseButton, NavDirection};
 pub use font::{font_files_in, Font, FontSpec, TextMetrics};

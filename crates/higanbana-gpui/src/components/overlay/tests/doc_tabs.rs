@@ -252,3 +252,18 @@ fn empty_state_renders() {
     frame(&mut h, &mut t, &v);
     assert!(t.find(DocumentTabs::<V>::scroll_id(ID)).is_none());
 }
+
+#[test]
+fn etiqueta_de_cor_vira_ponto_sem_icone() {
+    let largura = |d: DocTab| {
+        let (mut h, mut t) = (Harness::new(), Tree::new());
+        let v = v(1);
+        h.frame(&mut t, |cx| div().size_full().child(DocumentTabs::new(ID, &v.s, |v: &mut V| &mut v.s).tab(d).render(cx)));
+        t.rect(t.find(tab(1)).unwrap()).size.width
+    };
+    let c = Color::from_hex("#ff0000").unwrap();
+    let plain = largura(DocTab::new(1, "a"));
+    assert_eq!(largura(DocTab::new(1, "a").color(c)), plain + 20.0, "o ponto ocupa o lugar do ícone");
+    assert_eq!(largura(DocTab::new(1, "a").icon("code").color(c)), largura(DocTab::new(1, "a").icon("code")), "com ícone, só tinge");
+    assert_eq!(largura(DocTab::new(1, "a").color(None)), plain);
+}

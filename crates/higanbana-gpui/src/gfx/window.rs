@@ -163,8 +163,13 @@ impl<'c> Window<'c> {
         let raw = NonNull::new(raw).ok_or_else(|| Error::invalid("hg_window_create devolveu nulo"))?;
         let (waker, wake_target) = super::waker::Waker::new(raw.as_ptr());
         let win = Self { raw, ctx, waker, wake_target };
-        if options.decorations == Decorations::Custom {
-            check(unsafe { sys::hg_window_set_decorations(win.raw.as_ptr(), 1) })?;
+        let custom = match options.decorations {
+            Decorations::Native => 0,
+            Decorations::Custom => 1,
+            Decorations::Overlay => 2,
+        };
+        if custom != 0 {
+            check(unsafe { sys::hg_window_set_decorations(win.raw.as_ptr(), custom) })?;
         }
         if let Some(m) = options.min_size {
             check(unsafe { sys::hg_window_set_min_size(win.raw.as_ptr(), m.width, m.height) })?;

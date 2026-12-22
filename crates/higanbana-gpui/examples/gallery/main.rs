@@ -72,6 +72,9 @@ pub struct Gallery {
     pub doc_next: u64,
     pub grid: DataGridState,
     pub grid_empty: DataGridState,
+    /// Linha com a extra aberta (clique no link do perfil).
+    pub grid_open: Option<usize>,
+    pub popover_hover: PopoverState,
     pub grid_loading: DataGridState,
     pub grid_edits: std::collections::HashMap<(usize, usize), String>,
     pub grid_note: String,
@@ -180,7 +183,7 @@ fn main() {
         clicks: 0,
         anim_card: true,
         anim_big: false,
-        popover: PopoverState { open: state == "popover" },
+        popover: PopoverState::new(state == "popover"),
         banner: CarouselState::new(4).looping(true).auto_advance(std::time::Duration::from_secs(4)),
         fileira: CarouselState::new(12),
         menu: MenuState::default(),
@@ -222,6 +225,8 @@ fn main() {
         doc_next: 200,
         grid: DataGridState::default(),
         grid_empty: DataGridState::default(),
+        grid_open: None,
+        popover_hover: PopoverState::default(),
         grid_loading: DataGridState::default(),
         grid_edits: Default::default(),
         grid_note: String::new(),
@@ -236,7 +241,7 @@ fn main() {
         sections::overlay::push_demo_toasts(&mut view.toasts, &mut view.notes);
     }
     let theme = if env("HGUI_GALLERY_THEME") == "light" { Theme::light() } else { Theme::dark() };
-    let opts = WindowOptions { title: "higanbana-gpui · galeria".into(), size: size(1280.0, 800.0), resizable: true, decorations: Decorations::Custom, ..Default::default() };
+    let opts = WindowOptions { title: "higanbana-gpui · galeria".into(), size: size(1280.0, 800.0), resizable: true, decorations: Decorations::Overlay, ..Default::default() };
     if let Err(e) = App::new().theme(theme).backend(backend_from_env()).run(opts, view) {
         eprintln!("erro: {e}");
     }

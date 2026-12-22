@@ -113,3 +113,69 @@ fn popover_hidden_when_anchor_scrolled_out() {
     let inside_panel = hit.is_some_and(|r| r == t.rect(t.find("conteudo").unwrap()));
     assert!(!inside_panel, "gatilho rolado para fora: painel não recebe clique");
 }
+
+mod hover {
+    use super::*;
+    use crate::testing::Headless;
+    use crate::Modifiers;
+    use std::time::Duration;
+
+    fn setup() -> (Headless<V>, V) {
+        let mut v = V::default();
+        let mut h = Headless::with_render(800.0, 600.0, |v: &mut V, cx| {
+            let pop = Popover::new("menu", &v.p, |v: &mut V| &mut v.p, div().w(40.0).h(20.0))
+                .open_on_hover(true)
+                .content(|_| div().id("conteudo").w(100.0).h(50.0))
+                .render(cx);
+            div().size_full().p(100.0).items_start().child(pop)
+        });
+        h.settle(&mut v);
+        (h, v)
+    }
+
+    fn go(h: &mut Headless<V>, v: &mut V, p: crate::Point, ms: u64) {
+        h.dispatch(v, |t, v, cx| t.pointer_move(p, Modifiers::default(), v, cx));
+        h.advance(v, Duration::from_millis(ms));
+    }
+
+    const FORA: crate::Point = crate::Point { x: 700.0, y: 500.0 };
+
+    #[test]
+    fn abre_parado_e_fecha_ao_sair_dos_dois() {
+        let (mut h, mut v) = setup();
+        let trigger = center(&h.tree, "menu");
+        go(&mut h, &mut v, trigger, 200);
+        go(&mut h, &mut v, FORA, 1000);
+        assert!(!v.p.open, "só passou por cima");
+        go(&mut h, &mut v, trigger, 400);
+        assert!(v.p.open);
+        // Atravessa o vão até o painel sem fechar.
+        go(&mut h, &mut v, FORA, 100);
+        let panel = center(&h.tree, "conteudo");
+        go(&mut h, &mut v, panel, 1000);
+        assert!(v.p.open, "mouse no painel");
+        go(&mut h, &mut v, FORA, 1000);
+        assert!(!v.p.open);
+        assert_eq!((h.tree.overlay_count(), h.pending_timers()), (0, 0));
+    }
+
+    #[test]
+    fn clique_fixa_e_outro_fecha() {
+        let (mut h, mut v) = setup();
+        let trigger = center(&h.tree, "menu");
+        go(&mut h, &mut v, trigger, 400);
+        h.click(&mut v, "menu");
+        assert!(v.p.open, "aberto pelo mouse: o clique fixa");
+        go(&mut h, &mut v, FORA, 1000);
+        assert!(v.p.open, "fixado");
+        h.click(&mut v, "menu");
+        h.advance(&mut v, Duration::from_secs(1));
+        assert!(!v.p.open, "fechado, não reabre com o mouse parado");
+        // Clique antes do prazo abre na hora; Esc fecha.
+        go(&mut h, &mut v, FORA, 10);
+        h.click(&mut v, "menu");
+        assert!(v.p.open && h.pending_timers() == 0);
+        h.press(&mut v, "escape");
+        assert!(!v.p.open);
+    }
+}

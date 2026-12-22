@@ -32,5 +32,10 @@ pub fn popover(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Galle
             div().flex_col().gap(10.0).child(text("Legendas").text_size(12.0).font_weight(500).text_color(muted)).child(radios)
         })
         .render(cx);
-    vec![preview(cx, "Menu", pop)]
+    let hover = Popover::new("pop-hover", &v.popover_hover, |v: &mut Gallery| &mut v.popover_hover, text("12 ms").text_color(muted))
+        .open_on_hover(true)
+        .w(200.0)
+        .content(|_| text("Ida e volta: 9 ms; servidor: 3 ms"))
+        .render(cx);
+    vec![preview(cx, "Menu", pop), preview(cx, "Ao passar o mouse (o clique fixa)", hover)]
 }

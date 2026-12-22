@@ -112,6 +112,8 @@ struct hg_window {
     void*          surface;       /* dono: backend->attach/detach */
     hg_window*     next;
     int            custom;        /* sem barra nativa (barra transparente, conteúdo até o topo) */
+    int            keep_buttons;  /* botões nativos sobre o conteúdo (set_decorations 2) */
+    double         button_step;   /* distância entre os botões nativos (0 = ainda não lida) */
     hg_hit_region* regions;
     uint32_t       region_count, region_cap;
     uint32_t       state;

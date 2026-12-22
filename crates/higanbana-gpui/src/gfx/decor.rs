@@ -11,7 +11,14 @@ pub enum Decorations {
     /// Sem barra nativa: o app marca a área de arrastar e os botões
     /// (`.window_drag()`, `.window_control(..)`). Snap, sombra e animações continuam.
     Custom,
+    /// Como `Custom`, mas no macOS os botões nativos (fechar, minimizar, zoom) ficam à mostra
+    /// sobre o conteúdo, centrados na altura da área `.window_drag()` do topo; `TitleBar` não
+    /// desenha os dela e deixa o espaço ([`NATIVE_BUTTONS_WIDTH`]). No Windows é igual a `Custom`.
+    Overlay,
 }
+
+/// Espaço à esquerda da barra para os botões nativos, quando `WindowState::native_buttons`.
+pub const NATIVE_BUTTONS_WIDTH: f32 = 84.0;
 
 /// O que uma região da janela faz para o sistema.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,6 +58,8 @@ pub struct WindowState {
     pub minimized: bool,
     pub fullscreen: bool,
     pub focused: bool,
+    /// Botões nativos do macOS sobre o conteúdo (`Decorations::Overlay`, fora da tela cheia).
+    pub native_buttons: bool,
 }
 
 impl WindowState {
@@ -60,6 +69,7 @@ impl WindowState {
             minimized: f & sys::HG_WINDOW_MINIMIZED != 0,
             fullscreen: f & sys::HG_WINDOW_FULLSCREEN != 0,
             focused: f & sys::HG_WINDOW_FOCUSED != 0,
+            native_buttons: f & sys::HG_WINDOW_NATIVE_BUTTONS != 0,
         }
     }
 }

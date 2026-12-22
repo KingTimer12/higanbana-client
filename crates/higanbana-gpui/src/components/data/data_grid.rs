@@ -9,12 +9,16 @@
 //! célula sai de `index_at` nos dois eixos. Em repouso nada é reconstruído; só o flash
 //! de linha inserida, a seta de ordenação, a sombra do cabeçalho e o retângulo da célula
 //! ativa pedem quadros, e só enquanto animam.
+//!
+//! A linha extra (`detail`) é irmã do corpo, por cima dele: não entra na rolagem horizontal nem
+//! nos handlers de célula, e só devolve à grade a roda na vertical.
 use crate::labels::labels;
 use super::cells::{cell_tint, content as cell_content, row_tint, CellContent, CellStyle, RowStyle};
 use super::columns::{self, Align, GridColumn, DRAG_MIN, FIT_SAMPLE};
 use super::edit::{editor, CellText, EditHooks, Editable, Lens, OnEdit};
 use super::grid_state::{DataGridState, GridKey, SortDir};
 use super::row_order::RowOrder;
+use super::rows::Rows;
 use super::selection::{grid_clipboard, CellPos, Mode, Selection};
 use crate::anim::Transition;
 use crate::color::Color;
@@ -25,7 +29,9 @@ use crate::element::{div, on_visible, overlay, scroll_xy, text, Anchor, Element,
 use crate::geometry::{point, Point, Rect, Size};
 use crate::gfx::{CursorStyle, MouseButton};
 use crate::icon::icon;
+use crate::input::SCROLL_STEP;
 use crate::style::Styled;
+use std::cell::Cell;
 use std::rc::Rc;
 
 /// Altura padrão das linhas.
@@ -40,6 +46,8 @@ const OVERSCAN: f32 = 0.25;
 const REACH_END: usize = 4;
 /// Área de clique da borda de coluna.
 const GRIP: f32 = 8.0;
+/// Faixa que a linha extra deixa livre para a barra de rolagem.
+const BAR: f32 = 10.0;
 const CURSOR_MOVE: Transition = Transition::ms(90);
 const SORT_TURN: Transition = Transition::ms(180);
 const SHADOW: Transition = Transition::ms(150);
@@ -94,6 +102,7 @@ pub struct DataGrid<'a, V> {
     row_height: f32,
     loading: bool,
     empty: Option<Element<V>>,
+    detail: Option<(usize, f32, Element<V>)>,
     text: Option<CellText<V>>,
     editable: Option<Editable<V>>,
     on_sort: Option<OnSort<V>>,
@@ -129,6 +138,7 @@ impl<'a, V: 'static> DataGrid<'a, V> {
             row_height: ROW_H,
             loading: false,
             empty: None,
+            detail: None,
             text: None,
             editable: None,
             on_sort: None,
@@ -180,6 +190,23 @@ impl<'a, V: 'static> DataGrid<'a, V> {
     pub fn empty(mut self, e: impl Into<Element<V>>) -> Self {
         self.empty = Some(e.into());
         self
+    }
+
+    /// Abre `element` sob a linha `row` da **origem**, com `height` de altura; as linhas
+    /// seguintes descem. Uma por grade (a última chamada vale). Segue a linha quando a ordem
+    /// muda e some se ela não está na tela.
+    ///
+    /// Ocupa a largura visível, `#` inclusive, e não rola na horizontal. Não é linha: seleção,
+    /// cópia, setas e `rows` não a veem. Os eventos são do elemento, menos a roda na vertical,
+    /// que rola a grade. Só entra na árvore à vista: o que precisa durar mora na view.
+    pub fn detail(mut self, row: usize, height: f32, element: impl Into<Element<V>>) -> Self {
+        self.detail = Some((row, height, element.into()));
+        self
+    }
+
+    /// Id da linha extra (`detail`).
+    pub fn detail_id(id: impl Into<ElementId>) -> ElementId {
+        sub(id.into(), "detail")
     }
 
     /// Texto cru de uma célula, lido nos handlers: valor inicial da edição e amostra do
@@ -254,8 +281,13 @@ impl<'a, V: 'static> DataGrid<'a, V> {
 
 /// Rolagem que deixa `cell` à vista, ou `None` se já está.
 pub fn scroll_target(cell: CellPos, off: Point, view: Size, cols: &Axis1D, row_h: f32) -> Option<Point> {
-    let (y0, y1) = (cell.0 as f32 * row_h, (cell.0 + 1) as f32 * row_h);
-    let (x0, x1) = (cols.offset(cell.1), cols.offset(cell.1) + cols.size(cell.1));
+    reveal(cell.1, cell.0 as f32 * row_h, row_h, off, view, cols)
+}
+
+/// `scroll_target` da coluna `col` numa linha de topo `y0`.
+fn reveal(col: usize, y0: f32, row_h: f32, off: Point, view: Size, cols: &Axis1D) -> Option<Point> {
+    let y1 = y0 + row_h;
+    let (x0, x1) = (cols.offset(col), cols.offset(col) + cols.size(col));
     let fit = |o: f32, a: f32, b: f32, v: f32| if a < o { a } else if b > o + v { (b - v).min(a) } else { o };
     let to = point(fit(off.x, x0, x1, view.width), fit(off.y, y0, y1, view.height));
     (to != off).then_some(to)
@@ -272,14 +304,16 @@ impl<V: 'static> Component<V> for DataGrid<'_, V> {
         let cols = columns::axis(&widths);
         let total_w = cols.total();
         let extra = if self.loading { LOADING_ROWS } else { 0 };
-        let rows_axis = Axis1D::uniform(n_rows + extra, rh, 0.0);
-        let total_h = rows_axis.total();
+        // Linha extra: some com a linha dela fora dos dados ou da ordem.
+        let detail = self.detail.take().and_then(|(src, h, e)| Some((self.order.screen(src).filter(|&r| r < n_rows)?, h, e)));
+        let rows = Rows::new(n_rows + extra, rh, detail.as_ref().map(|d| (d.0, d.1)));
+        let total_h = rows.total();
         let off = cx.scroll_offset_xy(body_id);
         let view = cx.scroll_view_size(body_id).unwrap_or_else(|| {
             let vp = cx.viewport();
             Size { width: vp.width, height: vp.height }
         });
-        let rr = rows_axis.visible_range(off.y, view.height, OVERSCAN);
+        let rr = rows.visible(off.y, view.height, OVERSCAN);
         let cr = cols.visible_range(off.x, view.width, OVERSCAN);
         let page = ((view.height / rh).floor() as usize).max(1);
         let font = t.typography.sm;
@@ -299,7 +333,7 @@ impl<V: 'static> Component<V> for DataGrid<'_, V> {
         for r in rr.start..rr.end.min(n_rows) {
             let src = self.order.source(r);
             let style = self.row_style.as_ref().map_or(RowStyle::Normal, |f| f(src));
-            let mut row = div().absolute().top(r as f32 * rh).left(x0).w(span).h(rh).flex_row();
+            let mut row = div().absolute().top(rows.top(r)).left(x0).w(span).h(rh).flex_row();
             let mut bg = row_tint(style, t);
             if let Some(k) = st.flash(src, now).filter(|_| !reduce) {
                 flashing = true;
@@ -360,14 +394,15 @@ impl<V: 'static> Component<V> for DataGrid<'_, V> {
                     continue;
                 }
                 let sk = Skeleton::new(sub_i(id, "skeleton", k)).w(span.min(total_w) - 16.0).h(rh - 12.0).render(cx);
-                content = content.child(div().absolute().top(r as f32 * rh + 6.0).left(x0 + 8.0).child(sk));
+                content = content.child(div().absolute().top(rows.top(r) + 6.0).left(x0 + 8.0).child(sk));
             }
         }
-        // Retângulo da célula ativa, animado entre células.
+        // Retângulo da célula ativa, animado entre células. O empurrão da linha extra fica fora da
+        // animação: abrir, fechar ou mudar a altura dela move o retângulo junto com a linha.
         if let Some((fr, fc)) = st.selection.focus.filter(|&(r, c)| r < n_rows && c < n_cols) {
             let target = Rect::new(cols.offset(fc), fr as f32 * rh, widths[fc], rh);
             let r = cx.animate_value(sub(id, "cursor"), target, CURSOR_MOVE);
-            content = content.child(div().absolute().left(r.origin.x).top(r.origin.y).w(r.size.width).h(r.size.height).border(1.5, t.primary).rounded(2.0));
+            content = content.child(div().absolute().left(r.origin.x).top(r.origin.y + rows.shift(fr)).w(r.size.width).h(r.size.height).border(1.5, t.primary).rounded(2.0));
         }
         // Próxima página: uma vez por quantidade de linhas.
         if let Some(f) = self.on_reach_end.clone()
@@ -384,7 +419,7 @@ impl<V: 'static> Component<V> for DataGrid<'_, V> {
                 }
             }));
         }
-        let content = self.pointer(content, &cols, rh, n_rows, n_cols, links, hooks.clone());
+        let content = self.pointer(content, &cols, rows, n_rows, n_cols, links, hooks.clone());
         let mut body = scroll_xy(body_id).track_bounds().rerender_on_scroll().flex_1().h_full().min_w(0.0).child(content);
         if n_rows == 0 && !self.loading {
             let msg = self.empty.take().unwrap_or_else(|| text(labels().no_rows).text_color(t.muted_foreground));
@@ -396,7 +431,7 @@ impl<V: 'static> Component<V> for DataGrid<'_, V> {
         for r in rr.start..rr.end.min(n_rows) {
             let picked = st.selection.has_row(r);
             let color = if picked { t.foreground } else { t.muted_foreground };
-            let mut cell = div().absolute().top(r as f32 * rh).left(0.0).w(num_w).h(rh).px(8.0).items_center().justify_end().text_size(t.typography.xs).text_color(color).child(text((r + 1).to_string()));
+            let mut cell = div().absolute().top(rows.top(r)).left(0.0).w(num_w).h(rh).px(8.0).items_center().justify_end().text_size(t.typography.xs).text_color(color).child(text((r + 1).to_string()));
             if picked {
                 cell = cell.bg(t.primary.alpha(0.10));
             }
@@ -404,11 +439,7 @@ impl<V: 'static> Component<V> for DataGrid<'_, V> {
         }
         let (ln, lm, os) = (lens.clone(), self.on_context_menu.clone(), self.on_select.clone());
         let nums = nums.on_mouse_down(move |v: &mut V, ev, cx| {
-            let r = (ev.local.y / rh).floor();
-            if r < 0.0 || r as usize >= n_rows {
-                return;
-            }
-            let r = r as usize;
+            let Some(r) = rows.at(ev.local.y).filter(|&r| r < n_rows) else { return };
             if ev.button == MouseButton::Right {
                 if !ln(v).selection.has_row(r) {
                     select(v, &ln, &os, cx, |s| s.selection.click_row(r, n_cols, Mode::Replace));
@@ -435,8 +466,46 @@ impl<V: 'static> Component<V> for DataGrid<'_, V> {
         let edit = st.editing().and_then(|e| {
             let (r, c) = e.cell;
             let b = cx.bounds(body_id)?;
-            let at = point(b.origin.x + cols.offset(c) - off.x, b.origin.y + r as f32 * rh - off.y);
+            let at = point(b.origin.x + cols.offset(c) - off.x, b.origin.y + rows.top(r) - off.y);
             editor(cx, st, &hooks, at, widths[c], rh)
+        });
+
+        // ---- linha extra ----
+        let detail = detail.zip(rows.detail()).and_then(|((_, _, e), (top, h))| {
+            let top = top - off.y;
+            // Recortada no corpo; embaixo e à direita, livra as barras de rolagem.
+            let (from, end) = (top.max(0.0), top + h);
+            if end <= from || from >= view.height * (1.0 + OVERSCAN) {
+                return None;
+            }
+            let max_y = (total_h - view.height).max(0.0);
+            let right = if max_y > 0.0 { BAR } else { 0.0 };
+            let bottom = if total_w > view.width { BAR } else { 0.0 };
+            // Várias rodadas entre dois quadros se somam.
+            let at = Cell::new(off.y);
+            let l = lens.clone();
+            let inner = div().absolute().left(0.0).right(0.0).top(top - from).h(h).flex_col().child(e);
+            let outer = div()
+                .id(sub(id, "detail"))
+                .absolute()
+                .left(0.0)
+                .right(right)
+                .top(from)
+                .bottom(bottom)
+                .max_h(end - from)
+                .overflow_hidden()
+                .bg(t.background)
+                .on_wheel(move |_: &mut V, d, mods, cx| {
+                    // Na horizontal (ou sem o que rolar), a roda é do conteúdo.
+                    if max_y <= 0.0 || mods.shift || d.y.abs() <= d.x.abs() {
+                        return;
+                    }
+                    at.set((at.get() - d.y * SCROLL_STEP).clamp(0.0, max_y));
+                    cx.scroll_to(body_id, at.get());
+                    cx.stop_propagation();
+                })
+                .on_key_down(move |v: &mut V, _, _| l(v).key_in_detail = true);
+            Some(outer.child(inner))
         });
 
         // ---- teclado ----
@@ -453,42 +522,48 @@ impl<V: 'static> Component<V> for DataGrid<'_, V> {
             .overflow_hidden()
             .bg(t.background)
             .text_size(font)
-            .on_key_down(move |v: &mut V, ev, cx| match select(v, &lk, &os, cx, |s| s.key(ev, n_rows, n_cols, page)) {
-                GridKey::Ignored => {}
-                GridKey::Moved(cell) => {
-                    if let Some(to) = scroll_target(cell, off, view, &cols_k, rh) {
-                        cx.scroll_to_xy(body_id, to);
-                    }
-                    cx.stop_propagation();
-                    cx.notify();
+            .on_key_down(move |v: &mut V, ev, cx| {
+                // Tecla de dentro da linha extra que ninguém lá tratou.
+                if std::mem::take(&mut lk(v).key_in_detail) {
+                    return;
                 }
-                GridKey::SelectAll => {
-                    cx.stop_propagation();
-                    cx.notify();
-                }
-                GridKey::Copy => {
-                    if let Some(f) = &copy {
-                        let sel = lk(v).selection.clone();
-                        f(v, &sel, cx);
-                    } else if let Some(f) = &copy_text {
-                        let sel = lk(v).selection.clone();
-                        if !sel.is_empty() {
-                            let names: Option<Vec<&str>> = names.as_ref().map(|n| n.iter().map(|s| s.as_ref()).collect());
-                            let item = grid_clipboard(&sel, &hk.order, names.as_deref(), |c| f(v, c));
-                            cx.clipboard_write(&item);
+                match select(v, &lk, &os, cx, |s| s.key(ev, n_rows, n_cols, page)) {
+                    GridKey::Ignored => {}
+                    GridKey::Moved(cell) => {
+                        if let Some(to) = reveal(cell.1, rows.top(cell.0), rh, off, view, &cols_k) {
+                            cx.scroll_to_xy(body_id, to);
                         }
-                    }
-                    cx.stop_propagation();
-                }
-                GridKey::Edit(cell) => {
-                    if hk.open(v, cell, cx) {
                         cx.stop_propagation();
                         cx.notify();
+                    }
+                    GridKey::SelectAll => {
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
+                    GridKey::Copy => {
+                        if let Some(f) = &copy {
+                            let sel = lk(v).selection.clone();
+                            f(v, &sel, cx);
+                        } else if let Some(f) = &copy_text {
+                            let sel = lk(v).selection.clone();
+                            if !sel.is_empty() {
+                                let names: Option<Vec<&str>> = names.as_ref().map(|n| n.iter().map(|s| s.as_ref()).collect());
+                                let item = grid_clipboard(&sel, &hk.order, names.as_deref(), |c| f(v, c));
+                                cx.clipboard_write(&item);
+                            }
+                        }
+                        cx.stop_propagation();
+                    }
+                    GridKey::Edit(cell) => {
+                        if hk.open(v, cell, cx) {
+                            cx.stop_propagation();
+                            cx.notify();
+                        }
                     }
                 }
             })
             .child(head)
-            .child(div().flex_1().min_h(0.0).w_full().flex_row().child(num_col).child(body))
+            .child(div().relative().flex_1().min_h(0.0).w_full().flex_row().child(num_col).child(body).children(detail))
             .child(div().absolute().left(0.0).right(0.0).top(HEADER_H).h(1.0).bg(t.border).shadow(Color::BLACK.alpha(0.35 * shadow), 6.0));
         match edit {
             Some(e) => root.child(e),
@@ -501,15 +576,15 @@ impl<V: 'static> DataGrid<'_, V> {
     /// Handlers de ponteiro no espaçador: clique, arraste, botão direito, duplo clique
     /// (editar), `command()`+clique em link e a célula sob o mouse.
     #[allow(clippy::too_many_arguments)]
-    fn pointer(&self, content: Element<V>, cols: &Axis1D, rh: f32, n_rows: usize, n_cols: usize, links: Vec<CellPos>, hooks: EditHooks<V>) -> Element<V> {
+    fn pointer(&self, content: Element<V>, cols: &Axis1D, rows: Rows, n_rows: usize, n_cols: usize, links: Vec<CellPos>, hooks: EditHooks<V>) -> Element<V> {
         let id = self.id;
         let at = {
             let cols = cols.clone();
             Rc::new(move |p: Point| -> Option<CellPos> {
-                if p.x < 0.0 || p.y < 0.0 {
+                if p.x < 0.0 {
                     return None;
                 }
-                let (r, c) = ((p.y / rh) as usize, cols.index_at(p.x));
+                let (r, c) = (rows.at(p.y)?, cols.index_at(p.x));
                 (r < n_rows && c < n_cols).then_some((r, c))
             })
         };
@@ -600,13 +675,16 @@ impl<V: 'static> DataGrid<'_, V> {
                 .w(widths[c])
                 .h_full()
                 .px(8.0)
-                .gap(4.0)
+                .gap(columns::HEAD_GAP)
                 .flex_row()
                 .items_center()
                 .font_weight(600)
                 .text_color(t.foreground)
-                .overflow_hidden()
-                .child(text(col.name.clone()).line_clamp(1).min_w(0.0));
+                .overflow_hidden();
+            if let Some(name) = col.icon {
+                cell = cell.child(icon(name).size(columns::HEAD_ICON).text_color(col.icon_color.unwrap_or(t.primary)).flex_shrink_0());
+            }
+            cell = cell.child(text(col.name.clone()).line_clamp(1).min_w(0.0));
             if col.align == Align::Right {
                 cell = cell.justify_end();
             }
@@ -614,6 +692,11 @@ impl<V: 'static> DataGrid<'_, V> {
                 // Seta girando 180° entre asc e desc.
                 let turns = cx.animate(sub_i(id, "sort", c), if dir == SortDir::Desc { 0.5 } else { 0.0 }, SORT_TURN);
                 cell = cell.child(icon("arrow-up").size(12.0).text_color(t.muted_foreground).rotate(turns));
+            }
+            if let Some(d) = &col.detail {
+                // Encolhe muito antes do nome.
+                let d = text(d.clone()).text_size(t.typography.xs).font_weight(400).text_color(t.muted_foreground).line_clamp(1).min_w(0.0);
+                cell = cell.child(d.with(|s| s.flex_shrink = 1000.0));
             }
             let (l, f, sortable, os) = (self.lens.clone(), self.on_sort.clone(), col.sortable, self.on_select.clone());
             cell = cell.cursor_pointer().on_click(move |v: &mut V, ev, cx| {
@@ -630,12 +713,12 @@ impl<V: 'static> DataGrid<'_, V> {
             inner = inner.child(cell);
         }
         // Bordas por cima das células do cabeçalho.
-        let font = t.typography.sm;
+        let (font, small) = (t.typography.sm, t.typography.xs);
         for c in c0..c1 {
             let x = cols.offset(c) + widths[c];
             let (l1, l2, l3, l4) = (self.lens.clone(), self.lens.clone(), self.lens.clone(), self.lens.clone());
             let (w1, w2, w3) = (widths.clone(), widths.clone(), widths.clone());
-            let name = self.columns[c].name.clone();
+            let col = self.columns[c].clone();
             let (tf, order) = (text_fn.clone(), self.order.clone());
             let grip = div()
                 .id(sub_i(id, "grip", c))
@@ -662,7 +745,8 @@ impl<V: 'static> DataGrid<'_, V> {
                     cx.notify();
                 })
                 .on_double_click(move |v: &mut V, _, cx| {
-                    let header = cx.measure_text(&name, font, None).width;
+                    let detail = col.detail.as_ref().map_or(0.0, |d| cx.measure_text(d, small, None).width);
+                    let header = cx.measure_text(&col.name, font, None).width + col.extra_width(detail);
                     let mut widest: f32 = 0.0;
                     if let Some(f) = &tf {
                         for r in first_row..(first_row + FIT_SAMPLE).min(n_rows) {

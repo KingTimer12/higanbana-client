@@ -86,6 +86,8 @@ pub struct DataGridState {
     pub(crate) hover: Option<CellPos>,
     /// Botão segurado sobre as células (arraste de seleção).
     pub(crate) dragging: bool,
+    /// A tecla em curso veio de dentro da linha extra (`DataGrid::detail`): não é da grade.
+    pub(crate) key_in_detail: bool,
 }
 
 impl Selection {

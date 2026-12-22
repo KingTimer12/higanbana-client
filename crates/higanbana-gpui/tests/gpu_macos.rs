@@ -8,7 +8,7 @@ mod cases {
     use higanbana_gpui::app::GpuMeasurer;
     use higanbana_gpui::paint::{GpuCanvas, ImageCache};
     use higanbana_gpui::prelude::*;
-    use higanbana_gpui::{size, Context, DrawList, Event, FontSpec, TextStyle, Tree, Window};
+    use higanbana_gpui::{size, Context, DrawList, Event, FontSpec, HitRegion, Rect, TextStyle, Tree, Window, NATIVE_BUTTONS_WIDTH};
     use std::time::{Duration, Instant};
 
     struct V;
@@ -349,7 +349,63 @@ mod cases {
         assert!(turns >= 10, "o laço andou com o seletor aberto");
     }
 
+    /// `Decorations::Overlay`: botões nativos à mostra, centrados na área de arrastar do topo e
+    /// ali depois de um resize; `Custom` continua sem eles.
+    pub fn overlay_mostra_e_centra_os_botoes_nativos() {
+        #[repr(C)]
+        #[derive(Clone, Copy, Debug)]
+        struct R(f64, f64, f64, f64);
+        let ctx = setup();
+        let open = |decorations| Window::new(&ctx, &WindowOptions { size: size(600.0, 300.0), decorations, ..Default::default() }).expect("janela");
+        let button = |win: &Window<'_>, i: usize| -> Id {
+            let w = send(win.native_handle() as Id, c"window");
+            // SAFETY: `NSWindowButton` é um NSUInteger; a janela está viva.
+            unsafe {
+                let f: extern "C" fn(Id, Id, usize) -> Id = std::mem::transmute(objc_msgSend as *const ());
+                f(w, sel_registerName(c"standardWindowButton:".as_ptr()), i)
+            }
+        };
+        let hidden = |b: Id| send(b, c"isHidden") as usize & 0xff != 0;
+        let win = open(Decorations::Custom);
+        assert!((0..3).all(|i| hidden(button(&win, i))) && !win.state().native_buttons);
+        drop(win);
+
+        let win = open(Decorations::Overlay);
+        assert!((0..3).all(|i| !hidden(button(&win, i))) && win.state().native_buttons);
+        let bar = 48.0;
+        win.set_hit_regions(&[HitRegion { rect: Rect::new(0.0, 0.0, 600.0, bar), kind: HitKind::Caption }]);
+        // `frame` devolve quatro doubles em registradores só no arm64.
+        #[cfg(target_arch = "aarch64")]
+        {
+            let check = |when: &str| {
+                for i in 0..3 {
+                    // SAFETY: NSRect é um agregado de quatro doubles (HFA) no arm64.
+                    let r = unsafe {
+                        let f: extern "C" fn(Id, Id) -> R = std::mem::transmute(objc_msgSend as *const ());
+                        f(button(&win, i), sel_registerName(c"frame".as_ptr()))
+                    };
+                    assert!((r.1 + r.3 / 2.0 - bar as f64 / 2.0).abs() < 0.51, "{when}: {r:?}");
+                    assert!(r.0 + r.2 <= NATIVE_BUTTONS_WIDTH as f64, "{when}: {r:?}");
+                }
+            };
+            let drain = || while win.wait_event_timeout(Duration::from_millis(50)).unwrap().is_some() {};
+            check("ao publicar a barra");
+            // O AppKit refaz a barra dele no próximo ciclo e quando o título muda.
+            drain();
+            check("depois do layout do sistema");
+            win.set_title("outro título").unwrap();
+            drain();
+            check("depois do título");
+            let mut p = win.placement().unwrap();
+            p.width += 120;
+            win.set_placement(p).unwrap();
+            drain();
+            check("depois do resize");
+        }
+    }
+
     pub const ALL: &[(&str, fn())] = &[
+        ("overlay_mostra_e_centra_os_botoes_nativos", overlay_mostra_e_centra_os_botoes_nativos),
         ("seletor_assincrono_nao_trava_o_laco", seletor_assincrono_nao_trava_o_laco),
         ("layout_is_drawn_at_logical_positions", layout_is_drawn_at_logical_positions),
         ("image_element_and_overflow_clip", image_element_and_overflow_clip),

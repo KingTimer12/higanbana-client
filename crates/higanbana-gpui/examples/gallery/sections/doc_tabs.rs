@@ -37,9 +37,9 @@ pub fn doc_tabs(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gall
             cx.notify();
         })
         .render(cx);
-    let few = DocumentTabs::new("doc-tabs-few", &v.doc_few, |v: &mut Gallery| &mut v.doc_few).tabs(v.doc_few.order.iter().map(|&id| doc(v, id))).render(cx);
-    let empty = DocumentTabs::new("doc-tabs-empty", &v.doc_empty, |v: &mut Gallery| &mut v.doc_empty).empty("Nenhum documento aberto").render(cx);
     let t = cx.theme();
+    let few = DocumentTabs::new("doc-tabs-few", &v.doc_few, |v: &mut Gallery| &mut v.doc_few).tabs(v.doc_few.order.iter().map(|&id| doc(v, id).color([t.success, t.destructive, t.warning][id as usize % 3]))).render(cx);
+    let empty = DocumentTabs::new("doc-tabs-empty", &v.doc_empty, |v: &mut Gallery| &mut v.doc_empty).empty("Nenhum documento aberto").render(cx);
     let hint = text("Duplo clique renomeia; botão do meio fecha; botão direito abre o menu; arraste para reordenar. Abas com ponto (não salvas) vetam o fechar.")
         .text_size(12.0)
         .text_color(t.muted_foreground);

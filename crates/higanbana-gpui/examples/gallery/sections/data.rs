@@ -11,8 +11,8 @@ const NAMES: [&str; 6] = ["Frieren", "Himmel", "Fern", "Stark", "Heiter", "Eisen
 
 fn columns() -> Vec<GridColumn> {
     vec![
-        GridColumn::new("id").numeric().width(80.0),
-        GridColumn::new("nome"),
+        GridColumn::new("id").numeric().width(110.0).icon("pin").detail("int"),
+        GridColumn::new("nome").detail("text"),
         GridColumn::new("idade").numeric(),
         GridColumn::new("ativo"),
         GridColumn::new("perfil"),
@@ -52,7 +52,7 @@ fn frame(cx: &RenderCx<'_, Gallery>, body: Element<Gallery>, h: f32) -> Element<
 
 pub fn data_grid(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gallery>> {
     let t = cx.theme();
-    let grid = DataGrid::new("dg", &v.grid, |v: &mut Gallery| &mut v.grid, columns(), ROWS, |r, c| content(v, r, c))
+    let mut grid = DataGrid::new("dg", &v.grid, |v: &mut Gallery| &mut v.grid, columns(), ROWS, |r, c| content(v, r, c))
         .row_style(|r| match r % 11 {
             3 => RowStyle::Inserted,
             7 => RowStyle::Deleted,
@@ -73,10 +73,18 @@ pub fn data_grid(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gal
             cx.clipboard_write(&higanbana_gpui::ClipboardItem::text(text.clone()).tsv(text).html(html));
             v.grid_note = format!("Copiou {} células", sel.len());
         })
-        .on_follow(|v: &mut Gallery, cell, _| v.grid_note = format!("Seguiu o link de {cell:?}"))
-        .on_context_menu(|v: &mut Gallery, sel, p, _| v.grid_note = format!("Menu em ({:.0}, {:.0}) com {} células", p.x, p.y, sel.len()))
-        .render(cx);
-    let note = if v.grid_note.is_empty() { "Duplo clique, Enter ou F2 editam nome, idade e observação. ⌘/Ctrl+clique segue o link.".to_owned() } else { v.grid_note.clone() };
+        .on_follow(|v: &mut Gallery, (r, _), cx| {
+            // Abre uma linha extra sob a do link; o mesmo link fecha.
+            v.grid_open = (v.grid_open != Some(r)).then_some(r);
+            cx.notify();
+        })
+        .on_context_menu(|v: &mut Gallery, sel, p, _| v.grid_note = format!("Menu em ({:.0}, {:.0}) com {} células", p.x, p.y, sel.len()));
+    if let Some(r) = v.grid_open {
+        let card = div().size_full().flex_col().gap(6.0).p(12.0).bg(t.muted.alpha(0.4)).child(text(format!("Perfil {}", r + 1)).font_weight(600)).child(text(raw(v, (r, 1)).unwrap_or_default()).text_color(t.muted_foreground));
+        grid = grid.detail(r, 96.0, card);
+    }
+    let grid = grid.render(cx);
+    let note = if v.grid_note.is_empty() { "Duplo clique, Enter ou F2 editam nome, idade e observação. ⌘/Ctrl+clique no link abre uma linha extra.".to_owned() } else { v.grid_note.clone() };
     let empty = DataGrid::new("dg-vazia", &v.grid_empty, |v: &mut Gallery| &mut v.grid_empty, columns(), 0, |_, _| CellContent::Null).render(cx);
     let loading = DataGrid::new("dg-carregando", &v.grid_loading, |v: &mut Gallery| &mut v.grid_loading, columns(), 3, |r, c| content(v, r, c)).loading(true).render(cx);
     let muted = t.muted_foreground;
