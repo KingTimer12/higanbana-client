@@ -27,7 +27,7 @@ where
     let found = match (n, f.current()) {
         _ if f.query.is_empty() => String::new(),
         (0, _) => labels().no_results.into(),
-        (n, Some(c)) => format!("{} de {n}", c + 1),
+        (n, Some(c)) => (labels().found_at)(c + 1, n),
         (n, None) => (labels().found)(n),
     };
     let lens = sh.lens.clone();

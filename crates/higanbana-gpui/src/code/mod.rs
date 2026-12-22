@@ -22,4 +22,5 @@ pub use highlight::{Highlighter, Language, PlainText, SyntaxTheme, Token, TokenK
 pub use lines::Snapshot;
 pub(crate) use smooth::ScrollAnim;
 pub use smooth::{ease_out_cubic, eased, SCROLL_MS};
+pub(crate) use state::HoverCard;
 pub use state::{CodeEditorState, Diagnostic, EditorConfig, HoverInfo, Severity, Signature};

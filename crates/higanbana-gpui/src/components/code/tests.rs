@@ -259,3 +259,58 @@ fn provedor_com_a_view_mutavel_e_lista_refeita_quando_os_dados_chegam() {
     t.key_down(&key(Key::Enter), &mut v, &mut EventCx::default());
     assert_eq!((v.s.text(), v.accepted), ("pedidos", Some(1)));
 }
+
+#[test]
+fn preenche_o_pai_sem_altura_e_respeita_a_do_app() {
+    let v = sql("select 1");
+    let h = |f: fn(Element<V>) -> Element<V>| {
+        let mut a = Animator::default();
+        let root = with_cx(&mut a, |cx| {
+            let e = CodeEditor::new("ed", &v.s, |v: &mut V| &mut v.s).render(cx).id("raiz");
+            div().size_full().flex_col().child(div().h(40.0).flex_shrink_0()).child(f(e))
+        });
+        let t = build(root);
+        t.rect(t.find("raiz").unwrap()).size.height
+    };
+    assert_eq!(h(|e| e), 160.0, "o que sobra dos 200");
+    assert_eq!(h(|e| e.h(50.0)), 50.0);
+    assert_eq!(h(|e| e.flex_1().min_h(0.0)), 160.0);
+}
+
+#[test]
+fn cartao_do_mouse_mostra_problema_detalhe_e_dica() {
+    let mut v = sql("select 1");
+    let info = crate::code::HoverInfo { range: 0..6, title: "SELECT".into(), detail: "palavra-chave".into() };
+    v.s.hover = crate::code::HoverCard::at(1, &[Diagnostic::error(0..6, "erro").detail("Sintaxe")], Some(info));
+    let r = paint(&build(view(&v)));
+    for s in ["erro", "Sintaxe", "SELECT", "palavra-chave"] {
+        assert!(r.texts.iter().any(|x| x == s), "{s}: {:?}", r.texts);
+    }
+}
+
+#[test]
+fn busca_aberta_pelo_app_foca_pelo_id_publico() {
+    let mut v = sql("select a from a");
+    v.s.open_find(false);
+    let mut t = build(view(&v));
+    t.focus(CodeEditor::find_id("ed"));
+    t.char_input('a', &mut v, &mut EventCx::default());
+    assert_eq!(v.s.find().query.text(), "a");
+    v.s.open_goto();
+    let t = build(view(&v));
+    assert!(t.find(CodeEditor::goto_id("ed")).is_some());
+}
+
+#[test]
+fn textos_do_editor_seguem_o_idioma() {
+    let mut v = sql("select a from a");
+    v.s.set_selection(7..8);
+    v.s.open_find(false);
+    v.s.set_completion(Some(Completion::new(vec![CompletionItem::new("a", CompletionKind::Text)])));
+    crate::labels::set(crate::labels::Labels::en());
+    let r = paint(&build(view(&v)));
+    crate::labels::set(crate::labels::Labels::pt());
+    for s in ["1 of 2", "↵ insert   ↑↓ choose   esc close"] {
+        assert!(r.texts.iter().any(|x| x == s), "{s}: {:?}", r.texts);
+    }
+}

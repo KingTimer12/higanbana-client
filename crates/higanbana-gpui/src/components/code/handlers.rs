@@ -2,7 +2,7 @@
 //! editor; snippets, busca e atalhos do app vêm depois; o resto é o teclado padrão.
 //! Provedores (autocompletar, dica, assinatura) rodam aqui, com a view em mãos, e o
 //! resultado fica no estado para o render mostrar.
-use crate::code::{CodeEditorState, CompletionItem, CompletionRequest, CompletionTrigger, Diagnostic, HoverInfo};
+use crate::code::{CodeEditorState, CompletionItem, CompletionRequest, CompletionTrigger, Diagnostic, HoverCard, HoverInfo};
 use crate::cx::EventCx;
 use crate::element::{Element, ElementId, PointerEvent, DEFAULT_PAGE};
 use crate::input::{Key, KeyEvent};
@@ -290,7 +290,7 @@ where
         true
     }
 
-    /// Mouse parado sobre o texto: agenda a dica (diagnóstico primeiro, depois o provedor).
+    /// Mouse parado sobre o texto: agenda o cartão (problemas do ponto e a dica do provedor).
     fn hover(self: &Rc<Self>, v: &mut V, ev: &PointerEvent, cx: &mut EventCx) {
         if ev.pressed || (self.hooks.hover.is_none() && self.diagnostics.is_empty()) {
             return;
@@ -317,13 +317,9 @@ where
             if text.text()[i..].starts_with('\n') || i >= text.text().len() {
                 return;
             }
-            let diag = me.diagnostics.iter().find(|d| d.range.contains(&i) || (d.range.is_empty() && d.range.start == i));
-            let info = match diag {
-                Some(d) => Some(HoverInfo { range: d.range.clone(), title: d.message.clone(), detail: String::new() }),
-                None => me.hooks.hover.as_ref().and_then(|f| f(v, text.text(), i)),
-            };
-            if let Some(h) = info.filter(|h| h.range.contains(&i) || h.range.start == i) {
-                (me.lens)(v).hover = Some(h);
+            let info = me.hooks.hover.as_ref().and_then(|f| f(v, text.text(), i));
+            if let Some(card) = HoverCard::at(i, &me.diagnostics, info) {
+                (me.lens)(v).hover = Some(card);
                 cx.notify();
             }
         });

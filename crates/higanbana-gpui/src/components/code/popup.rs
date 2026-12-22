@@ -121,7 +121,7 @@ where
         .text_color(t.muted_foreground)
         .whitespace_nowrap()
         .child(if st.completion_loading() { text(labels().loading) } else { text("") })
-        .child(text("↵ inserir   ↑↓ escolher   esc fechar"));
+        .child(text(labels().completion_hint));
     let card = div()
         .w(width)
         .flex_col()
@@ -135,11 +135,11 @@ where
     Some(overlay(Anchor::text(sh.id, anchor), card).gap(2.0).offset(-6.0, 0.0).into())
 }
 
-/// Dica do mouse sobre uma palavra ou diagnóstico.
+/// Cartão do mouse: problemas do ponto e, abaixo, a dica do app.
 pub(crate) fn hover_card<V: 'static>(cx: &RenderCx<'_, V>, st: &CodeEditorState, id: ElementId) -> Option<Element<V>> {
     let h = st.hover.as_ref()?;
     let t = cx.theme();
-    let card = div()
+    let mut card = div()
         .max_w(440.0)
         .flex_col()
         .gap(4.0)
@@ -148,9 +148,14 @@ pub(crate) fn hover_card<V: 'static>(cx: &RenderCx<'_, V>, st: &CodeEditorState,
         .bg(t.popover)
         .border(1.0, t.border)
         .rounded(t.radius)
-        .shadow(Color::BLACK.alpha(0.2), 10.0)
-        .child(div().font_family(CODE_FONT).text_size(12.5).text_color(t.popover_foreground).child(text(h.title.clone())))
-        .when(!h.detail.is_empty(), |e| e.child(div().text_size(t.typography.xs).text_color(t.muted_foreground).child(text(h.detail.clone()))));
+        .shadow(Color::BLACK.alpha(0.2), 10.0);
+    let parts = h.problems.iter().map(|d| (&d.message, &d.detail)).chain(h.info.iter().map(|i| (&i.title, &i.detail)));
+    for (k, (title, detail)) in parts.enumerate() {
+        card = card
+            .when(k > 0, |e| e.child(div().h(1.0).w_full().flex_shrink_0().bg(t.border)))
+            .child(div().font_family(CODE_FONT).text_size(12.5).text_color(t.popover_foreground).child(text(title.clone())))
+            .when(!detail.is_empty(), |e| e.child(div().text_size(t.typography.xs).text_color(t.muted_foreground).child(text(detail.clone()))));
+    }
     Some(overlay(Anchor::text_above(id, h.range.start), card).gap(2.0).into())
 }
 

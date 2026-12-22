@@ -19,7 +19,7 @@ where
     let editor = sh.id;
     let (l1, l2, l3) = (sh.lens.clone(), sh.lens.clone(), sh.lens.clone());
     let input = Input::new(sh.goto_id, &st.extras.goto_query, move |v: &mut V| &mut l1(v).extras.goto_query)
-        .placeholder("linha[:coluna]")
+        .placeholder(labels().goto_placeholder)
         .width(160.0)
         .height(28.0)
         .on_submit(move |v, _, cx| {

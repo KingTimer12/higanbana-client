@@ -14,8 +14,7 @@
 //!     .diagnostics(self.erros.clone())
 //!     .on_change(|app, cx| app.salvar_rascunho())
 //!     .on_key(|app, ev, cx| ev.mods.ctrl && ev.key == Key::Enter && { app.executar(cx); true })
-//!     .render(cx)
-//!     .h(360.0)
+//!     .render(cx) // ocupa o pai; `.h(360.0)` fixa a altura
 //! ```
 mod find_bar;
 mod goto_bar;
@@ -274,7 +273,8 @@ where
         self
     }
 
-    /// Problemas sublinhados na cor da gravidade; a mensagem aparece com o mouse.
+    /// Problemas sublinhados na cor da gravidade; a mensagem (e o `detail`) aparece com o mouse,
+    /// junto da dica de `hover`.
     pub fn diagnostics(mut self, list: Vec<Diagnostic>) -> Self {
         self.diagnostics = list;
         self
@@ -313,7 +313,8 @@ where
         self
     }
 
-    /// Dica do mouse: `(view, texto, byte sob o mouse)`. Diagnósticos têm prioridade.
+    /// Dica do mouse: `(view, texto, byte sob o mouse)`. Aparece abaixo dos
+    /// problemas do mesmo ponto; se só repete a mensagem de um deles, é omitida.
     pub fn hover(mut self, f: impl Fn(&V, &str, usize) -> Option<HoverInfo> + 'static) -> Self {
         self.hooks.hover = Some(Rc::new(f));
         self
@@ -349,6 +350,20 @@ where
     pub fn on_key(mut self, f: impl Fn(&mut V, &KeyEvent, &mut EventCx) -> bool + 'static) -> Self {
         self.hooks.key = Some(Rc::new(f));
         self
+    }
+}
+
+/// Fora do `impl` genérico para `CodeEditor::find_id("sql")` não pedir os tipos da view.
+impl CodeEditor<'static, (), ()> {
+    /// Id do campo de busca do editor `id`: `st.open_find(false); cx.focus(CodeEditor::find_id("sql"))`
+    /// abre a busca por um atalho do app.
+    pub fn find_id(id: impl Into<ElementId>) -> ElementId {
+        ElementId::from(("code-find", id.into().0 as usize))
+    }
+
+    /// Id do campo da barra "ir para linha" (com `CodeEditorState::open_goto`).
+    pub fn goto_id(id: impl Into<ElementId>) -> ElementId {
+        ElementId::from(("code-goto", id.into().0 as usize))
     }
 }
 
@@ -426,12 +441,12 @@ where
             lens: self.lens.clone(),
             hooks: self.hooks,
             id: self.id,
-            find_id: ElementId::from(("code-find", self.id.0 as usize)),
+            find_id: CodeEditor::find_id(self.id),
             triggers: self.triggers,
             diagnostics: diags.clone(),
             page,
             find_enabled: self.find,
-            goto_id: ElementId::from(("code-goto", self.id.0 as usize)),
+            goto_id: CodeEditor::goto_id(self.id),
             goto_enabled: self.goto,
             base_font: self.font_size,
             eat_char: Cell::new(false),
@@ -475,7 +490,8 @@ where
         let ring = t.ring;
         let mut root = div()
             .flex_col()
-            .w_full()
+            // Preenche o pai como `DataGrid` e `TreeView`; `.h(..)` ou `.flex_1()` do app vencem.
+            .size_full()
             .min_h(0.0)
             .overflow_hidden()
             .bg(t.background)

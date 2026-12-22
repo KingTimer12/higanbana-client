@@ -80,6 +80,10 @@ pub struct Labels {
     pub replace_all: &'static str,
     /// "Ir para linha"
     pub goto_line: &'static str,
+    /// "linha[:coluna]"
+    pub goto_placeholder: &'static str,
+    /// "↵ inserir   ↑↓ escolher   esc fechar"
+    pub completion_hint: &'static str,
     /// "Buscar no log"
     pub find_in_log: &'static str,
     /// "Sem registros."
@@ -151,6 +155,8 @@ pub struct Labels {
     pub load_more: fn(usize) -> String,
     /// `{n} encontrados`
     pub found: fn(usize) -> String,
+    /// `{atual} de {n}`
+    pub found_at: fn(usize, usize) -> String,
     /// `1 a {n}`
     pub line_range: fn(usize) -> String,
     /// `{n} linhas iguais (clique para expandir)`
@@ -206,6 +212,8 @@ impl Labels {
             replace_with: "Substituir por",
             replace_all: "Substituir tudo",
             goto_line: "Ir para linha",
+            goto_placeholder: "linha[:coluna]",
+            completion_hint: "↵ inserir   ↑↓ escolher   esc fechar",
             find_in_log: "Buscar no log",
             no_logs: "Sem registros.",
             plan_empty: "Sem plano. Rode um EXPLAIN.",
@@ -239,6 +247,7 @@ impl Labels {
             no_subtitles: "Sem legenda",
             load_more: |n| format!("Carregar mais ({n})"),
             found: |n| format!("{n} encontrados"),
+            found_at: |c, n| format!("{c} de {n}"),
             line_range: |n| format!("1 a {n}"),
             equal_lines: |n| format!("{n} linhas iguais (clique para expandir)"),
             equal_lines_fixed: |n| format!("{n} linhas iguais"),
@@ -285,6 +294,8 @@ impl Labels {
             replace_with: "Replace with",
             replace_all: "Replace all",
             goto_line: "Go to line",
+            goto_placeholder: "line[:column]",
+            completion_hint: "↵ insert   ↑↓ choose   esc close",
             find_in_log: "Find in log",
             no_logs: "No entries.",
             plan_empty: "No plan. Run an EXPLAIN.",
@@ -318,6 +329,7 @@ impl Labels {
             no_subtitles: "No subtitles",
             load_more: |n| format!("Load more ({n})"),
             found: |n| format!("{n} found"),
+            found_at: |c, n| format!("{c} of {n}"),
             line_range: |n| format!("1 to {n}"),
             equal_lines: |n| format!("{n} equal lines (click to expand)"),
             equal_lines_fixed: |n| format!("{n} equal lines"),

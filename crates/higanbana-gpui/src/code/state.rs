@@ -141,11 +141,13 @@ pub struct Diagnostic {
     pub range: Range<usize>,
     pub severity: Severity,
     pub message: String,
+    /// Explicação discreta abaixo da mensagem (tipo do problema, como corrigir). Vazio = nada.
+    pub detail: String,
 }
 
 impl Diagnostic {
     pub fn new(range: Range<usize>, severity: Severity, message: impl Into<String>) -> Self {
-        Self { range, severity, message: message.into() }
+        Self { range, severity, message: message.into(), detail: String::new() }
     }
 
     pub fn error(range: Range<usize>, message: impl Into<String>) -> Self {
@@ -154,6 +156,36 @@ impl Diagnostic {
 
     pub fn warning(range: Range<usize>, message: impl Into<String>) -> Self {
         Self::new(range, Severity::Warning, message)
+    }
+
+    pub fn detail(mut self, d: impl Into<String>) -> Self {
+        self.detail = d.into();
+        self
+    }
+}
+
+/// Problemas mostrados de uma vez no cartão do mouse.
+const MAX_HOVER_PROBLEMS: usize = 4;
+
+/// Cartão do mouse: os problemas do ponto e a dica do app, juntos.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct HoverCard {
+    /// Onde o cartão continua valendo: fora daqui a consulta é refeita.
+    pub range: Range<usize>,
+    pub problems: Vec<Diagnostic>,
+    pub info: Option<HoverInfo>,
+}
+
+impl HoverCard {
+    /// O que mostrar no byte `i`; `None` se não há nada. A dica que só repete a mensagem de um
+    /// problema fica de fora (apps que respondiam pelo problema no `.hover`).
+    pub fn at(i: usize, diagnostics: &[Diagnostic], info: Option<HoverInfo>) -> Option<Self> {
+        let on = |r: &Range<usize>| r.contains(&i) || (r.is_empty() && r.start == i);
+        let problems: Vec<Diagnostic> = diagnostics.iter().filter(|d| on(&d.range)).take(MAX_HOVER_PROBLEMS).cloned().collect();
+        let info = info.filter(|h| (h.range.contains(&i) || h.range.start == i) && !problems.iter().any(|d| d.message == h.title));
+        // A interseção: o problema pode cobrir o comando todo e a dica, uma palavra dele.
+        let range = problems.iter().map(|d| &d.range).chain(info.iter().map(|h| &h.range)).cloned().reduce(|a, b| a.start.max(b.start)..a.end.min(b.end))?;
+        Some(Self { range, problems, info })
     }
 }
 
@@ -177,7 +209,7 @@ pub struct CodeEditorState {
     pub(crate) popup: Option<Popup>,
     /// Pedido de `refresh_completion` esperando o próximo render.
     pub(crate) refresh: Cell<bool>,
-    pub(crate) hover: Option<HoverInfo>,
+    pub(crate) hover: Option<HoverCard>,
     /// Posição (byte) sob o mouse esperando o atraso da dica.
     pub(crate) hover_probe: Option<usize>,
     pub(crate) signature: Option<Signature>,

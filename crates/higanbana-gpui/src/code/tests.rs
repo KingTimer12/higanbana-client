@@ -488,3 +488,19 @@ fn refresh_so_vale_com_a_lista_aberta() {
     s.close_completion();
     assert!(!s.take_refresh(), "fechou antes do render");
 }
+
+#[test]
+fn cartao_do_mouse_junta_problemas_e_dica() {
+    let info = |r: std::ops::Range<usize>, t: &str| Some(HoverInfo { range: r, title: t.into(), detail: String::new() });
+    let diags = [Diagnostic::warning(0..20, "varre a tabela").detail("Desempenho"), Diagnostic::error(5..9, "não existe"), Diagnostic::error(30..30, "fim")];
+    let c = HoverCard::at(6, &diags, info(4..8, "tabela t")).expect("cartão");
+    assert_eq!(c.problems.iter().map(|d| d.message.as_str()).collect::<Vec<_>>(), ["varre a tabela", "não existe"]);
+    assert_eq!(c.problems[0].detail, "Desempenho");
+    assert!(c.info.is_some());
+    assert_eq!(c.range, 5..8, "fora da interseção pergunta de novo");
+    // Dica que repete o problema, ou longe do ponto: fora.
+    assert_eq!(HoverCard::at(6, &diags, info(5..9, "não existe")).unwrap().info, None);
+    assert_eq!(HoverCard::at(25, &diags, info(0..3, "x")), None);
+    assert_eq!(HoverCard::at(30, &diags, None).unwrap().problems.len(), 1, "problema vazio");
+    assert_eq!(HoverCard::at(25, &diags, info(24..26, "só dica")).unwrap().range, 24..26);
+}
