@@ -58,6 +58,23 @@ impl<V: 'static> SegmentedControl<V> {
         Self { id: id.into(), selected, items: Vec::new(), disabled: false, full_width: false, on_change: None }
     }
 
+    /// Por valor em vez de índice: cada opção é `(valor, rótulo)` e `on_change` recebe o valor,
+    /// então nada quebra se a ordem mudar. `current` fora das opções = nenhuma marcada.
+    ///
+    /// ```ignore
+    /// SegmentedControl::by_value("vista", &self.vista, [(Vista::Lista, "Lista"), (Vista::Grade, "Grade")], |v: &mut App, vista, cx| ..)
+    /// ```
+    pub fn by_value<T: Clone + PartialEq + 'static, S: Into<Cow<'static, str>>>(
+        id: impl Into<ElementId>,
+        current: &T,
+        options: impl IntoIterator<Item = (T, S)>,
+        on_change: impl Fn(&mut V, T, &mut EventCx) + 'static,
+    ) -> Self {
+        let (values, labels): (Vec<T>, Vec<S>) = options.into_iter().unzip();
+        let selected = values.iter().position(|v| v == current).unwrap_or(usize::MAX);
+        Self::new(id, selected).items(labels).on_change(move |v, i, cx| on_change(v, values[i].clone(), cx))
+    }
+
     pub fn item(mut self, label: impl Into<Cow<'static, str>>) -> Self {
         self.items.push(Segment { label: label.into(), icon: None });
         self
