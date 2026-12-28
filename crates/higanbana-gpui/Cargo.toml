@@ -56,6 +56,10 @@ name = "video"
 required-features = ["video"]
 
 [[test]]
+name = "video_order"
+required-features = ["video"]
+
+[[test]]
 name = "video_gpu"
 required-features = ["video"]
 

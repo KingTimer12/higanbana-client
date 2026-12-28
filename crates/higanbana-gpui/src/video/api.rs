@@ -17,6 +17,7 @@ pub(crate) const FORMAT_NODE_ARRAY: c_int = 7;
 pub(crate) const FORMAT_NODE_MAP: c_int = 8;
 
 pub(crate) const EVENT_SHUTDOWN: c_int = 1;
+pub(crate) const EVENT_LOG_MESSAGE: c_int = 2;
 pub(crate) const EVENT_START_FILE: c_int = 6;
 pub(crate) const EVENT_END_FILE: c_int = 7;
 pub(crate) const EVENT_FILE_LOADED: c_int = 8;
@@ -67,6 +68,15 @@ pub(crate) struct RawProperty {
     pub data: *mut c_void,
 }
 
+/// `mpv_event_log_message`.
+#[repr(C)]
+pub(crate) struct RawLog {
+    pub prefix: *const c_char,
+    pub level: *const c_char,
+    pub text: *const c_char,
+    pub log_level: c_int,
+}
+
 #[repr(C)]
 pub(crate) struct RawEndFile {
     pub reason: c_int,
@@ -113,6 +123,7 @@ pub(crate) struct Api {
     pub set_property_string: unsafe extern "C" fn(Handle, *const c_char, *const c_char) -> c_int,
     pub command: unsafe extern "C" fn(Handle, *mut *const c_char) -> c_int,
     pub observe_property: unsafe extern "C" fn(Handle, u64, *const c_char, c_int) -> c_int,
+    pub request_log_messages: unsafe extern "C" fn(Handle, *const c_char) -> c_int,
     pub wait_event: unsafe extern "C" fn(Handle, f64) -> *mut RawEvent,
     pub error_string: unsafe extern "C" fn(c_int) -> *const c_char,
     pub render_create: unsafe extern "C" fn(*mut *mut c_void, Handle, *mut RenderParam) -> c_int,
@@ -175,6 +186,7 @@ fn load() -> Result<Api, String> {
             set_property_string: sym!("mpv_set_property_string"),
             command: sym!("mpv_command"),
             observe_property: sym!("mpv_observe_property"),
+            request_log_messages: sym!("mpv_request_log_messages"),
             wait_event: sym!("mpv_wait_event"),
             error_string: sym!("mpv_error_string"),
             render_create: sym!("mpv_render_context_create"),

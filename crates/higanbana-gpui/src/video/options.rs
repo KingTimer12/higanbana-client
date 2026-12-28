@@ -23,18 +23,22 @@ pub struct PlayerOptions {
     items: Vec<(String, String)>,
     /// Desenhar na GPU quando der (D3D11). `HIGANBANA_VIDEO_GPU=0` desliga no padrão.
     gpu: bool,
+    pub(crate) log: Option<LogFn>,
 }
+
+/// Recebe avisos e erros do mpv: `(módulo, texto)`. Roda na thread de eventos.
+pub type LogFn = fn(&str, &str);
 
 impl Default for PlayerOptions {
     fn default() -> Self {
-        PlayerOptions { items: DEFAULT_OPTIONS.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), gpu: gpu_default() }
+        PlayerOptions { items: DEFAULT_OPTIONS.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), gpu: gpu_default(), log: None }
     }
 }
 
 impl PlayerOptions {
     /// Sem nenhuma opção (ex.: player headless).
     pub fn empty() -> Self {
-        PlayerOptions { items: Vec::new(), gpu: gpu_default() }
+        PlayerOptions { items: Vec::new(), gpu: gpu_default(), log: None }
     }
 
     pub fn set(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
@@ -49,6 +53,12 @@ impl PlayerOptions {
     /// Liga/desliga o vídeo na GPU (o padrão segue `HIGANBANA_VIDEO_GPU`).
     pub fn gpu(mut self, on: bool) -> Self {
         self.gpu = on;
+        self
+    }
+
+    /// Entrega os avisos e erros do mpv (arquivo corrompido, conexão que caiu...).
+    pub fn on_log(mut self, f: LogFn) -> Self {
+        self.log = Some(f);
         self
     }
 

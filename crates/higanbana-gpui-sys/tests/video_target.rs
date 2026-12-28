@@ -320,3 +320,127 @@ fn troca_de_backend_acusa_erro_em_vez_de_usar_o_device_velho() {
     drop(g);
     unsafe { hg_video_target_destroy(t) };
 }
+
+// ---- Sincronização GL → D3D11 -------------------------------------------
+
+type Scissor = unsafe extern "system" fn(i32, i32, i32, i32);
+type Enable = unsafe extern "system" fn(u32);
+const GL_SCISSOR_TEST: u32 = 0x0C11;
+
+/// Cor do quadro `n` (dois canais, sem arredondar).
+fn frame_rgb(n: u32) -> [f32; 3] {
+    [(n % 251) as f32 / 255.0, (n / 251) as f32 / 255.0, 1.0]
+}
+
+/// Quadro publicado tem que estar pronto na GPU: com desenho pesado, ler antes de o GL
+/// terminar mostra o que o slot tinha antes (o vídeo "volta" uns quadros).
+#[test]
+fn quadro_pesado_publicado_nunca_e_o_antigo() {
+    const FRAMES: u32 = 240;
+    let f = Fixture::new();
+    let mut t = ptr::null_mut();
+    assert_eq!(unsafe { hg_video_target_create(f.ctx, &mut t) }, OK);
+    let (go, wait) = std::sync::mpsc::channel::<u32>();
+    let (done, ready) = std::sync::mpsc::channel::<bool>();
+    let tp = Ptr(t);
+    let gl = std::thread::spawn(move || unsafe {
+        let tp = tp;
+        let t = tp.0;
+        let ok = hg_video_target_gl_init(t) == OK;
+        done.send(ok).unwrap();
+        if !ok {
+            return;
+        }
+        let clear_color: ClearColor = std::mem::transmute(proc(t, c"glClearColor"));
+        let clear: Clear = std::mem::transmute(proc(t, c"glClear"));
+        let scissor: Scissor = std::mem::transmute(proc(t, c"glScissor"));
+        let enable: Enable = std::mem::transmute(proc(t, c"glEnable"));
+        for n in wait {
+            let mut fbo = 0;
+            assert_eq!(hg_video_target_begin(t, 2560, 1440, &mut fbo), OK);
+            // Recorte: impede o "fast clear", cada limpeza custa a tela inteira.
+            enable(GL_SCISSOR_TEST);
+            scissor(1, 1, 2558, 1438);
+            for i in 0..150 {
+                clear_color(0.0, 0.0, (i % 2) as f32 * 0.5, 1.0);
+                clear(GL_COLOR_BUFFER_BIT);
+            }
+            let c = frame_rgb(n);
+            clear_color(c[0], c[1], c[2], 1.0);
+            clear(GL_COLOR_BUFFER_BIT);
+            assert_eq!(hg_video_target_end(t), OK);
+            done.send(true).unwrap();
+        }
+        hg_video_target_gl_release(t);
+    });
+    let mut stale = Vec::new();
+    if ready.recv().unwrap() {
+        for n in 1..=FRAMES {
+            go.send(n).unwrap();
+            ready.recv().unwrap();
+            let (mut img, mut fresh) = (ptr::null_mut(), 0);
+            assert_eq!(unsafe { hg_video_target_image(t, &mut img, &mut fresh) }, OK);
+            unsafe { hg_draw_list_reset(f.dl) };
+            draw(&f, img);
+            let px = pixel(&f, 20, 20);
+            let want = ((n % 251) << 16) | ((n / 251) << 8) | 0xff;
+            if px != want {
+                stale.push((n, format!("{px:06x}")));
+            }
+        }
+    }
+    drop(go);
+    gl.join().unwrap();
+    unsafe { hg_video_target_destroy(t) };
+    assert!(stale.is_empty(), "{} de {FRAMES} quadros errados: {:?}", stale.len(), &stale[..stale.len().min(8)]);
+}
+
+/// Desenho da UI ainda na fila da GPU quando o slot fica livre: o GL não pode escrever
+/// nele antes de a UI terminar de ler (a tela mostraria um quadro adiantado e depois
+/// "voltaria"). `layers` pesa o desenho da UI.
+fn ui_le_antes_do_gl_reescrever(layers: usize) {
+    let f = Fixture::new();
+    let mut t = ptr::null_mut();
+    assert_eq!(unsafe { hg_video_target_create(f.ctx, &mut t) }, OK);
+    let Some(g) = GlThread::start(t) else { return };
+    let (w, h) = (1920, 1080);
+    let (red, green, blue) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+    let clear = hg_color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 };
+    let mut wrong = Vec::new();
+    for round in 0..60 {
+        let (mut img, mut fresh, mut px) = (ptr::null_mut(), 0, 0);
+        g.ask(Cmd::Paint(w, h, red));
+        unsafe {
+            assert_eq!(hg_video_target_image(t, &mut img, &mut fresh), OK);
+            hg_draw_list_reset(f.dl);
+            for _ in 0..layers {
+                draw(&f, img);
+            }
+            assert_eq!(hg_frame_begin(f.win, clear), OK);
+            assert_eq!(hg_frame_submit(f.win, f.dl), OK);
+            // A UI passa para o verde; o slot do vermelho fica livre e o azul cai nele.
+            g.ask(Cmd::Paint(w, h, green));
+            assert_eq!(hg_video_target_image(t, &mut img, &mut fresh), OK);
+            g.ask(Cmd::Paint(w, h, blue));
+            assert_eq!(hg__window_read_pixel(f.win, 20, 20, &mut px), OK);
+            assert_eq!(hg_frame_end(f.win, 0), OK);
+            assert_eq!(hg_video_target_image(t, &mut img, &mut fresh), OK);
+        }
+        if px & 0x00ff_ffff != 0x00ff_0000 {
+            wrong.push((round, format!("{:06x}", px & 0x00ff_ffff)));
+        }
+    }
+    drop(g);
+    unsafe { hg_video_target_destroy(t) };
+    assert!(wrong.is_empty(), "{} de 60 quadros reescritos antes de a UI ler: {:?}", wrong.len(), &wrong[..wrong.len().min(6)]);
+}
+
+#[test]
+fn slot_na_fila_da_ui_nao_e_reescrito() {
+    ui_le_antes_do_gl_reescrever(1);
+}
+
+#[test]
+fn slot_na_fila_pesada_da_ui_nao_e_reescrito() {
+    ui_le_antes_do_gl_reescrever(20_000);
+}
