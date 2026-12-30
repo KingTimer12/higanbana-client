@@ -73,3 +73,39 @@ fn escape_closes_and_type_ahead_highlights() {
     t.key_down(&key(Key::Escape), &mut v, &mut cx);
     assert!(!v.s.open);
 }
+
+#[test]
+fn valor_do_app_vence_o_ultimo_escolhido() {
+    use crate::testing::Headless;
+    #[derive(Default)]
+    struct A {
+        s: SelectState,
+        value: Option<usize>,
+        accept: bool,
+    }
+    let mut app = Headless::with_render(400.0, 400.0, |v: &mut A, cx| {
+        let s = Select::new("fruta", &v.s, |v: &mut A| &mut v.s)
+            .items(["Maçã", "Banana", "Uva"])
+            .selected(v.value)
+            .on_change(|v: &mut A, i, _| {
+                if v.accept {
+                    v.value = Some(i);
+                }
+            })
+            .render(cx);
+        div().size_full().items_start().child(s)
+    });
+    let mut v = A { value: Some(2), ..A::default() };
+    let shows = |app: &Headless<A>, s: &str| crate::components::form::test_util::paint(&app.tree).texts.iter().any(|x| x == s);
+    app.settle(&mut v);
+    assert!(shows(&app, "Uva"));
+    app.click(&mut v, "fruta");
+    assert_eq!(v.s.highlighted, 2, "abre no valor do app");
+    app.click(&mut v, Select::<A>::item_id("fruta", 0));
+    assert!(shows(&app, "Uva") && !shows(&app, "Maçã"), "recusado: continua o do app");
+    v.accept = true;
+    app.click(&mut v, "fruta");
+    assert_eq!(v.s.highlighted, 2, "a escolha recusada não fica no estado");
+    app.click(&mut v, Select::<A>::item_id("fruta", 1));
+    assert!(shows(&app, "Banana"));
+}

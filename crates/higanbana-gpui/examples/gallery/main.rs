@@ -181,7 +181,7 @@ fn main() {
         clicks: 0,
         anim_card: true,
         anim_big: false,
-        popover: PopoverState { open: state == "popover" },
+        popover: PopoverState { open: state == "popover", ..Default::default() },
         banner: CarouselState::new(4).looping(true).auto_advance(std::time::Duration::from_secs(4)),
         fileira: CarouselState::new(12),
         menu: MenuState::default(),

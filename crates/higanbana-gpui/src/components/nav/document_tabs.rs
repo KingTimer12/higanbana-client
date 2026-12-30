@@ -15,6 +15,7 @@
 //! O fechar passa por `on_close`, que pode vetar (ex.: documento não salvo); os lotes do menu
 //! ("Fechar outras", "Fechar à direita"), por `on_close_many`, se houver.
 use crate::labels::labels;
+use super::doc_tab::DocTab;
 use super::doc_tabs_state::{drag_shift, DocTabsState, TabId};
 use crate::anim::Transition;
 use crate::components::basic::{Component, Spinner};
@@ -45,6 +46,8 @@ type PinFn<V> = Rc<dyn Fn(&mut V, TabId, bool, &mut EventCx)>;
 pub const DOC_TAB_HEIGHT: f32 = 36.0;
 /// Largura máxima do título antes de cortar.
 const TITLE_MAX: f32 = 180.0;
+/// Altura da faixa de `DocTab::color`.
+const COLOR_H: f32 = 2.0;
 /// Largura do campo de renomear.
 const RENAME_W: f32 = 180.0;
 /// Mola do deslize das vizinhas e do indicador.
@@ -55,40 +58,6 @@ const GROW: Transition = Transition::ms(160);
 const ARROW_STEP: f32 = 200.0;
 /// Quantas abas fechadas podem estar colapsando ao mesmo tempo.
 const MAX_GHOSTS: usize = 16;
-
-/// Uma aba: `DocTab::new(id, "main.rs").icon("code").unsaved(true)`.
-#[derive(Clone)]
-pub struct DocTab {
-    pub id: TabId,
-    pub title: Cow<'static, str>,
-    pub icon: Option<&'static str>,
-    pub unsaved: bool,
-    pub loading: bool,
-}
-
-impl DocTab {
-    pub fn new(id: TabId, title: impl Into<Cow<'static, str>>) -> Self {
-        DocTab { id, title: title.into(), icon: None, unsaved: false, loading: false }
-    }
-
-    /// Ícone Lucide antes do título.
-    pub fn icon(mut self, name: &'static str) -> Self {
-        self.icon = Some(name);
-        self
-    }
-
-    /// Ponto de "não salvo" no lugar do fechar (o fechar volta no hover).
-    pub fn unsaved(mut self, on: bool) -> Self {
-        self.unsaved = on;
-        self
-    }
-
-    /// Spinner no lugar do ícone.
-    pub fn loading(mut self, on: bool) -> Self {
-        self.loading = on;
-        self
-    }
-}
 
 /// Payload do arraste de uma aba.
 struct TabDrag {
@@ -312,6 +281,11 @@ impl<'a, V: 'static> DocumentTabs<'a, V> {
     /// Id do ponto de "não salvo" da aba `t`.
     pub fn dot_id(id: impl Into<ElementId>, t: TabId) -> ElementId {
         sub_i(id.into(), "nao-salvo", t as usize)
+    }
+
+    /// Id da faixa de cor da aba `t` (`DocTab::color`).
+    pub fn color_id(id: impl Into<ElementId>, t: TabId) -> ElementId {
+        sub_i(id.into(), "cor", t as usize)
     }
 
     /// Id do campo de renomear.
@@ -565,7 +539,7 @@ fn tab<V: 'static>(
     if d.loading {
         inner = inner.child(Spinner::new(sub_i(id, "spinner", tid as usize)).size(14.0).color(fg).render(cx));
     } else if let Some(name) = d.icon {
-        inner = inner.child(icon(name).size(14.0).text_color(fg));
+        inner = inner.child(icon(name).size(14.0).text_color(d.color.unwrap_or(fg)));
     }
     if renaming {
         inner = inner.child(div().w(RENAME_W).h(24.0).flex_shrink_0());
@@ -650,6 +624,9 @@ fn tab<V: 'static>(
         hdrop.reorder(v, from, to, cx);
     });
     el = el.child(inner);
+    if let Some(c) = d.color {
+        el = el.child(div().id(DocumentTabs::<V>::color_id(id, tid)).absolute().left(0.0).right(0.0).top(0.0).h(COLOR_H).bg(c));
+    }
     if renaming && let Some(r) = rename_field(cx, h, st, d.icon.is_some() || d.loading) {
         el = el.child(r);
     }
