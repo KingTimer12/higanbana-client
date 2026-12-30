@@ -17,6 +17,13 @@ pub struct PopoverState {
     pub(crate) timer: Option<TimerId>,
 }
 
+impl PopoverState {
+    /// Estado inicial aberto ou fechado.
+    pub fn new(open: bool) -> Self {
+        Self { open, timer: None }
+    }
+}
+
 /// Canto do gatilho onde o painel se prende. `Bottom*` = painel acima do gatilho
 /// (barra de controles no rodapé); `Top*` = abaixo. Vira se não couber.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

@@ -110,3 +110,24 @@ fn kit_conteudo_ocupa_a_barra() {
     assert_eq!(c.origin.x, 12.0, "pl-3");
     assert_eq!(c.right(), 800.0 - 3.0 * 34.0);
 }
+
+#[test]
+fn com_os_botoes_do_sistema_a_barra_so_deixa_o_lugar() {
+    let theme = Theme::dark();
+    let mut anim = Animator::default();
+    let mut cx: RenderCx<'_, V> = RenderCx::new(&theme, BackendKind::D3D11, &[], Stats::default(), &mut anim);
+    for kit in [false, true] {
+        let mut b = TitleBar::new("").leading(div().id("logo").w(10.0).h(10.0));
+        if kit {
+            b = b.kit();
+        }
+        b.system_buttons = true;
+        let e = b.render(&mut cx);
+        let t = build(div().w(800.0).child(e), 800.0, 600.0);
+        assert_eq!(t.rect(t.find("logo").unwrap()).origin.x, MAC_BUTTONS_WIDTH);
+        let mut r: Vec<HitRegion> = Vec::new();
+        t.hit_regions(&mut r);
+        assert_eq!(r.iter().map(|x| x.kind).collect::<Vec<_>>(), [HitKind::Caption], "nenhum botão nosso");
+    }
+    assert_eq!(TitleBar::<V>::new("").native_buttons().system_buttons, cfg!(target_os = "macos"));
+}

@@ -168,9 +168,9 @@ int hg__decor_wndproc(hg_window* win, UINT msg, WPARAM wp, LPARAM lp, LRESULT* o
     }
 }
 
-hg_result hg_window_set_decorations(hg_window* win, int custom) {
+hg_result hg_window_set_decorations(hg_window* win, hg_decorations mode) {
     if (!win) return hg__fail(HG_ERR_INVALID, "set_decorations: janela nula");
-    win->custom = custom != 0;
+    win->custom = mode != HG_DECOR_NATIVE;
     frame_changed(win->hwnd);
     return HG_OK;
 }

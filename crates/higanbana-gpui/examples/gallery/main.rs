@@ -3,7 +3,8 @@
 //!
 //! Variáveis de ambiente para capturas: `HGUI_GALLERY_SECTION=<índice>`,
 //! `HGUI_GALLERY_STATE=dialog|select|toast|backend|popover`, `HGUI_GALLERY_THEME=light`,
-//! `HGUI_GALLERY_BACKEND=vulkan|opengl|d3d11|d3d12|wgpu`.
+//! `HGUI_GALLERY_BACKEND=vulkan|opengl|d3d11|d3d12|wgpu`, `HGUI_GALLERY_SHOT=<arquivo.png>`
+//! (grava a janela depois das animações de entrada e sai).
 mod sections;
 mod shell;
 
@@ -81,10 +82,16 @@ pub struct Gallery {
     pub charts: sections::charts::ChartsDemo,
     pub polish: sections::polimento::PolishDemo,
     pub effects: sections::effects::EffectsDemo,
+    pub pop_hover: PopoverState,
+    /// Onde gravar a captura pedida por `HGUI_GALLERY_SHOT`.
+    pub shot: Option<std::path::PathBuf>,
 }
 
 impl View for Gallery {
     fn render(&mut self, cx: &mut RenderCx<'_, Self>) -> Element<Self> {
+        if let Some(path) = self.shot.take() {
+            cx.defer(|_, cx| shell::shoot(path, cx));
+        }
         let theme = cx.theme();
         let (bg, fg) = (theme.background, theme.foreground);
         let header = shell::header(self, cx);
@@ -181,7 +188,7 @@ fn main() {
         clicks: 0,
         anim_card: true,
         anim_big: false,
-        popover: PopoverState { open: state == "popover", ..Default::default() },
+        popover: PopoverState::new(state == "popover"),
         banner: CarouselState::new(4).looping(true).auto_advance(std::time::Duration::from_secs(4)),
         fileira: CarouselState::new(12),
         menu: MenuState::default(),
@@ -232,6 +239,8 @@ fn main() {
         charts: Default::default(),
         polish: Default::default(),
         effects: Default::default(),
+        pop_hover: PopoverState::new(state == "popover-hover"),
+        shot: std::env::var_os("HGUI_GALLERY_SHOT").map(Into::into),
     };
     view.tip.visible = state == "tooltip";
     if state == "toast" {

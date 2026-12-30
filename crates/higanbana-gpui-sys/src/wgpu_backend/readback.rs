@@ -44,8 +44,8 @@ pub fn region(gpu: &Gpu, win: &Window, at: hg_region, out: &mut [u32]) -> Res<()
         Ok(view) => {
             for (row, line) in out.chunks_exact_mut(at.w as usize).enumerate() {
                 let src = &view[row * pitch as usize..][..at.w as usize * 4];
-                for (px, b) in line.iter_mut().zip(src.chunks_exact(4)) {
-                    *px = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+                for (px, b) in line.iter_mut().zip(src.as_chunks::<4>().0) {
+                    *px = u32::from_le_bytes(*b);
                 }
             }
         }

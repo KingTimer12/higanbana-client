@@ -104,7 +104,7 @@ fn dica_de_varias_linhas_e_de_celula_custom() {
     let (mut app, mut v) = (app(), G { tip: Some("valor inteiro"), ..G::default() });
     app.settle(&mut v);
     let b = body(&app);
-    let mut at = |app: &mut Headless<G>, v: &mut G, x: f32, y: f32| {
+    let at = |app: &mut Headless<G>, v: &mut G, x: f32, y: f32| {
         let p = point(b.x + x, b.y + y);
         app.dispatch(v, |t, v, cx| t.pointer_move(p, Modifiers::default(), v, cx));
     };

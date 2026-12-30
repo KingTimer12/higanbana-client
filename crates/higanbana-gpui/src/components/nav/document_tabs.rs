@@ -365,11 +365,12 @@ impl<'a, V: 'static> DocumentTabs<'a, V> {
 }
 
 /// Largura natural de uma aba (sem animação).
-fn natural_width<V>(cx: &RenderCx<'_, V>, t: &DocTab, renaming: bool) -> f32 {
+fn natural_width<V>(cx: &RenderCx<'_, V>, t: &DocTab, renaming: bool, pinned: bool) -> f32 {
     let sm = cx.theme().typography.sm;
     let title = if renaming { RENAME_W } else { cx.measure_text(&t.title, sm, None).width.min(TITLE_MAX) };
     let lead = if t.icon.is_some() || t.loading { 14.0 + 6.0 } else { 0.0 };
-    12.0 + lead + title.ceil() + 6.0 + 16.0 + 8.0
+    let pin = if pinned && !renaming { 12.0 + 6.0 } else { 0.0 };
+    12.0 + lead + title.ceil() + pin + 6.0 + 16.0 + 8.0
 }
 
 /// Deslocamento de rolagem que mostra `tab` inteira dentro de `view` (caixas na janela).
@@ -412,7 +413,7 @@ impl<V: 'static> Component<V> for DocumentTabs<'_, V> {
         for (i, &tid) in st.order.iter().enumerate() {
             let Some(d) = data.get(&tid) else { continue };
             let renaming = st.renaming_id() == Some(tid);
-            let natural = natural_width(cx, d, renaming);
+            let natural = natural_width(cx, d, renaming, st.is_pinned(tid));
             widths.insert(tid, natural);
             let gk = sub_i(id, "larg", tid as usize);
             let grow = if first || st.seen.borrow().contains(&tid) { cx.animate(gk, 1.0, GROW) } else { cx.animate_from(gk, 0.0, 1.0, GROW) };

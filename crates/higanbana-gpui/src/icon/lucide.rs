@@ -47,6 +47,7 @@ pub(super) const LUCIDE: &[(&str, &[u8])] = &[
     ("inbox", include_bytes!("../../icons/lucide/inbox.svg")),
     ("info", include_bytes!("../../icons/lucide/info.svg")),
     ("italic", include_bytes!("../../icons/lucide/italic.svg")),
+    ("key-round", include_bytes!("../../icons/lucide/key-round.svg")),
     ("layout-grid", include_bytes!("../../icons/lucide/layout-grid.svg")),
     ("layout-list", include_bytes!("../../icons/lucide/layout-list.svg")),
     ("link", include_bytes!("../../icons/lucide/link.svg")),

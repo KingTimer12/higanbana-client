@@ -871,18 +871,18 @@ hg_result hg_window_set_min_size(hg_window* win, float width, float height) {
 
 /* ---- API: decorations e comandos ----------------------------------------- */
 
-hg_result hg_window_set_decorations(hg_window* win, int custom) {
+hg_result hg_window_set_decorations(hg_window* win, hg_decorations mode) {
     if (!win) return hg__fail(HG_ERR_INVALID, "set_decorations: janela nula");
-    win->custom = custom != 0;
+    win->custom = mode != HG_DECOR_NATIVE;
     NSWindow* w = ns_window(win);
-    /* Barra própria: conteúdo até o topo, barra nativa transparente e sem os botões
-     * (o app desenha os dele); bordas, sombra, cantos e tela cheia continuam do sistema. */
+    /* Barra própria: conteúdo até o topo e barra nativa transparente, com os botões do sistema
+     * ou sem eles (o app desenha os dele); bordas, sombra, cantos e tela cheia continuam do sistema. */
     if (win->custom) w.styleMask |= NSWindowStyleMaskFullSizeContentView;
     else w.styleMask &= ~NSWindowStyleMaskFullSizeContentView;
     w.titlebarAppearsTransparent = win->custom;
     w.titleVisibility = win->custom ? NSWindowTitleHidden : NSWindowTitleVisible;
     NSWindowButton buttons[] = { NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton };
-    for (int i = 0; i < 3; i++) [w standardWindowButton:buttons[i]].hidden = win->custom;
+    for (int i = 0; i < 3; i++) [w standardWindowButton:buttons[i]].hidden = mode == HG_DECOR_CUSTOM;
     return HG_OK;
 }
 

@@ -266,3 +266,13 @@ fn faixa_de_cor_so_na_aba_que_tem() {
     assert_eq!((strip.origin, strip.size.width), (tab.origin, tab.size.width));
     assert!(t.find(DocumentTabs::<V>::color_id(ID, 2)).is_none());
 }
+
+#[test]
+fn alfinete_nao_come_o_titulo() {
+    let (mut h, mut t, mut v) = (Harness::new(), Tree::new(), v(2));
+    v.s.set_pinned(1, true);
+    settle(&mut h, &mut t, &v);
+    let w = |t: &Tree<V>, id: u64| t.rect(t.find(DocumentTabs::<V>::tab_id(ID, id)).unwrap()).size.width;
+    // Mesmo tamanho de título; a fixada tem o alfinete a mais.
+    assert_eq!(w(&t, 1), w(&t, 2) + 18.0);
+}
