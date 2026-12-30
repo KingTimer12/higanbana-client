@@ -82,6 +82,8 @@ pub(crate) struct FlowData {
     pub min_lines: Option<u32>,
     pub max_lines: Option<u32>,
     pub view: Rc<RefCell<FlowView>>,
+    /// Texto só selecionável (`SelectableText`): sem cursor, na cor herdada e na largura do texto.
+    pub selectable: Option<super::selectable::Shared>,
 }
 
 /// Texto de várias linhas com quebra, ligado a `state` (lido agora) e a `lens`.
@@ -105,6 +107,7 @@ pub fn flow_view<V: 'static>(
         min_lines: None,
         max_lines: None,
         view: state.view.clone(),
+        selectable: None,
     };
     let mut e = element(Kind::Flow(Box::new(data)), Default::default());
     e.style.overflow = Overflow::Hidden;

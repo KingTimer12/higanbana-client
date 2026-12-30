@@ -128,8 +128,15 @@ impl PasswordState {
 
     /// Treme o campo (senha errada). Com `reduce_motion` não anda.
     pub fn shake(&mut self, cx: &mut EventCx) {
-        self.shake.start(Instant::now());
+        self.start_shake();
         cx.notify();
+    }
+
+    /// Como `shake`, sem `EventCx`: só marca o início, para quem descobre a falha longe de um
+    /// handler (ex.: o método da view que recebe a resposta da conexão). A tremida aparece no
+    /// próximo render: quem chama garante que há um (`cx.notify()`, `Waker::wake`...).
+    pub fn start_shake(&mut self) {
+        self.shake.start(Instant::now());
     }
 
     /// Deslocamento da tremida agora e se ainda está tremendo.

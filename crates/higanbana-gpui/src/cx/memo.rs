@@ -85,9 +85,11 @@ impl<V: ?Sized> RenderCx<'_, V> {
         }
     }
 
-    /// Chave das dependências mais o que vale para a janela toda (tema, escala, backend).
+    /// Chave das dependências mais o que vale para a janela toda (tema, textos, escala, backend).
     fn memo_env(&self, deps: impl Hash) -> u64 {
-        memo_key(&(memo_key(&deps), self.theme_rev, self.scale.to_bits(), self.backend as u32, self.system_dark, self.animator.reduce_motion()))
+        // Cada `labels::set` guarda um conjunto novo, que não sai mais do lugar.
+        let labels = std::ptr::from_ref(crate::labels::labels()) as usize;
+        memo_key(&(memo_key(&deps), labels, self.theme_rev, self.scale.to_bits(), self.backend as u32, self.system_dark, self.animator.reduce_motion()))
     }
 }
 

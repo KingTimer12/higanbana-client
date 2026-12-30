@@ -218,4 +218,7 @@ fn shake_is_a_damped_spring_that_settles() {
     assert!(active);
     let (dx, active) = v.p.shake_now(std::time::Instant::now() + SHAKE_DURATION);
     assert!(!active && dx == 0.0, "em repouso não anda nem pede frames");
+    let mut p = PasswordState::new();
+    p.start_shake();
+    assert!(p.shake_now(std::time::Instant::now()).1, "sem EventCx também começa");
 }

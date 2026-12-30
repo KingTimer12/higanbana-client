@@ -30,7 +30,7 @@ impl<V: 'static> Select<V> {
             state: *state,
             lens: Rc::new(lens),
             items: Vec::new(),
-            placeholder: Cow::Borrowed("Selecione..."),
+            placeholder: Cow::Borrowed(crate::labels::labels().select),
             width: 180.0,
             max_height: 240.0,
             on_change: None,

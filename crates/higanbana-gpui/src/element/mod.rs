@@ -1,6 +1,7 @@
 //! Árvore de elementos descrita por `View::render` a cada reconstrução.
 mod code;
 mod flow;
+mod selectable;
 mod handlers;
 mod id;
 mod image_data;
@@ -12,6 +13,7 @@ pub use code::{code_view, CodeColors, Decoration, DecorationKind, CODE_FONT};
 pub(crate) use code::{CodeData, DEFAULT_PAGE};
 pub use flow::{flow_view, FlowColors};
 pub(crate) use flow::{attach_flow, FlowData, FlowHooks};
+pub(crate) use selectable::{selectable_text, Shared as SelectableState};
 pub use handlers::{
     CharHandler, ClickHandler, DismissHandler, HoverHandler, HoverStyle, KeyHandler, MouseEvent, PointerEvent,
     PointerHandler, StyleFn, VisibleHandler,

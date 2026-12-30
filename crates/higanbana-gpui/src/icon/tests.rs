@@ -91,3 +91,12 @@ fn icon_cache_evicts_unused_sizes() {
         crate::paint::cache::end_frame();
     }
 }
+
+#[test]
+fn unknown_icon_warns_once_per_name() {
+    assert!(super::exists("play") && !super::exists("play-circle"));
+    let mut t = build::<V>(div().child(icon("play-circle")).child(icon("play")), 100.0, 100.0);
+    t.resolve_icons(1.0);
+    assert!(!super::warn_missing("play-circle"), "o quadro já avisou");
+    assert!(super::warn_missing("outro-nome"));
+}

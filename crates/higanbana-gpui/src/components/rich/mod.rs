@@ -6,6 +6,7 @@ mod bar;
 #[cfg(test)]
 mod tests;
 
+use crate::labels::labels;
 use crate::color::Color;
 use crate::components::basic::Component;
 use crate::components::form::Input;
@@ -257,8 +258,8 @@ where
                     .py(4.0)
                     .text_size(t.typography.xs)
                     .text_color(t.muted_foreground)
-                    .child(text(format!("{words} {}", if words == 1 { "palavra" } else { "palavras" })))
-                    .child(text(format!("{chars} caracteres"))),
+                    .child(text((labels().words)(words)))
+                    .child(text((labels().chars)(chars))),
             );
         }
         if let Some(card) = link_editor(cx, st, id, lens.clone(), self.change.clone()) {
@@ -295,7 +296,7 @@ where
         .height(30.0)
         .on_submit(move |v, _, cx| apply(v, cx, &l2, &c1))
         .render(cx);
-    let ok = crate::components::basic::Button::new(key("rich-link-ok"), "Aplicar")
+    let ok = crate::components::basic::Button::new(key("rich-link-ok"), labels().apply)
         .size(ComponentSize::Compact)
         .on_click(move |v, _, cx| {
             let changed = l3(v).apply_link_editor();
@@ -383,7 +384,7 @@ where
     }
     row = row
         .child(
-            crate::components::basic::Button::new(key("rich-link-edit"), "Editar")
+            crate::components::basic::Button::new(key("rich-link-edit"), labels().edit)
                 .size(ComponentSize::Xs)
                 .variant(Variant::Ghost)
                 .on_click(move |v, _, cx| {

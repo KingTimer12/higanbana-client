@@ -31,6 +31,7 @@ mod kbd;
 mod link;
 mod progress;
 mod run_timer;
+mod selectable_text;
 mod separator;
 mod skeleton;
 mod spinner;
@@ -49,6 +50,8 @@ mod tests_layout;
 mod tests_progress;
 #[cfg(test)]
 mod tests_run_timer;
+#[cfg(test)]
+mod tests_selectable_text;
 
 pub use avatar::{initials, Avatar};
 pub use badge::Badge;
@@ -62,6 +65,7 @@ pub use kbd::Kbd;
 pub use link::Link;
 pub use progress::{indeterminate_span, Progress, ProgressSize, INDETERMINATE_WIDTH};
 pub use run_timer::{format_elapsed, RunTimer, RunTimerState, RUN_TIMER_TICK};
+pub use selectable_text::SelectableText;
 pub use separator::{Orientation, Separator};
 pub use skeleton::{motion_for, shimmer_params, Skeleton, SkeletonMotion, PULSE_MS, SHIMMER_PERIOD};
 pub use spinner::Spinner;

@@ -210,3 +210,50 @@ fn segmentos_cruzam_fichas_e_mudancas() {
     );
     assert!(segments(0, &[], &[]).is_empty());
 }
+
+#[test]
+fn recolhe_um_bloco_so() {
+    let (a, b) = texts(21);
+    let mut s = DiffState::new(&a, &b).context(2);
+    s.expand_all();
+    s.collapse(0);
+    assert!(!s.is_expanded(0) && s.is_expanded(2));
+    assert_eq!(s.rows()[0].kind, RowKind::Fold { block: 0, hidden: 8 });
+}
+
+/// Tela do `DiffView` (300×200) com e sem o que o app liga.
+fn shown(st: &DiffState, f: impl FnOnce(super::DiffView<'_, DiffState>) -> super::DiffView<'_, DiffState>) -> (Vec<String>, crate::Tree<DiffState>) {
+    use crate::components::basic::Component;
+    use crate::components::form::test_util::{build, paint, with_cx};
+    use crate::prelude::*;
+    let mut a = crate::anim::Animator::default();
+    let t = build(with_cx(&mut a, |cx| {
+        cx.viewport = crate::size(300.0, 200.0);
+        div().w(300.0).h(200.0).child(f(super::DiffView::new("d", st, |v: &mut DiffState| v)).render(cx))
+    }));
+    (paint(&t).texts, t)
+}
+
+#[test]
+fn sem_barra_e_sem_expandir_o_trecho_so_informa() {
+    let (a, b) = texts(21);
+    let mut st = DiffState::new(&a, &b).context(2);
+    let has = |v: &[String], s: &str| v.iter().any(|x| x == s);
+    let (texts, _) = shown(&st, |d| d);
+    assert!(has(&texts, "⋯ 8 linhas iguais (clique para expandir)") && has(&texts, "Expandir tudo"));
+    let (texts, _) = shown(&st, |d| d.expandable(false));
+    assert!(has(&texts, "Unificado") && !has(&texts, "Expandir tudo"));
+    let (texts, mut t) = shown(&st, |d| d.expandable(false).toolbar(false));
+    assert!(has(&texts, "⋯ 8 linhas iguais") && !has(&texts, "Unificado"));
+    crate::components::overlay::tests::click(&mut t, &mut st, crate::point(100.0, 5.0));
+    assert!(!st.is_expanded(0));
+}
+
+#[test]
+fn textos_iguais_viram_leitor_quando_pedido() {
+    let st = DiffState::new("um\ndois", "um\ndois");
+    let (texts, _) = shown(&st, |d| d);
+    assert!(texts.iter().any(|s| s == "Sem diferenças.") && !texts.iter().any(|s| s == "dois"));
+    let (texts, _) = shown(&st, |d| d.show_identical(true));
+    assert!(texts.iter().any(|s| s == "dois"), "{texts:?}");
+}

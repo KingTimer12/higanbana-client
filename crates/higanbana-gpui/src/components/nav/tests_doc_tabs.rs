@@ -1,5 +1,5 @@
 //! DocTabsState: navegação, fechar (e a nova ativa), lotes, fixadas, mover e renomear.
-use super::doc_tabs_state::{drag_shift, DocTabsState};
+use super::doc_tabs_state::{drag_shift, DocTabsState, TabPlacement};
 use super::document_tabs::reveal_offset;
 use crate::Rect;
 
@@ -176,6 +176,21 @@ fn open_inserts_after_active_and_after_pinned() {
     s.push(5);
     s.push(6);
     assert_eq!(s.active, Some(5));
+}
+
+#[test]
+fn placement_end_opens_last_and_items_follow_the_order() {
+    let mut s = st(3).with_placement(TabPlacement::End);
+    s.open(10);
+    assert_eq!(s.order, [1, 2, 3, 10]);
+    assert_eq!(s.active, Some(10));
+    s.placement = TabPlacement::AfterActive;
+    s.select(1);
+    s.open(11);
+    assert_eq!(s.order, [1, 11, 2, 3, 10]);
+    let mut docs = vec![(99, "sem aba"), (10, "dez"), (2, "dois"), (11, "onze")];
+    s.sort_items(&mut docs, |d| d.0);
+    assert_eq!(docs.iter().map(|d| d.0).collect::<Vec<_>>(), [11, 2, 10, 99]);
 }
 
 #[test]

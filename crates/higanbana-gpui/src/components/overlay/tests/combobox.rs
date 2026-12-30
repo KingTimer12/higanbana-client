@@ -102,3 +102,35 @@ fn escape_closes_and_empty_shows_message() {
     assert!(!v.c.is_open());
     assert!(matches!(cx.focus, Some(crate::cx::FocusRequest::Focus(f)) if f == "lang".into()));
 }
+
+#[test]
+fn by_value_filters_alone_and_hands_the_value_back() {
+    #[derive(Default)]
+    struct F {
+        c: ComboboxState,
+        folder: Option<&'static str>,
+    }
+    fn frame(h: &mut Harness, t: &mut Tree<F>, v: &F) -> Vec<String> {
+        h.frame(t, |cx| {
+            let options = std::iter::once((None, "(raiz)")).chain(["Banco", "Contas"].map(|f| (Some(f), f)));
+            Combobox::by_value("pasta", &v.c, |v: &mut F| &mut v.c, &v.folder, options, |v: &mut F, f, _| v.folder = f).render(cx)
+        });
+        crate::components::form::test_util::paint(t).texts
+    }
+    let (mut h, mut t, mut v) = (Harness::new(), Tree::new(), F::default());
+    assert_eq!(frame(&mut h, &mut t, &v), ["(raiz)"], "None também é uma escolha com rótulo");
+    t.focus("pasta");
+    t.key_down(&key(Key::Down), &mut v, &mut EventCx::default());
+    frame(&mut h, &mut t, &v);
+    t.focus(Combobox::<F>::search_id("pasta"));
+    for c in "CON".chars() {
+        t.char_input(c, &mut v, &mut EventCx::default());
+    }
+    frame(&mut h, &mut t, &v);
+    assert!(t.find(Combobox::<F>::row_id("pasta", 1)).is_none(), "filtrou sozinho");
+    t.key_down(&key(Key::Enter), &mut v, &mut EventCx::default());
+    assert_eq!(v.folder, Some("Contas"), "a posição filtrada não é a da lista");
+    assert_eq!(frame(&mut h, &mut t, &v), ["Contas"]);
+    v.folder = None;
+    assert_eq!(frame(&mut h, &mut t, &v), ["(raiz)"], "quem manda é o app, não o estado");
+}

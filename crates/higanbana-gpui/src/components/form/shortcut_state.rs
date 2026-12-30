@@ -1,4 +1,5 @@
-//! Estado puro do `ShortcutRecorder`: gravar o próximo atalho com modificador, limpar e cancelar.
+//! Estado puro do `ShortcutRecorder`: gravar o próximo atalho (com modificador, ou F1..F24),
+//! limpar e cancelar.
 use crate::input::{Key, KeyEvent, Keystroke};
 
 /// Atalho gravado e se está esperando a próxima combinação.
@@ -19,7 +20,7 @@ pub enum RecordOutcome {
     Cancelled,
     /// Backspace/Delete apagou o atalho.
     Cleared,
-    /// Combinação com Ctrl/Alt/Cmd capturada; a gravação parou. O valor **não** muda aqui:
+    /// Combinação com Ctrl/Alt/Cmd (ou F1..F24) capturada; a gravação parou. O valor **não** muda aqui:
     /// quem chama confere conflitos e usa [`ShortcutRecorderState::set`].
     Recorded(Keystroke),
 }
@@ -60,7 +61,8 @@ impl ShortcutRecorderState {
             return RecordOutcome::Ignored;
         }
         let ks = Keystroke::from_event_for(ev, mac);
-        if !ks.has_modifier() {
+        // F1..F24 não digitam nada: servem de atalho sozinhas (ou só com Shift).
+        if !ks.has_modifier() && !matches!(ks.key, Key::F(_)) {
             return RecordOutcome::Ignored;
         }
         self.recording = false;

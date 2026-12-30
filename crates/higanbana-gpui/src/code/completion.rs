@@ -21,12 +21,50 @@ pub enum CompletionKind {
     Text,
 }
 
+/// Texto a inserir com paradas de Tab dadas como intervalos (bytes de `text`), sem escapar nada.
+/// São visitadas na ordem do vetor, a primeira já selecionada ao inserir; na última o snippet
+/// acaba. Sem paradas, o cursor vai para o fim.
+///
+/// ```ignore
+/// Snippet::new("count(expr)").stop(6..10).stop(11..11) // seleciona `expr`, Tab sai do `)`
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Snippet {
+    pub text: String,
+    pub stops: Vec<Range<usize>>,
+}
+
+impl Snippet {
+    pub fn new(text: impl Into<String>) -> Self {
+        Self { text: text.into(), stops: Vec::new() }
+    }
+
+    pub fn stop(mut self, r: Range<usize>) -> Self {
+        self.stops.push(r);
+        self
+    }
+
+    /// Lê a forma marcada: `${1:valor}`, `$1`, `$0` (`\$` é um `$` comum). Sem `$0`, a saída é o
+    /// fim do texto.
+    pub fn parse(marked: &str) -> Self {
+        let (text, mut stops) = parse_snippet(marked);
+        if !stops.is_empty() && !marked.contains("$0") && !marked.contains("${0") {
+            stops.push(text.len()..text.len());
+        }
+        Self { text, stops }
+    }
+}
+
 /// Item da lista.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CompletionItem {
     pub label: String,
     /// Texto inserido (padrão: `label`). Aceita paradas de snippet: `${1:nome}`, `$1`, `$0`.
     pub insert: Option<String>,
+    /// Texto inserido com paradas em intervalos; vence `insert`.
+    pub snippet: Option<Snippet>,
+    /// Chave do app (índice, hash...), devolvida com o item em `on_accept`.
+    pub key: Option<u64>,
     /// Texto à direita, discreto (tipo da coluna, assinatura...).
     pub detail: String,
     pub kind: CompletionKind,
@@ -38,7 +76,7 @@ pub struct CompletionItem {
 
 impl CompletionItem {
     pub fn new(label: impl Into<String>, kind: CompletionKind) -> Self {
-        Self { label: label.into(), insert: None, detail: String::new(), kind, icon: None, color: None }
+        Self { label: label.into(), insert: None, snippet: None, key: None, detail: String::new(), kind, icon: None, color: None }
     }
 
     pub fn detail(mut self, d: impl Into<String>) -> Self {
@@ -48,6 +86,17 @@ impl CompletionItem {
 
     pub fn insert(mut self, s: impl Into<String>) -> Self {
         self.insert = Some(s.into());
+        self
+    }
+
+    pub fn snippet(mut self, s: Snippet) -> Self {
+        self.snippet = Some(s);
+        self
+    }
+
+    /// Chave do app para achar o item original em `on_accept`.
+    pub fn key(mut self, k: u64) -> Self {
+        self.key = Some(k);
         self
     }
 
@@ -97,7 +146,8 @@ pub struct Completion {
     pub range: Option<Range<usize>>,
     /// Filtra e ordena pelo prefixo digitado (desligue se o app já fez isso).
     pub filter: bool,
-    /// Mostra "carregando" no rodapé (o app chama `set_completion` de novo depois).
+    /// Mostra "carregando" no rodapé; quando os dados chegam, o app chama
+    /// `CodeEditorState::refresh_completion`.
     pub loading: bool,
 }
 
@@ -117,6 +167,8 @@ pub(crate) struct Popup {
     pub range: Range<usize>,
     pub filter: bool,
     pub loading: bool,
+    /// O que estava digitado quando a lista foi montada.
+    pub prefix: String,
 }
 
 /// Qualidade do casamento de `label` com `prefix` (menor é melhor) e quantos bytes
@@ -154,19 +206,31 @@ impl Popup {
             ranked.sort_by_key(|(r, i, _)| (*r, *i));
             self.shown.extend(ranked.into_iter().map(|(_, i, m)| (i, m)));
         }
-        self.selected = self.selected.min(self.shown.len().saturating_sub(1));
+    }
+
+    fn chosen(&self) -> Option<&CompletionItem> {
+        self.shown.get(self.selected).map(|&(i, _)| &self.items[i as usize])
+    }
+
+    /// Escolhe o mesmo item de `old` (as listas podem ter mudado de ordem); sem ele, a mesma
+    /// posição.
+    fn keep_choice(&mut self, old: &Popup) {
+        let Some(want) = old.chosen().filter(|_| old.selected > 0) else { return };
+        let same = |it: &CompletionItem| it.label == want.label && it.kind == want.kind && it.key == want.key;
+        let at = self.shown.iter().position(|&(i, _)| same(&self.items[i as usize]));
+        self.selected = at.unwrap_or(old.selected).min(self.shown.len().saturating_sub(1));
     }
 }
 
 /// Paradas de Tab de um snippet inserido, em bytes do texto (seguem as edições).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Snippet {
+pub(crate) struct SnippetStops {
     /// Começo do texto inserido (limite esquerdo da área do snippet).
     start: usize,
     stops: Vec<Range<usize>>,
 }
 
-impl Snippet {
+impl SnippetStops {
     /// Acompanha a troca de `r` por `len` bytes: paradas depois andam, a parada que
     /// contém (ou encosta na) edição cresce.
     pub fn follow(&mut self, r: Range<usize>, len: usize) {
@@ -273,8 +337,9 @@ impl CodeEditorState {
         self.popup.as_ref().map(|p| p.range.start)
     }
 
-    /// Abre/atualiza a lista com a resposta do provedor (`None` fecha). Mantém o item
-    /// escolhido quando é a mesma lista sendo refinada.
+    /// Abre/atualiza a lista com a resposta do provedor (`None` fecha). Com a mesma palavra
+    /// (dados novos chegaram) mantém o item escolhido; se a palavra mudou, volta ao primeiro,
+    /// que é o melhor resultado.
     pub fn set_completion(&mut self, c: Option<Completion>) {
         let Some(c) = c.filter(|c| !c.items.is_empty() || c.loading) else {
             self.popup = None;
@@ -283,15 +348,30 @@ impl CodeEditorState {
         let word = self.word_before_caret();
         let range = c.range.clone().unwrap_or(word);
         let range = range.start.min(self.caret)..range.end.clamp(self.caret, self.text.len());
-        let keep = self.popup.as_ref().map_or(0, |p| p.selected);
-        let mut p = Popup { items: c.items, shown: Vec::new(), selected: keep, range, filter: c.filter, loading: c.loading };
-        let prefix = self.text[p.range.start..self.caret].to_owned();
+        let prefix = self.text[range.start..self.caret].to_owned();
+        let mut p = Popup { items: c.items, shown: Vec::new(), selected: 0, range, filter: c.filter, loading: c.loading, prefix: prefix.clone() };
         p.refilter(&prefix);
+        if let Some(old) = self.popup.as_ref().filter(|o| o.prefix == prefix) {
+            p.keep_choice(old);
+        }
         if p.shown.is_empty() && !p.loading {
             self.popup = None;
             return;
         }
         self.popup = Some(p);
+    }
+
+    /// Os dados da lista mudaram (o catálogo chegou): o `CodeEditor` pergunta de novo ao provedor
+    /// no cursor atual, no próximo quadro, com `CompletionTrigger::Refresh`. Sem lista aberta
+    /// não faz nada. Chame `cx.notify()` depois. Devolve se havia lista.
+    pub fn refresh_completion(&mut self) -> bool {
+        self.refresh.set(self.completion_open());
+        self.refresh.get()
+    }
+
+    /// Consome o pedido de `refresh_completion` (a lista pode ter fechado nesse meio tempo).
+    pub(crate) fn take_refresh(&self) -> bool {
+        self.refresh.replace(false) && self.completion_open()
     }
 
     pub fn close_completion(&mut self) {
@@ -321,26 +401,40 @@ impl CodeEditorState {
         if self.read_only {
             return Some(item);
         }
-        let raw = item.insert.as_deref().unwrap_or(&item.label);
-        let (body, stops) = parse_snippet(raw);
         let r = p.range.start..p.range.end.max(self.caret).min(self.text.len());
+        match &item.snippet {
+            Some(s) => self.insert_snippet(r, s),
+            None => self.insert_snippet(r, &Snippet::parse(item.insert.as_deref().unwrap_or(&item.label))),
+        }
+        Some(item)
+    }
+
+    /// Troca `range` pelo snippet (um passo de desfazer) e seleciona a primeira parada; Tab visita
+    /// as outras. Intervalos fora do texto ou no meio de um caractere são ajustados.
+    pub fn insert_snippet(&mut self, range: Range<usize>, s: &Snippet) {
+        if self.read_only {
+            return;
+        }
+        let r = self.boundary(range.start)..self.boundary(range.end.max(range.start));
         let base = r.start;
-        let end = base + body.len();
+        let end = base + s.text.len();
         self.history.seal();
         self.snippet = None;
-        self.replace(r, &body, EditKind::Other, (end, end));
+        self.replace(r, &s.text, EditKind::Other, (end, end));
         self.history.seal();
-        let mut stops: Vec<Range<usize>> = stops.into_iter().map(|s| base + s.start..base + s.end).collect();
+        let mut stops: Vec<Range<usize>> = s
+            .stops
+            .iter()
+            .map(|s| {
+                let a = self.boundary((base + s.start).min(end));
+                a..self.boundary((base + s.end).min(end)).max(a)
+            })
+            .collect();
         if !stops.is_empty() {
             let first = stops.remove(0);
             self.set_selection(first);
-            // Saída implícita no fim quando não há `$0`.
-            if !raw.contains("$0") && !raw.contains("${0") {
-                stops.push(end..end);
-            }
-            self.snippet = (!stops.is_empty()).then_some(Snippet { start: base, stops });
+            self.snippet = (!stops.is_empty()).then_some(SnippetStops { start: base, stops });
         }
-        Some(item)
     }
 
     /// Há paradas de snippet pela frente (Tab vai para a próxima)?

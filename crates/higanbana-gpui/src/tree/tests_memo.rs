@@ -318,3 +318,101 @@ fn memo_perde_as_reticencias_quando_o_pai_solta_o_limite_de_linhas() {
     }
     assert_eq!(w.tree.text_shown(w.tree.len() - 1), frase);
 }
+
+/// Diálogo com um memo dentro. Fechado, o app já zerou o texto: a tela tem de mostrar o último.
+fn dialogo(open: bool, body: &str, t: f32, cx: &mut RenderCx<'_, V>) -> Element<V> {
+    let body = body.to_owned();
+    let inner = cx.memo("corpo", &body.clone(), move |_| div().id("botao").size(40.0).on_click(|v: &mut V, _, _| v.clicks += 1).child(text(body)));
+    let panel = div().id("painel").opacity(t).child(inner);
+    div().child(overlay(Anchor::center(), panel).exit("painel".into(), !open))
+}
+
+#[test]
+fn dialogo_saindo_guarda_o_conteudo_do_memo_e_reabre_vivo() {
+    let (mut w, mut v) = (Win::new(), V::default());
+    let shown = |w: &Win| (0..w.tree.len()).map(|i| w.tree.text_shown(i).to_owned()).collect::<String>();
+    let click = |w: &mut Win, v: &mut V| {
+        let i = w.tree.find("botao").unwrap();
+        let p = w.tree.rect(i).center();
+        let mut cx = EventCx::default();
+        w.tree.mouse_down(p, crate::MouseButton::Left, Default::default(), v, &mut cx);
+        w.tree.mouse_up(p, crate::MouseButton::Left, Default::default(), v, &mut cx);
+    };
+    // O memo muda ao fechar; ou nem muda, e a árvore tentaria reaproveitá-lo.
+    for after in ["", "apagar?"] {
+        v.clicks = 0;
+        for _ in 0..2 {
+            w.render(|cx| dialogo(true, "apagar?", 1.0, cx));
+        }
+        click(&mut w, &mut v);
+        assert_eq!(v.clicks, 1);
+        for t in [0.6, 0.3] {
+            w.render(|cx| dialogo(false, after, t, cx));
+            assert_eq!(shown(&w), "apagar?", "saindo com {after:?}");
+            assert_eq!(w.tree.nodes[w.tree.find("painel").unwrap()].style.opacity, t);
+            click(&mut w, &mut v);
+            assert_eq!(v.clicks, 1, "saindo é inerte");
+        }
+        // Reabre antes de terminar de sair: os nós mudos não podem voltar pelo memo.
+        w.render(|cx| dialogo(true, "apagar?", 0.5, cx));
+        click(&mut w, &mut v);
+        assert_eq!(v.clicks, 2, "reaberto responde");
+    }
+}
+
+#[test]
+fn memo_que_troca_do_dialogo_saindo_para_outro_overlay_nao_quebra() {
+    let mut w = Win::new();
+    let item = |cx: &mut RenderCx<'_, V>| cx.memo("item", 0, |_| div().size(10.0).child(text("item")));
+    let scene = |cx: &mut RenderCx<'_, V>, open: bool| {
+        let (a, b) = if open { (item(cx), div()) } else { (div(), item(cx)) };
+        let first = overlay(Anchor::center(), div().id("painel").child(a)).exit("painel".into(), !open);
+        let other = if open { div() } else { div().child(overlay(Anchor::center(), b)) };
+        div().child(first).child(other)
+    };
+    w.render(|cx| scene(cx, true));
+    w.render(|cx| scene(cx, false));
+    w.render(|cx| scene(cx, false));
+    assert_eq!((0..w.tree.len()).filter(|&i| w.tree.text_shown(i) == "item").count(), 2, "um saindo, outro no overlay novo");
+}
+
+#[test]
+fn selecao_aparece_dentro_de_memo() {
+    let mut w = Win::new();
+    let view = |cx: &mut RenderCx<'_, V>| {
+        let colors = crate::element::FlowColors::from_theme(cx.theme());
+        div().child(cx.memo("m", 0, |_| div().child(crate::element::selectable_text("t", "abc def", colors))))
+    };
+    w.render(view);
+    let flow = |w: &Win| match &w.tree.nodes[w.tree.find("t").unwrap()].kind {
+        crate::tree::node::NodeKind::Flow(f) => (f.data.anchor, f.data.caret, f.data.selectable.clone().unwrap()),
+        _ => panic!("texto selecionável"),
+    };
+    flow(&w).2.borrow_mut().select_all();
+    w.render(view);
+    assert_eq!(w.tree.reused, 2, "veio do memo");
+    assert_eq!((flow(&w).0, flow(&w).1), (0, 7));
+}
+
+#[test]
+fn pedidos_ao_app_e_troca_de_textos_refazem_o_memo() {
+    let (mut w, runs) = (Win::new(), Rc::new(Cell::new(0)));
+    let render = |w: &mut Win, defer: bool| {
+        let r = runs.clone();
+        w.render(|cx| {
+            div().child(cx.memo("m", 0, move |cx| {
+                r.set(r.get() + 1);
+                if defer {
+                    cx.defer(|_, _| {});
+                }
+                div()
+            }))
+        });
+        runs.replace(0)
+    };
+    assert_eq!((render(&mut w, true), render(&mut w, true)), (1, 1), "o adiado roda em todo render");
+    assert_eq!((render(&mut w, false), render(&mut w, false)), (1, 0));
+    crate::labels::set(crate::Labels::en());
+    assert_eq!((render(&mut w, false), render(&mut w, false)), (1, 0), "textos novos aparecem");
+    crate::labels::set(crate::Labels::pt());
+}

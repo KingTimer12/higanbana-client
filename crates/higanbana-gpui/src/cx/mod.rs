@@ -7,6 +7,7 @@ mod mailbox;
 pub(crate) mod services;
 #[cfg(test)]
 mod tests_services;
+mod responder;
 mod task;
 #[cfg(test)]
 mod tests_mailbox;
@@ -20,6 +21,8 @@ pub(crate) use event::FocusRequest;
 pub use memo::memo_key;
 pub(crate) use memo::{Read, Recording};
 pub use event::{EventCx, ScrollRequest};
+pub(crate) use render::Deferred;
 pub use render::{FocusInfo, RenderCx};
+pub use responder::Responder;
 pub use task::{TaskId, Tasks};
 pub use timer::{TimerId, Timers};

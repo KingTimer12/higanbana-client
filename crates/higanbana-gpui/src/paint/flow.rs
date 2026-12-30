@@ -40,8 +40,13 @@ fn visible_lines<'a>(pl: &'a Placed, ys: &std::ops::Range<f32>) -> impl Iterator
     pl.layout.lines.iter().filter(move |l| pl.y + l.y + l.h >= a && pl.y + l.y <= b)
 }
 
-pub(super) fn paint_flow<V>(out: &mut Layered<'_>, n: &Node<V>, f: &FlowNode, focused: bool, now: Instant, opacity: f32, base: &TextStyle) {
+/// `inherited`: cor de texto do ponto da árvore, usada pelo texto só selecionável (que é um
+/// `text(..)` com seleção); os editores têm a própria em `FlowColors`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn paint_flow<V>(out: &mut Layered<'_>, n: &Node<V>, f: &FlowNode, focused: bool, now: Instant, opacity: f32, base: &TextStyle, inherited: Color) {
     let d = &f.data;
+    let selectable = d.selectable.is_some();
+    let plain = if selectable { inherited } else { d.colors.text };
     let Some(l) = f.layout.as_ref() else { return };
     let k = n.paint_scale;
     let content = n.content;
@@ -95,7 +100,8 @@ pub(super) fn paint_flow<V>(out: &mut Layered<'_>, n: &Node<V>, f: &FlowNode, fo
         }
     }
     let sel = d.caret.min(d.anchor)..d.caret.max(d.anchor);
-    if !sel.is_empty() {
+    // Sem o foco, a seleção de um texto solto some (como no navegador); a de um editor fica.
+    if !sel.is_empty() && (focused || !selectable) {
         let mut rects = Vec::new();
         l.selection_rects(text, sel.clone(), ys.clone(), &mut rects);
         for (x, y, w, h) in rects {
@@ -132,7 +138,7 @@ pub(super) fn paint_flow<V>(out: &mut Layered<'_>, n: &Node<V>, f: &FlowNode, fo
         for (p, pl) in paras() {
             let done = matches!(pl.block.kind, BlockKind::Todo(true));
             let base_color = match pl.block.kind {
-                _ if !rich => c.text,
+                _ if !rich => plain,
                 BlockKind::Quote => c.quote_text,
                 BlockKind::Todo(true) => c.done_text,
                 _ => c.text,
@@ -195,7 +201,7 @@ pub(super) fn paint_flow<V>(out: &mut Layered<'_>, n: &Node<V>, f: &FlowNode, fo
             }
         }
     }
-    if focused && sel.is_empty() && caret_on(d.epoch, now) {
+    if focused && !selectable && sel.is_empty() && caret_on(d.epoch, now) {
         let (x, y, h) = l.caret(text, d.caret.min(text.len()));
         let (p, _) = l.locate(d.caret.min(text.len()));
         let th = l.paras[p].layout.text_h.min(h);

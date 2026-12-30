@@ -1321,6 +1321,7 @@ dependencies = [
  "higanbana-gpui-sys",
  "libloading",
  "naga",
+ "pollster",
  "resvg",
  "rfd",
  "serde_json",

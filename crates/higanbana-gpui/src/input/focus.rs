@@ -62,7 +62,9 @@ impl<V> Tree<V> {
     /// Tab (`reverse = false`) ou Shift+Tab. Dá a volta; `false` se não há focáveis.
     pub fn focus_next(&mut self, reverse: bool) -> bool {
         let range = self.barrier..self.nodes.len();
-        let list: Vec<usize> = range.filter(|&i| self.can_focus(i)).collect();
+        // Texto selecionável recebe foco pelo mouse, mas não é parada do Tab.
+        let text = |i: usize| matches!(&self.nodes[i].kind, crate::tree::node::NodeKind::Flow(f) if f.data.selectable.is_some());
+        let list: Vec<usize> = range.filter(|&i| self.can_focus(i) && !text(i)).collect();
         if list.is_empty() {
             return false;
         }
@@ -87,6 +89,16 @@ impl<V> Tree<V> {
             }
             Some(_) => {}
             None => self.blur(),
+        }
+    }
+
+    /// Foco pedido por `RenderCx::request_focus`: vale se o elemento existe nesta árvore e pode
+    /// recebê-lo. Já focado, não mexe (nem apaga o anel de quem veio do teclado).
+    pub(crate) fn focus_from_render(&mut self, id: Option<ElementId>) {
+        let Some(id) = id.filter(|id| self.focused != Some(*id)) else { return };
+        if self.find(id).is_some_and(|i| i >= self.barrier && self.can_focus(i)) {
+            self.focus(id);
+            self.focus_moved = true;
         }
     }
 

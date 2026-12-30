@@ -1,5 +1,6 @@
 //! KeyValueList: linhas de chave e valor com adicionar, remover e reordenar arrastando
 //! pela alça (F0.7). Cada linha tem id estável, então foco e arraste sobrevivem à troca de ordem.
+use crate::labels::labels;
 use super::input::Input;
 use super::key_value_state::{reorder_index, KeyValueState};
 use super::style::disabled_look;
@@ -45,9 +46,9 @@ impl<'a, V: 'static> KeyValueList<'a, V> {
             id: id.into(),
             state,
             lens: Rc::new(lens),
-            key_placeholder: Cow::Borrowed("Chave"),
-            value_placeholder: Cow::Borrowed("Valor"),
-            add_label: Cow::Borrowed("Adicionar"),
+            key_placeholder: Cow::Borrowed(labels().key),
+            value_placeholder: Cow::Borrowed(labels().value),
+            add_label: Cow::Borrowed(labels().add),
             empty: None,
             disabled: false,
             on_change: None,

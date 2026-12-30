@@ -77,13 +77,15 @@ impl<V> MenuItem<V> {
         self
     }
 
-    /// Atalho exibido à direita no formato do `Kbd` (`"ctrl-c"`).
+    /// Atalho exibido à direita no formato do `Kbd` (`"ctrl-c"`). É só desenho: não liga a
+    /// tecla. Ligue o mesmo comando com `App::bind` (ou `EventCx::bind`); para não repetir a
+    /// combinação em dois lugares, guarde o `Keystroke` e use `.keystroke(&ks)` aqui.
     pub fn shortcut(mut self, stroke: &str) -> Self {
         self.shortcut = Some(crate::components::Kbd::label(stroke));
         self
     }
 
-    /// Atalho a partir do mesmo `Keystroke` usado em `App::bind`.
+    /// Atalho a partir do mesmo `Keystroke` usado em `App::bind` (também só desenha).
     pub fn keystroke(mut self, ks: &Keystroke) -> Self {
         self.shortcut = Some(ks.display());
         self
@@ -147,6 +149,15 @@ pub(super) fn in_triangle(p: Point, a: Point, b: Point, c: Point) -> bool {
     !(neg && pos)
 }
 
+/// Sobre o que o menu abriu (ver `ContextMenu::items_for`).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct MenuTarget {
+    /// O ponto do clique (`None` num menu preso a um elemento, com `open_with`).
+    pub point: Option<Point>,
+    /// A chave dada a `MenuState::open_for` (um `NodeId`, um `TabId`, um índice de linha).
+    pub key: Option<u64>,
+}
+
 /// Estado do menu guardado na view.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MenuState {
@@ -162,6 +173,7 @@ pub struct MenuState {
     pub(super) pending: Option<(usize, usize)>,
     /// Timer de abrir submenu ou de expirar a zona.
     pub(super) timer: Option<TimerId>,
+    target: MenuTarget,
 }
 
 /// O que uma tecla fez.
@@ -189,6 +201,19 @@ impl MenuState {
     /// Abre o menu de contexto no ponto `p` (canto superior esquerdo).
     pub fn open_at(&mut self, p: Point) {
         self.open_with(Anchor::at(p));
+        self.target.point = Some(p);
+    }
+
+    /// `open_at` guardando sobre o que o menu abriu; `ContextMenu::items_for` recebe a chave
+    /// de volta, então o app não precisa guardar o alvo à parte.
+    pub fn open_for(&mut self, p: Point, key: u64) {
+        self.open_at(p);
+        self.target.key = Some(key);
+    }
+
+    /// Sobre o que o menu está aberto (vazio com ele fechado).
+    pub fn target(&self) -> MenuTarget {
+        self.target
     }
 
     /// Abre preso a `anchor`, sem destaque.

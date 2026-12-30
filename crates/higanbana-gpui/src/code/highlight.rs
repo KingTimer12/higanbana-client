@@ -184,6 +184,8 @@ pub struct Language {
     params: bool,
     pairs: Vec<(char, char)>,
     extra_word: Vec<char>,
+    plain_members: bool,
+    prefixes: Vec<(char, TokenKind)>,
 }
 
 impl Language {
@@ -203,6 +205,8 @@ impl Language {
             params: false,
             pairs: vec![('(', ')'), ('[', ']'), ('{', '}'), ('"', '"'), ('\'', '\'')],
             extra_word: Vec::new(),
+            plain_members: false,
+            prefixes: Vec::new(),
         }
     }
 
@@ -285,6 +289,27 @@ impl Language {
         self
     }
 
+    /// Palavra depois de `.` é membro (`db.new`, `x.delete()`), não palavra-chave, tipo nem
+    /// constante; chamada continua função. Padrão: não.
+    pub fn plain_members(mut self, on: bool) -> Self {
+        self.plain_members = on;
+        self
+    }
+
+    /// Palavras que começam com `prefix` ganham `kind` (`$match`, `@Override`); o prefixo passa
+    /// a fazer parte da palavra. Vale também para string usada como chave (`"$match": ...`),
+    /// mas não para string que é valor.
+    pub fn prefixed(mut self, prefix: char, kind: TokenKind) -> Self {
+        self.prefixes.push((prefix, kind));
+        self
+    }
+
+    /// Tipo de `w` pelo prefixo. O prefixo sozinho é uma palavra comum.
+    fn prefix_kind(&self, w: &str) -> Option<TokenKind> {
+        let first = w.chars().next()?;
+        self.prefixes.iter().find(|(p, _)| *p == first && w.len() > p.len_utf8()).map(|(_, k)| *k)
+    }
+
     /// SQL (padrão ANSI com extras comuns de PostgreSQL, MySQL e SQLite).
     pub fn sql() -> Self {
         Self::new("sql")
@@ -332,7 +357,7 @@ impl Language {
     }
 
     fn is_word(&self, c: char) -> bool {
-        c.is_alphanumeric() || c == '_' || self.extra_word.contains(&c)
+        c.is_alphanumeric() || c == '_' || self.extra_word.contains(&c) || self.prefixes.iter().any(|(p, _)| *p == c)
     }
 }
 
@@ -341,6 +366,8 @@ impl Highlighter for Language {
         let b = text.as_bytes();
         let n = b.len();
         let mut i = 0usize;
+        // A ficha anterior foi um `.` de acesso a membro (e não o `...`).
+        let mut member = false;
         let push = |out: &mut Vec<Token>, s: usize, e: usize, k: TokenKind| out.push(Token::new(s..e, k));
         while i < n {
             let rest = &text[i..];
@@ -349,6 +376,7 @@ impl Highlighter for Language {
                 i += c.len_utf8();
                 continue;
             }
+            let after_dot = std::mem::replace(&mut member, false) && self.plain_members;
             if self.line_comment.as_deref().is_some_and(|p| rest.starts_with(p)) {
                 let end = rest.find('\n').map_or(n, |k| i + k);
                 push(out, i, end, TokenKind::Comment);
@@ -364,7 +392,9 @@ impl Highlighter for Language {
             }
             if self.strings.contains(&c) {
                 let end = scan_quoted(text, i, c, self.escape);
-                push(out, i, end, TokenKind::String);
+                // Sem prefixos nem olha o que vem depois da string.
+                let key = self.prefix_kind(&text[i + c.len_utf8()..end]).filter(|_| text[end..].trim_start().starts_with(':'));
+                push(out, i, end, key.unwrap_or(TokenKind::String));
                 i = end;
                 continue;
             }
@@ -402,7 +432,8 @@ impl Highlighter for Language {
                 let end = rest.find(|d: char| !self.is_word(d)).map_or(n, |k| i + k);
                 let word = &text[i..end];
                 let called = text[end..].trim_start_matches([' ', '\t']).starts_with('(');
-                let kind = match self.classify(word, called) {
+                let known = if after_dot { None } else { self.classify(word, called) };
+                let kind = match self.prefix_kind(word).or(known) {
                     Some(k) => k,
                     None if called => TokenKind::Function,
                     None => TokenKind::Identifier,
@@ -412,6 +443,7 @@ impl Highlighter for Language {
                 continue;
             }
             let kind = if "(),;.[]{}".contains(c) { TokenKind::Punctuation } else { TokenKind::Operator };
+            member = c == '.' && !text[..i].ends_with('.');
             // Operadores seguidos viram uma ficha só (`<=`, `||`, `->>`).
             let mut end = i + c.len_utf8();
             if kind == TokenKind::Operator {

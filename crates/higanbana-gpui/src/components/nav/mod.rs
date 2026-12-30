@@ -10,7 +10,7 @@ mod tests;
 mod tests_doc_tabs;
 
 pub use breadcrumb::Breadcrumb;
-pub use doc_tabs_state::{drag_shift, DocTabsState, TabId};
+pub use doc_tabs_state::{drag_shift, DocTabsState, TabId, TabPlacement};
 pub use document_tabs::{DocTab, DocumentTabs, DOC_TAB_HEIGHT, DOC_TAB_SPRING};
 pub use sidebar::{Sidebar, SidebarGroup, SidebarState, SidebarToggle, SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_WIDTH};
 pub use sidebar_item::SidebarItem;

@@ -77,6 +77,11 @@ impl<V> Salvage<V> {
         true
     }
 
+    /// Fim da subárvore de `i` na árvore anterior.
+    pub fn end_of(&self, i: usize) -> usize {
+        self.nodes[i].end as usize
+    }
+
     /// Solta o que ninguém tirou e devolve a memória vazia para a próxima reconstrução.
     pub fn finish(mut self) -> Vec<Node<V>> {
         self.drop_rest();
@@ -115,11 +120,15 @@ pub(crate) struct MemoPass<V> {
     pub kept: Vec<Kept>,
     /// Ids na ordem em que entraram na tabela (para achar os aninhados).
     order: Vec<ElementId>,
+    /// Overlays da árvore anterior que sabem sair (`Overlay::exit`): painel e nós.
+    pub panels: Vec<(ElementId, Range<usize>)>,
+    /// Um overlay saindo levou os nós dele, com os memos que houvesse dentro.
+    pub left: bool,
 }
 
 impl<V> MemoPass<V> {
     pub fn new(old: Vec<Node<V>>, old_table: Rc<MemoTable>) -> Self {
-        MemoPass { old: Salvage::new(old), old_table, table: MemoTable::default(), kept: Vec::new(), order: Vec::new() }
+        MemoPass { old: Salvage::new(old), old_table, table: MemoTable::default(), kept: Vec::new(), order: Vec::new(), panels: Vec::new(), left: false }
     }
 
     /// Marca para `keep`: quantos memos já entraram.
@@ -132,6 +141,26 @@ impl<V> MemoPass<V> {
         let nested = self.order[mark..].into();
         self.order.push(spec.id);
         self.table.insert(spec.id, MemoEntry { key: spec.key, reads, start: start as u32, end: end as u32, nested });
+    }
+
+    /// Leva os nós que o overlay do painel `key` tinha. `None` = não existia, ou um memo de dentro
+    /// dele já foi para outro lugar.
+    pub fn take_panel(&mut self, key: ElementId) -> Option<super::exit::Previous<V>> {
+        let (_, range) = self.panels.iter().find(|(k, _)| *k == key)?.clone();
+        let (base, mut nodes) = (range.start, Vec::new());
+        self.old.take(range, &mut nodes).then(|| {
+            self.left = true;
+            super::exit::Previous { base, nodes }
+        })
+    }
+
+    /// Os nós de `from` em diante vão mudar por fora: nada deles pode ser reaproveitado, nem o
+    /// layout agora nem os memos (desde `mark`) depois.
+    pub fn forget(&mut self, mark: usize, from: usize) {
+        for id in self.order.drain(mark..) {
+            self.table.remove(&id);
+        }
+        self.kept.retain(|k| (k.new as usize) < from);
     }
 
     /// Traz a subárvore da árvore anterior para o fim de `out`, filha de `parent`.

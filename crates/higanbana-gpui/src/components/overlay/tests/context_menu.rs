@@ -1,7 +1,7 @@
 //! ContextMenu e DropdownMenu: abrir no botão direito, teclado, type-ahead, submenu
 //! (teclado e hover com atraso), triângulo de tolerância e dismiss em cascata.
 use super::{center, click, key, Harness};
-use crate::components::{Component, ContextMenu, DropdownMenu, MenuItem, MenuState};
+use crate::components::{Component, ContextMenu, DropdownMenu, MenuItem, MenuState, MenuTarget};
 use crate::prelude::*;
 use crate::{point, Modifiers, MouseButton, Point, Tree};
 
@@ -33,6 +33,40 @@ fn frame(h: &mut Harness, t: &mut Tree<V>, v: &V) {
         let menu = ContextMenu::new(ID, &v.m, |v: &mut V| &mut v.m).target(area).items(items()).render(cx);
         div().size_full().child(menu)
     });
+}
+
+#[test]
+fn itens_por_alvo_so_sao_montados_com_o_menu_aberto() {
+    let (mut h, mut t, mut v) = (Harness::new(), Tree::new(), V::default());
+    let calls = std::cell::RefCell::new(Vec::new());
+    let mut show = |t: &mut Tree<V>, v: &V| {
+        h.frame(t, |cx| {
+            let m = ContextMenu::new(ID, &v.m, |v: &mut V| &mut v.m).items_for(|at| {
+                calls.borrow_mut().push(at);
+                match at.key {
+                    Some(7) => vec![MenuItem::action("Sete", |v: &mut V, _| v.log.push("sete"))],
+                    _ => Vec::new(),
+                }
+            });
+            div().size_full().child(m.render(cx))
+        })
+    };
+    show(&mut t, &v);
+    assert!(calls.borrow().is_empty(), "fechado não monta");
+    v.m.open_for(point(50.0, 60.0), 7);
+    show(&mut t, &v);
+    assert_eq!(calls.borrow().last(), Some(&MenuTarget { point: Some(point(50.0, 60.0)), key: Some(7) }));
+    press(&mut t, &mut v, &[Key::Down, Key::Enter]);
+    assert_eq!(v.log, ["sete"]);
+    assert_eq!(v.m.target(), MenuTarget::default(), "fechar esquece o alvo");
+    // Alvo sem itens: nada na tela e o estado fecha.
+    v.m.open_for(point(50.0, 60.0), 8);
+    show(&mut t, &v);
+    assert_eq!(t.overlay_count(), 0);
+    for f in t.take_visible() {
+        f(&mut v, &mut EventCx::default());
+    }
+    assert!(!v.m.is_open());
 }
 
 fn item(level: usize, i: usize) -> crate::ElementId {

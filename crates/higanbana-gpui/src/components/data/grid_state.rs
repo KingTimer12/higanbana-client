@@ -1,5 +1,6 @@
 //! Estado da `DataGrid` guardado na view e a lógica de teclado (pura, testável sem
 //! árvore): seleção, larguras, ordenação, edição, arraste de borda e flashes.
+use super::row_order::RowOrder;
 use super::selection::{CellPos, Mode, Selection};
 use crate::input::{Key, KeyEvent};
 use crate::text_input::TextInputState;
@@ -8,6 +9,10 @@ use std::time::{Duration, Instant};
 
 /// Duração do flash de linha inserida.
 pub const FLASH: Duration = Duration::from_millis(600);
+
+/// Pedaços que uma seleção reordenada pode ter. Cada célula visível consulta todos, então uma
+/// seleção enorme espalhada pela ordenação travaria a tela.
+const MAX_BLOCKS: usize = 4096;
 
 /// Direção da ordenação.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,6 +55,7 @@ pub enum GridKey {
 /// Edição inline aberta.
 #[derive(Clone, Debug)]
 pub struct EditState {
+    /// Em coordenadas da tela (ver `RowOrder`).
     pub cell: CellPos,
     pub input: TextInputState,
 }
@@ -65,6 +71,7 @@ pub(crate) struct ResizeDrag {
 /// Estado de uma [`DataGrid`](super::DataGrid).
 #[derive(Clone, Debug, Default)]
 pub struct DataGridState {
+    /// Em coordenadas da tela (ver `RowOrder`).
     pub selection: Selection,
     /// Larguras guardadas (vazio = padrão de cada coluna).
     widths: Vec<f32>,
@@ -151,7 +158,37 @@ impl DataGridState {
         self.edit.take().map(|e| (e.cell, e.input.text().to_owned()))
     }
 
-    /// Faz a linha piscar em verde (linha inserida) por 600 ms.
+    /// Leva a seleção e a edição aberta da ordem `from` para a ordem `to`: ficam nos mesmos
+    /// dados, agora em outras linhas da tela. Chame ao trocar a ordem (em `on_sort`), com
+    /// `rows` linhas na tela depois da troca. O que saiu da tela sai da seleção.
+    ///
+    /// Devolve `false` se a seleção se espalharia em pedaços demais (milhares de linhas
+    /// soltas); aí sobra só a célula ativa.
+    ///
+    /// ```ignore
+    /// .on_sort(|v, sort, _| {
+    ///     let nova = v.ordenar(sort); // RowOrder; o padrão desfaz a ordenação
+    ///     v.grid.reorder(&v.order, &nova, v.linhas.len());
+    ///     v.order = nova;
+    /// })
+    /// ```
+    pub fn reorder(&mut self, from: &RowOrder, to: &RowOrder, rows: usize) -> bool {
+        let at = |r: usize| to.screen(from.source(r)).filter(|&r| r < rows);
+        self.hover = None;
+        self.edit = self.edit.take().and_then(|e| Some(EditState { cell: (at(e.cell.0)?, e.cell.1), ..e }));
+        self.selection = self.selection.map_rows(at);
+        let fits = self.selection.blocks().len() <= MAX_BLOCKS;
+        if !fits {
+            let focus = self.selection.focus;
+            self.selection.clear();
+            if let Some(c) = focus {
+                self.selection.click(c, Mode::Replace);
+            }
+        }
+        fits
+    }
+
+    /// Faz a linha piscar em verde (linha inserida) por 600 ms. `row` é a linha de origem.
     pub fn flash_row(&mut self, row: usize, now: Instant) {
         self.flashes.retain(|_, t| now.saturating_duration_since(*t) < FLASH);
         self.flashes.insert(row, now);

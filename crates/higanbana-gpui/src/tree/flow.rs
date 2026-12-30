@@ -2,6 +2,7 @@
 //! vertical própria (roda e seguir o cursor), ponto → byte e caixa de um caractere.
 use super::node::{FlowNode, Node, NodeKind};
 use super::Tree;
+use crate::element::ElementId;
 use crate::geometry::{point, Point, Rect};
 use crate::input::SCROLL_STEP;
 use crate::layout::TextMeasurer;
@@ -30,6 +31,28 @@ pub(crate) fn flow_char_rect<V>(n: &Node<V>, f: &FlowNode, index: usize) -> Rect
 }
 
 impl<V> Tree<V> {
+    /// Estados dos `SelectableText`, antes de trocar os nós.
+    pub(crate) fn take_selections(&self) -> Vec<(ElementId, crate::element::SelectableState)> {
+        let state = |n: &Node<V>| match &n.kind {
+            NodeKind::Flow(f) => n.id.zip(f.data.selectable.clone()),
+            _ => None,
+        };
+        self.nodes.iter().filter_map(state).collect()
+    }
+
+    /// Devolve cada estado ao nó novo de mesmo id.
+    pub(crate) fn restore_selections(&mut self, old: Vec<(ElementId, crate::element::SelectableState)>) {
+        if old.is_empty() {
+            return;
+        }
+        for n in &mut self.nodes {
+            if let (Some(id), NodeKind::Flow(f)) = (n.id, &mut n.kind)
+                && let Some((_, s)) = old.iter().find(|(o, _)| *o == id) {
+                    f.data.adopt(s);
+                }
+        }
+    }
+
     /// Monta o texto de cada `flow_view` na largura que o layout deu.
     pub(crate) fn layout_flows(&mut self, measurer: &mut dyn TextMeasurer) {
         for i in 0..self.nodes.len() {

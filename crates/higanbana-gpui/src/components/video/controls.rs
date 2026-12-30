@@ -1,4 +1,5 @@
 //! Barra de controles: progresso, play/pausa, tempo, volume, velocidade, faixas e tela cheia.
+use crate::labels::labels;
 use super::{controls_id, fmt_time, part, Lens, VideoState};
 use crate::color::{rgba, Color};
 use crate::components::{Component, Select, Slider};
@@ -85,11 +86,11 @@ pub(super) fn bar<V: 'static>(id: ElementId, lens: &Lens<V>, state: &mut VideoSt
         })
         .render(cx);
     let audio = (st.audio_tracks.len() > 1).then(|| {
-        track_select(part(id, "audio"), state.audio, "Sem áudio", &st.audio_tracks, st.audio, lens,
+        track_select(part(id, "audio"), state.audio, labels().no_audio, &st.audio_tracks, st.audio, lens,
             |s, t| s.player.set_audio_track(t), |s| &mut s.audio, cx)
     });
     let subs = (!st.sub_tracks.is_empty()).then(|| {
-        track_select(part(id, "legenda"), state.sub, "Sem legenda", &st.sub_tracks, st.sub, lens,
+        track_select(part(id, "legenda"), state.sub, labels().no_subtitles, &st.sub_tracks, st.sub, lens,
             |s, t| s.player.set_sub_track(t), |s| &mut s.sub, cx)
     });
 

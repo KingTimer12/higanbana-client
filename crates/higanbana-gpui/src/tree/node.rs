@@ -109,8 +109,20 @@ pub(crate) fn flatten<V>(root: Element<V>, base: &TextStyle, out: &mut Vec<Node<
     // Overlays aninhados em overlays entram no fim da fila: ficam por cima.
     while k < deferred.len() {
         let (spec, content, text) = deferred[k].take().expect("cada overlay é visitado uma vez");
-        overlays.push(OverlayRoot { root: out.len() as u32, spec });
+        let (root, mark) = (out.len(), memo.mark());
+        let leaving = spec.exit.filter(|x| x.leaving);
+        overlays.push(OverlayRoot { root: root as u32, spec });
+        // Antes do conteúdo novo: um `cx.memo` dele levaria embora um pedaço do antigo.
+        let before = leaving.and_then(|x| memo.take_panel(x.key));
         push(content, NO_PARENT, &text, false, out, &mut deferred, memo);
+        if out.len() == root {
+            // O conteúdo era só um memo que saiu junto com outro overlay.
+            push(crate::element::div(), NO_PARENT, &text, false, out, &mut deferred, memo);
+        }
+        if let Some(x) = leaving {
+            memo.forget(mark, root);
+            super::exit::leave(out, root, x.key, before);
+        }
         k += 1;
     }
 }
@@ -119,7 +131,7 @@ pub(crate) fn flatten<V>(root: Element<V>, base: &TextStyle, out: &mut Vec<Node<
 fn push_memo<V>(spec: MemoSpec, content: Option<Element<V>>, parent: u32, inherited: &TextStyle, disabled: bool, out: &mut Vec<Node<V>>, deferred: &mut Deferred<V>, memo: &mut MemoPass<V>) {
     let Some(content) = content else {
         let range = memo.reuse(spec.id, parent, out);
-        debug_assert!(range.is_some(), "cx.memo: subárvore guardada sumiu");
+        debug_assert!(range.is_some() || memo.left, "cx.memo: subárvore guardada sumiu");
         // Texto herdado novo muda medidas: o layout confere o trecho todo.
         if range.is_some_and(|r| inherit(out, r, inherited, disabled)) {
             memo.kept.pop();

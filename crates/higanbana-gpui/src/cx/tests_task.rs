@@ -75,3 +75,30 @@ fn task_after_close_dropped() {
     }
     assert!(finished.load(Ordering::SeqCst), "work terminou sem pânico");
 }
+
+#[test]
+fn responder_delivers_from_any_thread_in_any_order() {
+    let (mut tasks, mut v) = (Tasks::default(), V::default());
+    let mut cx = EventCx::default();
+    let now = cx.responder(|v: &mut V, r: u32, _| v.0.push(r));
+    let later = cx.responder(|v: &mut V, r: u32, _| v.0.push(r));
+    now.send(1);
+    tasks.absorb(&mut cx, &Waker::noop());
+    assert!(tasks.drain(&mut v).is_some(), "respondeu antes de o pedido chegar ao app");
+    assert_eq!(v.0, [1]);
+    std::thread::spawn(move || later.send(2));
+    tasks.drain_blocking(&mut v, WAIT);
+    assert_eq!(v.0, [1, 2]);
+    assert!(tasks.is_empty());
+}
+
+#[test]
+fn dropped_responder_frees_the_callback_without_running_it() {
+    let (mut tasks, mut v) = (Tasks::default(), V::default());
+    let mut cx = EventCx::default();
+    let r = cx.responder(|_: &mut V, _: u32, _| panic!("ninguém respondeu"));
+    tasks.absorb(&mut cx, &Waker::noop());
+    drop(r);
+    tasks.drain(&mut v);
+    assert!(tasks.is_empty());
+}

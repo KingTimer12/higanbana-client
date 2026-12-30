@@ -11,6 +11,16 @@ use std::collections::HashMap;
 /// Identidade estável de uma aba (o app escolhe; ex.: id do documento).
 pub type TabId = u64;
 
+/// Onde `DocTabsState::open` põe uma aba nova.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TabPlacement {
+    /// Logo depois da ativa (no fim, sem ativa).
+    #[default]
+    AfterActive,
+    /// No fim.
+    End,
+}
+
 /// Aba fechada que ainda colapsa na tela e a posição em que estava.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Ghost {
@@ -27,6 +37,8 @@ pub struct DocTabsState {
     pub active: Option<TabId>,
     /// Abas fixadas (sempre no começo de `order`, na mesma ordem).
     pub pinned: Vec<TabId>,
+    /// Onde `open` põe as abas novas.
+    pub placement: TabPlacement,
     /// Aba em renomeação e o campo com o texto editado.
     pub renaming: Option<(TabId, TextInputState)>,
     /// Aba sob o botão esquerdo (candidata a arraste); limpa ao soltar.
@@ -59,6 +71,12 @@ impl DocTabsState {
         Self { active: order.first().copied(), order, ..Self::default() }
     }
 
+    /// Troca onde `open` põe as abas novas (padrão: depois da ativa).
+    pub fn with_placement(mut self, p: TabPlacement) -> Self {
+        self.placement = p;
+        self
+    }
+
     pub fn len(&self) -> usize {
         self.order.len()
     }
@@ -80,10 +98,19 @@ impl DocTabsState {
         self.order.iter().take_while(|t| self.pinned.contains(t)).count()
     }
 
-    /// Abre `id` logo depois da ativa (ou no fim) e ativa; se já existe, só ativa.
+    /// Põe `items` (os documentos do app) na ordem das abas; os que não têm aba vão para o
+    /// fim. Só faz falta depois de `open`, `on_pin` e de restaurar uma sessão: no arraste,
+    /// `on_reorder` já diz o que mover.
+    pub fn sort_items<T>(&self, items: &mut [T], id: impl Fn(&T) -> TabId) {
+        let at: HashMap<TabId, usize> = self.order.iter().enumerate().map(|(i, &t)| (t, i)).collect();
+        items.sort_by_key(|t| at.get(&id(t)).copied().unwrap_or(usize::MAX));
+    }
+
+    /// Abre `id` onde `placement` manda e ativa; se já existe, só ativa.
     pub fn open(&mut self, id: TabId) {
         if self.index_of(id).is_none() {
-            let at = self.active.and_then(|a| self.index_of(a)).map_or(self.order.len(), |i| i + 1).max(self.pinned_count());
+            let after = self.active.filter(|_| self.placement == TabPlacement::AfterActive).and_then(|a| self.index_of(a));
+            let at = after.map_or(self.order.len(), |i| i + 1).max(self.pinned_count());
             self.order.insert(at, id);
         }
         self.active = Some(id);

@@ -9,4 +9,4 @@ mod splitter_state;
 mod tests;
 
 pub use splitter::{Panel, Splitter, HANDLE_HIT, HANDLE_LINE};
-pub use splitter_state::{drag, layout, Drag, PanelSize, PanelSpec, SplitterState};
+pub use splitter_state::{drag, layout, split_fractions, Drag, PanelSize, PanelSpec, SplitterState};

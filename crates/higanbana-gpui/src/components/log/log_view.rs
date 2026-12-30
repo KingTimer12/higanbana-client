@@ -2,6 +2,7 @@
 //! Segue o fim enquanto a rolagem está no máximo (senão mostra "↓ ir ao fim"); clique
 //! seleciona linha (Shift estende), Cmd/Ctrl+C copia, Cmd/Ctrl+A seleciona tudo,
 //! Cmd/Ctrl+F abre a busca (Enter/F3 próxima, Shift volta, Escape fecha).
+use crate::labels::labels;
 use super::log_state::{follows_end, LogLevel, LogState};
 use crate::components::basic::{Button, Component};
 use crate::components::form::Input;
@@ -46,7 +47,7 @@ fn reveal(cx: &mut EventCx, list: ElementId, line: usize, h: f32, view: f32) {
 
 impl<'a, V: 'static> LogView<'a, V> {
     pub fn new(id: impl Into<ElementId>, state: &'a LogState, lens: impl Fn(&mut V) -> &mut LogState + 'static) -> Self {
-        Self { id: id.into(), state, lens: Rc::new(lens), line_height: 20.0, font_size: 12.5, show_level: true, empty: "Sem registros.".into() }
+        Self { id: id.into(), state, lens: Rc::new(lens), line_height: 20.0, font_size: 12.5, show_level: true, empty: labels().no_logs.into() }
     }
 
     /// Altura de cada linha (padrão 20).
@@ -85,9 +86,9 @@ impl<'a, V: 'static> LogView<'a, V> {
         let key = |s: &str| ElementId::from((s, id.0 as usize));
         let found = match (n, st.find.current()) {
             _ if st.find.query.is_empty() => String::new(),
-            (0, _) => "Sem resultados".into(),
+            (0, _) => labels().no_results.into(),
             (n, Some(c)) => format!("{} de {n}", c + 1),
-            (n, None) => format!("{n} encontrados"),
+            (n, None) => (labels().found)(n),
         };
         let h = self.line_height;
         let step = {
@@ -102,7 +103,7 @@ impl<'a, V: 'static> LogView<'a, V> {
         let (l1, l2, l3, l4) = (self.lens.clone(), self.lens.clone(), self.lens.clone(), self.lens.clone());
         let (s1, s2, s3) = (step.clone(), step.clone(), step.clone());
         let query = Input::new(key("log-find"), &st.find.query, move |v: &mut V| &mut l1(v).find.query)
-            .placeholder("Buscar no log")
+            .placeholder(labels().find_in_log)
             .width(220.0)
             .height(28.0)
             .on_change(move |v, _, _| l2(v).find_changed())

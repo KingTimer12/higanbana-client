@@ -3,6 +3,7 @@ pub(crate) mod node;
 pub(crate) mod code;
 pub(crate) mod flow;
 mod overlay;
+mod exit;
 mod focus_stack;
 pub(crate) mod memo;
 mod relayout;
@@ -148,13 +149,16 @@ impl<V> Tree<V> {
 
     /// Troca a árvore de elementos e refaz o layout inteiro.
     pub fn rebuild(&mut self, root: Element<V>, base: &TextStyle, viewport: Size, measurer: &mut dyn TextMeasurer) {
+        let selections = self.take_selections();
         let mut pass = memo::MemoPass::new(std::mem::replace(&mut self.nodes, std::mem::take(&mut self.spare)), std::mem::take(&mut self.memos));
+        pass.panels = exit::panels(&self.overlays, &pass.old);
         node::flatten(root, base, &mut self.nodes, &mut self.overlays, &mut pass);
         let memo::MemoPass { old, table, kept, .. } = pass;
         self.spare = old.finish();
         self.memos = std::rc::Rc::new(table);
         self.reused = kept.iter().map(|k| k.len).sum();
         self.kept = kept;
+        self.restore_selections(selections);
         self.index_motion();
         self.pressed = self.pressed.filter(|&p| (p as usize) < self.nodes.len());
         self.barrier = self.overlays.iter().rev().find(|o| o.spec.modal).map_or(0, |o| o.root as usize);

@@ -32,6 +32,43 @@ fn ignora_sem_modificador_e_so_modificador() {
 }
 
 #[test]
+fn tecla_de_funcao_vale_sem_modificador() {
+    let mut s = recording();
+    let f5 = Keystroke::parse_for("f5", false).unwrap();
+    assert_eq!(s.handle_key(&ev(Key::F(5), false, false), false), RecordOutcome::Recorded(f5));
+    assert!(matches!(recording().handle_key(&ev(Key::F(12), false, true), false), RecordOutcome::Recorded(_)));
+}
+
+#[test]
+fn gravando_recebe_combinacao_ja_ligada_na_janela() {
+    use super::test_util::{build, with_cx};
+    use super::ShortcutRecorder;
+    use crate::components::Component;
+    #[derive(Default)]
+    struct V {
+        rec: ShortcutRecorderState,
+        global: u32,
+    }
+    let mut v = V::default();
+    let combo = Keystroke::parse("cmd-k").unwrap();
+    let press = |v: &mut V| {
+        let el = with_cx(&mut crate::anim::Animator::default(), |cx| {
+            cx.focus.focused = Some("rec".into());
+            ShortcutRecorder::new("rec", &v.rec, |v: &mut V| &mut v.rec).render(cx)
+        });
+        let mut t = build(el);
+        t.keymap.bind(combo, std::rc::Rc::new(|v: &mut V, _| v.global += 1));
+        t.focus("rec");
+        t.key_down(&KeyEvent::new(Key::Char('k'), Modifiers::platform_command()), v, &mut crate::EventCx::default());
+    };
+    press(&mut v);
+    assert_eq!((v.global, v.rec.value), (1, None), "sem gravar, o atalho da janela segue valendo");
+    v.rec.start();
+    press(&mut v);
+    assert_eq!((v.global, v.rec.value), (1, Some(combo)));
+}
+
+#[test]
 fn backspace_limpa_e_escape_cancela() {
     let ks = Keystroke::parse_for("ctrl-k", false).unwrap();
     let mut s = ShortcutRecorderState::new(Some(ks));

@@ -25,8 +25,11 @@ impl<V> Tree<V> {
             return true;
         }
         // Mapa vazio: nem normaliza o evento.
-        let bound = (!self.keymap.is_empty()).then(|| Keystroke::from_event(ev)).and_then(|ks| self.keymap.find(&ks).map(|c| (ks.has_modifier(), c)));
-        if let Some((true, cmd)) = &bound {
+        let bound = (!self.keymap.is_empty()).then(|| Keystroke::from_event(ev)).and_then(|ks| self.keymap.find(&ks, self.barrier > 0).map(|c| (ks.has_modifier(), c)));
+        // Uma tecla que o focado reivindicou passa por ele antes; sem ele tratar, o atalho roda.
+        if let Some((true, cmd)) = &bound
+            && !self.key_claimed(ev)
+        {
             cmd(view, cx);
             return true;
         }
@@ -49,6 +52,19 @@ impl<V> Tree<V> {
             }
             None => false,
         }
+    }
+
+    /// O focado (ou um ancestral) reivindica esta tecla (`Element::claim_keys`)?
+    fn key_claimed(&self, ev: &KeyEvent) -> bool {
+        let mut cur = self.key_target().map_or(NO_PARENT, |i| i as u32);
+        while cur != NO_PARENT {
+            let n = &self.nodes[cur as usize];
+            if !n.disabled && n.interact.as_ref().and_then(|x| x.claim_keys.as_ref()).is_some_and(|f| f(ev)) {
+                return true;
+            }
+            cur = n.parent;
+        }
+        false
     }
 
     /// `on_key_down` do alvo até a raiz. `true` se alguém parou a propagação.

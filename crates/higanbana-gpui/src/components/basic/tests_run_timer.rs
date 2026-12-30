@@ -74,3 +74,18 @@ fn nao_usa_tween_e_nao_pede_frames_da_animacao() {
     with_cx(&mut anim, FocusInfo::default(), |cx| RunTimer::new(&s).render(cx));
     assert!(!anim.is_active(), "relógio usa wake, não o animador");
 }
+
+#[test]
+fn formato_e_passo_configuraveis() {
+    fn segundos(d: Duration) -> String {
+        format!("{} s", d.as_secs())
+    }
+    let mut s = RunTimerState::default();
+    s.start(Instant::now() - ms(2_050));
+    let (el, wake) = with_cx(&mut Animator::default(), FocusInfo::default(), |cx| {
+        let el = RunTimer::new(&s).format(segundos).tick(Duration::from_secs(1)).render(cx);
+        (el, cx.wake.map(|w| w - cx.now()))
+    });
+    assert!(matches!(&el.children[0].kind, crate::element::Kind::Text(t) if &**t == "2 s"));
+    assert_eq!(wake, Some(Duration::from_secs(1)), "sem décimos na tela, não acorda dez vezes por segundo");
+}

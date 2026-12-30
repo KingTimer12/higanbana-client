@@ -1,6 +1,7 @@
 //! TextArea (shadcn): texto de várias linhas com quebra, que cresce com o conteúdo
 //! entre `rows` e `max_rows` (depois rola), contador de caracteres, erro e envio por
 //! Ctrl+Enter (ou Enter, com `submit_on_enter`, e Shift+Enter quebra a linha).
+use crate::labels::labels;
 use super::style::{disabled_look, ring};
 use crate::color::Color;
 use crate::components::basic::Component;
@@ -138,7 +139,8 @@ where
         self
     }
 
-    /// Chamado com Ctrl+Enter (Cmd+Enter no macOS), com o texto atual.
+    /// Chamado com Ctrl+Enter (Cmd+Enter no macOS), com o texto atual. Com o foco aqui, vence um
+    /// atalho de `App::bind` com a mesma combinação.
     pub fn on_submit(mut self, f: impl Fn(&mut V, &str, &mut EventCx) + 'static) -> Self {
         self.submit = Some(Rc::new(f));
         self
@@ -202,7 +204,10 @@ where
         if let (Some(p), Kind::Flow(d)) = (self.placeholder, &mut field.kind) {
             d.placeholder = p;
         }
-        let field = attach_flow(field, self.lens, false, FlowHooks { change, key, link: None, max_chars: max });
+        let sends = key.is_some();
+        let field = attach_flow(field, self.lens, false, FlowHooks { change, key, link: None, max_chars: max })
+            // Quem declara `on_submit` espera o Ctrl+Enter, mesmo que a janela também o use.
+            .when(sends, |e| e.claim_keys(move |ev| is_submit_key(ev, on_enter)));
         let field = disabled_look(field, self.disabled);
         if !self.show_count {
             return div().w(self.width).flex_shrink_0().child(field);
@@ -210,7 +215,7 @@ where
         let n = self.state.char_count();
         let label = match max {
             Some(m) => format!("{n}/{m}"),
-            None => format!("{n} caracteres"),
+            None => (labels().chars)(n),
         };
         let over = max.is_some_and(|m| n >= m);
         div()

@@ -223,12 +223,10 @@ pub fn file_field(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Ga
     let d = &v.fields;
     let normal = FileField::new("ff", &d.cert, |v: &mut Gallery| &mut v.fields.cert)
         .placeholder("Nenhum arquivo")
-        .on_browse(|v: &mut Gallery, cx| {
+        .on_browse_async(|_: &mut Gallery, reply, _| {
             // O crate não abre diálogo nativo (decisão 4); o app usa rfd, como o Violet.
-            if let Some(path) = rfd::FileDialog::new().pick_file() {
-                v.fields.cert.set_text(path.to_string_lossy().into_owned());
-                cx.notify();
-            }
+            let picked = rfd::AsyncFileDialog::new().pick_file();
+            std::thread::spawn(move || reply.send(pollster::block_on(picked).map(|f| f.path().to_owned())));
         })
         .render(cx);
     let bad = FileField::new("ff-erro", &d.cert_bad, |v: &mut Gallery| &mut v.fields.cert_bad).invalid(true).render(cx);
