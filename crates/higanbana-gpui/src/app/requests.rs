@@ -55,6 +55,8 @@ impl<V: View> Runner<'_, V> {
             // Valor explícito do app: deixa de seguir o sistema.
             self.motion_follows_system = false;
             self.animator.set_reduce_motion(on);
+            self.tree.set_reduce_motion(on);
+            self.mark(Dirty::Repaint);
         }
         if !cx.keymap_ops.is_empty() {
             self.tree.keymap.apply(std::mem::take(&mut cx.keymap_ops));
@@ -81,6 +83,10 @@ impl<V: View> Runner<'_, V> {
         if cx.notified {
             self.mark(Dirty::Rebuild);
         }
+        if crate::live::take_pending() {
+            // Só um sinal mudou: os elementos ligados a ele se atualizam na pintura.
+            self.mark(Dirty::Repaint);
+        }
         true
     }
 
@@ -93,6 +99,13 @@ impl<V: View> Runner<'_, V> {
     /// Próximo instante em que o laço precisa acordar sem evento (`None` = dormir).
     pub(super) fn deadline(&self) -> Option<Instant> {
         [self.timers.next_deadline(), self.wake, self.blink, self.repaint].into_iter().flatten().min()
+    }
+
+    /// Próximo quadro dos movimentos resolvidos na pintura (só repinta).
+    pub(super) fn schedule_motion(&mut self, next: Option<Duration>, now: Instant) {
+        let Some(d) = next.filter(|_| !self.window_state.minimized) else { return };
+        let at = now + d.max(next_frame_delay(self.vsync, self.occluded));
+        self.repaint = Some(self.repaint.map_or(at, |r| r.min(at)));
     }
 
     /// Depois do `present`: agenda o próximo quadro de shader animado, cria os shaders

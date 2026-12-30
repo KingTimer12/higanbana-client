@@ -17,6 +17,7 @@ pub mod icon;
 pub mod gfx;
 pub mod input;
 pub mod layout;
+pub mod live;
 pub mod paint;
 pub mod rich;
 pub mod style;
@@ -35,6 +36,7 @@ pub use element::{
     MouseEvent, Overlay, PointerEvent, Side,
 };
 pub use icon::{icon, IconSet};
+pub use live::{live_text, Enter, Signal};
 pub use input::{Command, DragInfo, DragPayload, DropEvent, FileDragInfo, FileDropEvent, Key, KeyEvent, Keymap, Keystroke, KeystrokeError, DRAG_THRESHOLD};
 pub use text_input::{ClipboardItem, InputOutcome, TextInputState};
 pub use code::CodeEditorState;
@@ -52,7 +54,7 @@ pub mod prelude {
         auto, code_view, div, flow_view, icon, img, on_visible, overlay, polygon, pct, px, rgb, rgba, scroll, scroll_x, scroll_xy, text, text_field, Anchor, AnchorAlign, App, BackendKind,
         Color, CursorStyle, Easing, Element, EventCx, ImageData, ImageSource, Key, KeyEvent, MouseEvent, PointerEvent,
         RenderCx, Shader, Side, Styled, TextInputState, CodeEditorState, RichTextState, TextAreaState, Theme, Transition, View, WindowOptions, Decorations, HitKind,
-        WindowCommand, WindowState, IconSet, NavDirection, DragInfo, DropEvent,
+        WindowCommand, WindowState, IconSet, NavDirection, DragInfo, DropEvent, live_text, Enter, Signal,
     };
     pub use crate::params;
 }

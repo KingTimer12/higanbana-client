@@ -1,5 +1,5 @@
 //! Spinner (kit): ícone `loader` girando uma volta a cada 0,8 s (ease-in-out).
-//! Só agenda frames enquanto está na árvore.
+//! Gira só na pintura (a view não é reconstruída) e só enquanto está visível.
 use super::Component;
 use crate::anim::{Easing, Transition};
 use crate::color::Color;
@@ -42,9 +42,8 @@ impl<V: 'static> Spinner<V> {
 }
 
 impl<V: 'static> Component<V> for Spinner<V> {
-    fn render(self, cx: &mut RenderCx<'_, V>) -> Element<V> {
-        let turn = cx.animate_loop(self.id, TURN);
-        let e = icon(self.icon).size(self.size).rotate(turn);
+    fn render(self, _: &mut RenderCx<'_, V>) -> Element<V> {
+        let e = icon(self.icon).id(self.id).size(self.size).looping(TURN, |s, turn| s.rotate(turn));
         match self.color {
             Some(c) => e.text_color(c),
             None => e,

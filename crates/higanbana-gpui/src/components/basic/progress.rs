@@ -96,16 +96,17 @@ impl<V: 'static> Component<V> for Progress<V> {
     fn render(self, cx: &mut RenderCx<'_, V>) -> Element<V> {
         let c = self.color.unwrap_or(cx.theme().primary);
         if self.indeterminate {
-            let p = if cx.reduce_motion() { None } else { Some(cx.animate_loop(Self::fill_id(self.id), SWEEP)) };
-            let (left, w) = indeterminate_span(p);
+            let (left, w) = indeterminate_span(None);
             let (h, r) = (self.size.height(), self.size.height() / 2.0);
-            let fill = div().id(Self::fill_id(self.id)).absolute().top(0.0).left(crate::pct(left)).h_full().w(crate::pct(w)).rounded(r).bg(c);
+            let mut fill = div().id(Self::fill_id(self.id)).absolute().top(0.0).left(crate::pct(left)).h_full().w(crate::pct(w)).rounded(r).bg(c);
+            if !cx.reduce_motion() {
+                fill = fill.looping(SWEEP, |s, p| s.left(crate::pct(indeterminate_span(Some(p)).0)));
+            }
             return div().id(self.id).relative().w_full().h(h).rounded(r).overflow_hidden().bg(c.alpha(c.a * 0.2)).child(fill);
         }
         let target = if self.value.is_finite() { self.value.clamp(0.0, 100.0) } else { 0.0 };
-        let v = cx.animate(Self::fill_id(self.id), target, SLIDE);
         let (h, r) = (self.size.height(), self.size.height() / 2.0);
-        let fill = div().id(Self::fill_id(self.id)).absolute().top(0.0).left(0.0).h_full().w(crate::pct(v)).rounded(r).bg(c);
+        let fill = div().id(Self::fill_id(self.id)).absolute().top(0.0).left(0.0).h_full().w(crate::pct(target)).rounded(r).bg(c).transition(SLIDE);
         div().id(self.id).relative().w_full().h(h).rounded(r).bg(c.alpha(c.a * 0.2)).child(fill)
     }
 }

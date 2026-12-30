@@ -49,8 +49,13 @@ impl<V> Tree<V> {
         if let Some(f) = x.and_then(|x| x.focus_style.as_ref()).filter(|_| n.id.is_some() && n.id == self.focused) {
             s = Some(f(n.style.clone()));
         }
-        if let Some(f) = n.hover.as_ref().filter(|_| self.is_hovered(i)) {
-            s = Some(f(s.unwrap_or_else(|| n.style.clone())));
+        let Some(f) = n.hover.as_ref() else { return s };
+        let eased = n.motion.as_ref().filter(|m| m.hover.is_some());
+        let t = eased.map_or_else(|| if self.hover_on(i) { 1.0 } else { 0.0 }, |m| m.hover_t);
+        if t > 0.0 {
+            let from = s.unwrap_or_else(|| n.style.clone());
+            let to = f(from.clone());
+            s = Some(if t < 1.0 { crate::live::blend(&from, to, t, n.text.color) } else { to });
         }
         s
     }
@@ -68,7 +73,8 @@ impl<V> Tree<V> {
         }
         // Cor de texto vinda de um ancestral em hover sobrepõe a herdada.
         // Um elemento que define a própria cor zera a sobreposição (já está em `n.text`).
-        let text_color = match (state.is_some(), style.text.color, n.style.text.color) {
+        let live = state.is_some() || n.motion.as_ref().is_some_and(|m| m.recolors(&n.style));
+        let text_color = match (live, style.text.color, n.style.text.color) {
             (true, Some(c), _) => Some(c),
             (_, _, Some(_)) => None,
             _ => text_color,

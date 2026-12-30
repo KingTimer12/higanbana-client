@@ -13,6 +13,7 @@ mod hit_regions;
 #[cfg(test)]
 mod tests_scroll;
 mod icons;
+pub(crate) mod motion;
 mod scroll;
 pub(crate) mod scrollbar;
 mod visible;
@@ -81,6 +82,10 @@ pub struct Tree<V> {
     pub(crate) overlay_focus: Vec<focus_stack::Entry>,
     /// A reconstrução mudou o foco: o app renderiza de novo para mostrar.
     pub(crate) focus_moved: bool,
+    /// Tweens de movimento dos elementos (fora do `Animator` da view: não reconstroem).
+    pub(crate) motion: crate::anim::Animator,
+    /// Nós com movimento, em pré-ordem.
+    pub(crate) movers: Vec<u32>,
 }
 
 impl<V> Default for Tree<V> {
@@ -112,6 +117,8 @@ impl<V> Default for Tree<V> {
             overlay_focus: Vec::new(),
             focus_moved: false,
             scroll_rerender: false,
+            motion: Default::default(),
+            movers: Vec::new(),
         }
     }
 }
@@ -124,6 +131,7 @@ impl<V> Tree<V> {
     /// Troca a árvore de elementos e refaz o layout inteiro.
     pub fn rebuild(&mut self, root: Element<V>, base: &TextStyle, viewport: Size, measurer: &mut dyn TextMeasurer) {
         node::flatten(root, base, &mut self.nodes, &mut self.overlays);
+        self.index_motion();
         self.pressed = self.pressed.filter(|&p| (p as usize) < self.nodes.len());
         self.barrier = self.overlays.iter().rev().find(|o| o.spec.modal).map_or(0, |o| o.root as usize);
         self.sync_overlay_focus();

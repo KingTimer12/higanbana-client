@@ -62,6 +62,10 @@ pub(crate) struct Node<V> {
     pub hover: Option<HoverStyle>,
     pub on_click: Option<ClickHandler<V>>,
     pub interact: Option<Box<Interactivity<V>>>,
+    /// Movimento resolvido na pintura (hover com transição, entrada, laço, sinais).
+    pub motion: Option<Box<crate::live::Motion>>,
+    /// Um descendente acende com o hover deste nó (`hover_group`).
+    pub hover_group: bool,
     /// Este nó ou um ancestral está desabilitado.
     pub disabled: bool,
     pub parent: u32,
@@ -136,6 +140,8 @@ fn push<V>(e: Element<V>, parent: u32, inherited: &TextStyle, disabled: bool, ou
         hover: e.hover,
         on_click: e.on_click,
         interact: e.interact,
+        motion: e.motion,
+        hover_group: false,
         disabled,
         parent,
         end: index + 1,

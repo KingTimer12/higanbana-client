@@ -56,11 +56,12 @@ pub struct Element<V> {
     pub(crate) hover: Option<HoverStyle>,
     pub(crate) on_click: Option<ClickHandler<V>>,
     pub(crate) interact: Option<Box<Interactivity<V>>>,
+    pub(crate) motion: Option<Box<crate::live::Motion>>,
     pub(crate) children: Vec<Element<V>>,
 }
 
 pub(crate) fn element<V>(kind: Kind<V>, style: Style) -> Element<V> {
-    Element { kind, style, id: None, hover: None, on_click: None, interact: None, children: Vec::new() }
+    Element { kind, style, id: None, hover: None, on_click: None, interact: None, motion: None, children: Vec::new() }
 }
 
 /// Caixa flex vazia.

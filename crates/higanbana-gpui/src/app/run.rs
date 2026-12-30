@@ -11,6 +11,7 @@ use crate::gfx::{enumerate, BackendInfo, Context, DrawList, FontSpec, Window, Wi
 use crate::paint::{GpuCanvas, ImageCache, ShaderCache};
 use crate::style::TextStyle;
 use crate::theme::Theme;
+use crate::tree::motion::Moved;
 use crate::tree::Tree;
 use std::time::Instant;
 
@@ -136,6 +137,7 @@ pub(super) fn run<V: View>(mut app: App, options: WindowOptions, view: V) -> Res
     r.window_state = r.win.state();
     r.services.window.set(r.win.raw());
     r.animator.set_reduce_motion(app.reduce_motion.unwrap_or_else(crate::gfx::system_reduce_motion));
+    r.tree.set_reduce_motion(r.animator.reduce_motion());
     r.tree.keymap.apply(app.keymap_ops);
     loop {
         r.frame();
@@ -267,7 +269,9 @@ impl<V: View> Runner<'_, V> {
         for r in std::mem::take(&mut self.scrolls) {
             self.tree.apply_scroll(r);
         }
-        if self.dirty != Dirty::Repaint {
+        crate::live::take_pending();
+        let step = self.tree.run_motion(now, &mut measurer);
+        if self.dirty != Dirty::Repaint || step.moved > Moved::Paint {
             self.publish_regions();
         }
         self.dirty = Dirty::Clean;
@@ -306,6 +310,7 @@ impl<V: View> Runner<'_, V> {
         self.occluded = self.win.occluded();
         self.pool = Some(list.recycle());
         self.after_shaders(animated, missed, now);
+        self.schedule_motion(step.next, now);
         crate::paint::cache::end_frame();
     }
 }

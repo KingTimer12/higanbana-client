@@ -5,6 +5,8 @@ use crate::anim::Animator;
 use crate::components::Component;
 use crate::cx::FocusInfo;
 use crate::layout::tests::build;
+use crate::layout::FakeMeasurer;
+use std::time::{Duration, Instant};
 use crate::prelude::*;
 use crate::style::Styled;
 
@@ -43,13 +45,16 @@ fn progress_sizes_match_kit() {
 fn spinner_requests_frames_only_when_rendered() {
     let mut anim = Animator::default();
     anim.begin();
-    with_cx(&mut anim, FocusInfo::default(), |cx| Spinner::new("s").render(cx));
-    assert!(anim.is_active(), "girando agenda frames");
-    anim.end();
-    anim.begin();
-    anim.end();
-    anim.begin();
-    assert!(!anim.is_active(), "fora da árvore para de agendar");
+    let e = with_cx(&mut anim, FocusInfo::default(), |cx| Spinner::new("s").render(cx));
+    assert!(!anim.is_active(), "a view não é reconstruída para girar");
+    let t0 = Instant::now();
+    let mut t = build(div().child(e), 100.0, 100.0);
+    assert_eq!(t.run_motion(t0, &mut FakeMeasurer).next, Some(Duration::ZERO), "girando pede pinturas");
+    t.run_motion(t0 + Duration::from_millis(400), &mut FakeMeasurer);
+    let i = t.find("s").unwrap();
+    assert!((t.nodes[i].style.rotate - 0.5).abs() < 0.01, "meia volta na metade do tempo");
+    let mut t = build::<V>(div(), 100.0, 100.0);
+    assert_eq!(t.run_motion(t0, &mut FakeMeasurer).next, None, "fora da árvore para");
 }
 
 #[test]
@@ -76,14 +81,17 @@ fn indeterminate_anima_em_laco_e_ignora_value() {
     let mut anim = Animator::default();
     anim.begin();
     let e = with_cx(&mut anim, FocusInfo::default(), |cx| Progress::new("p").value(80.0).indeterminate().render(cx));
-    assert!(anim.is_active(), "barra deslizante agenda frames");
-    let t = build(div().w(200.0).child(e), 300.0, 100.0);
+    assert!(!anim.is_active(), "a view não é reconstruída para deslizar");
+    let mut t = build(div().w(200.0).child(e), 300.0, 100.0);
+    let t0 = Instant::now();
+    let x = |t: &crate::Tree<V>| t.rect(t.find(Progress::<V>::fill_id("p")).unwrap()).origin.x;
+    t.run_motion(t0, &mut FakeMeasurer);
+    let start = x(&t);
+    assert_eq!(start, -200.0 * INDETERMINATE_WIDTH / 100.0, "entra pela esquerda");
+    // Ainda fora do trilho: o recorte é do pai, então os quadros continuam vindo.
+    assert!(t.run_motion(t0 + Duration::from_millis(600), &mut FakeMeasurer).next.is_some());
+    assert!(x(&t) > start);
     assert_eq!(t.rect(t.find(Progress::<V>::fill_id("p")).unwrap()).size.width, 200.0 * INDETERMINATE_WIDTH / 100.0);
-    anim.end();
-    anim.begin();
-    anim.end();
-    anim.begin();
-    assert!(!anim.is_active(), "fora da árvore para de agendar");
 }
 
 #[test]

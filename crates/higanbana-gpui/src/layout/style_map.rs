@@ -44,6 +44,11 @@ fn justify(j: Justify) -> ts::JustifyContent {
 }
 
 /// Mapeia o estilo; `scrollbar_width` fica 0 (barra é desenhada por cima).
+/// Os dois estilos dão o mesmo layout (mudou só o visual)?
+pub(crate) fn same_layout(a: &Style, b: &Style) -> bool {
+    a.overflow == b.overflow && to_taffy(a) == to_taffy(b)
+}
+
 pub(crate) fn to_taffy(s: &Style) -> ts::Style {
     let overflow = match s.overflow {
         Overflow::Visible => ts::Overflow::Visible,
