@@ -1,4 +1,5 @@
 //! Contexto de `View::render`: tema, backends, foco e animações.
+use super::Read;
 use crate::anim::{Animatable, Animator, Transition};
 use crate::element::ElementId;
 use crate::gfx::{BackendInfo, BackendKind, Stats, Waker, WindowState};
@@ -49,12 +50,19 @@ pub struct RenderCx<'a, V: ?Sized> {
     pub(crate) file_drag: Option<crate::input::FileDragInfo>,
     /// Rolagens pedidas no render (aplicadas depois do layout deste frame).
     pub(crate) scroll_requests: Vec<super::ScrollRequest>,
+    /// Subárvores guardadas da última reconstrução (`memo`).
+    pub(crate) memos: std::rc::Rc<crate::tree::memo::MemoTable>,
+    pub(crate) memo_used: Vec<ElementId>,
+    /// Memos em montagem, do mais externo ao mais interno.
+    pub(crate) recordings: std::cell::RefCell<Vec<super::Recording>>,
+    /// Muda a cada troca de tema (ou passo do cross-fade).
+    pub(crate) theme_rev: u64,
     pub(crate) _view: PhantomData<fn(&mut V)>,
 }
 
 impl<'a, V: ?Sized> RenderCx<'a, V> {
     pub fn new(theme: &'a Theme, backend: BackendKind, backends: &'a [BackendInfo], stats: Stats, animator: &'a mut Animator) -> Self {
-        Self { theme, backend, backends, stats, focus: FocusInfo::default(), now: Instant::now(), system_dark: false, animator, wake: None, window: WindowState::default(), viewport: crate::geometry::Size::default(), scale: 1.0, waker: Waker::noop(), tasks: Vec::new(), scroll_view: Vec::new(), scroll_xy: Vec::new(), bounds: Vec::new(), hovered: Vec::new(), drag: None, file_drag: None, scroll_requests: Vec::new(), scroll: Vec::new(), _view: PhantomData }
+        Self { theme, backend, backends, stats, focus: FocusInfo::default(), now: Instant::now(), system_dark: false, animator, wake: None, window: WindowState::default(), viewport: crate::geometry::Size::default(), scale: 1.0, waker: Waker::noop(), tasks: Vec::new(), scroll_view: Vec::new(), scroll_xy: Vec::new(), bounds: Vec::new(), hovered: Vec::new(), drag: None, file_drag: None, scroll_requests: Vec::new(), scroll: Vec::new(), memos: Default::default(), memo_used: Vec::new(), recordings: Default::default(), theme_rev: 0, _view: PhantomData }
     }
 
     pub(crate) fn with_focus(mut self, focus: FocusInfo) -> Self {
@@ -73,6 +81,7 @@ impl<'a, V: ?Sized> RenderCx<'a, V> {
         self.bounds = tree.tracked_bounds();
         self.hovered = tree.hovered_ids();
         self.viewport = viewport;
+        self.memos = tree.memos.clone();
     }
 
     /// Acorda o app de outra thread (ex.: `video::Player` com quadro novo).
@@ -89,6 +98,7 @@ impl<'a, V: ?Sized> RenderCx<'a, V> {
     where
         V: Sized + 'static,
     {
+        self.volatile();
         let req = super::task::request(work, done);
         let id = req.id;
         self.tasks.push(req);
@@ -98,80 +108,123 @@ impl<'a, V: ?Sized> RenderCx<'a, V> {
     /// Deslocamento do contêiner de rolagem `id` no último layout.
     pub fn scroll_offset(&self, id: impl Into<ElementId>) -> f32 {
         let id = id.into();
-        self.scroll.iter().find(|s| s.0 == id).map_or(0.0, |s| s.1)
+        let v = self.raw_scroll(id).0;
+        self.read(|| Read::Scroll(id, v));
+        v
     }
 
     /// Rola o contêiner `id` para `offset` depois do layout deste frame (ex.: voltar
     /// à posição salva ao reabrir uma tela). Preso ao máximo.
     pub fn scroll_to(&mut self, id: impl Into<ElementId>, offset: f32) {
+        self.volatile();
         self.scroll_requests.push(super::ScrollRequest::To(id.into(), offset));
     }
 
     /// O mouse está sobre o elemento `id` (que precisa de `on_hover`; um handler
     /// que só chama `cx.notify()` basta para reconstruir na entrada e na saída).
     pub fn is_hovered(&self, id: impl Into<ElementId>) -> bool {
-        self.hovered.contains(&id.into())
+        let id = id.into();
+        let v = self.hovered.contains(&id);
+        self.read(|| Read::Hovered(id, v));
+        v
     }
 
     /// Arraste em curso (`draggable` passou do limiar): payload, posição do mouse e o
     /// alvo que aceita sob ele. Desenhe o preview com `overlay(Anchor::at(d.position), ..)`
     /// e destaque `d.over`. Durante o arraste a view é reconstruída a cada movimento.
     pub fn drag(&self) -> Option<&crate::input::DragInfo> {
+        self.volatile();
         self.drag.as_ref()
     }
 
     /// Arquivos do SO sendo arrastados sobre a janela: caminhos, posição e o alvo com
     /// `on_file_drop` sob o ponteiro (destaque `over == Some(id)`).
     pub fn file_drag(&self) -> Option<&crate::input::FileDragInfo> {
+        self.volatile();
         self.file_drag.as_ref()
     }
 
     /// Caixa do elemento `id` (marcado com `track_bounds`) no último layout.
     pub fn bounds(&self, id: impl Into<ElementId>) -> Option<crate::geometry::Rect> {
         let id = id.into();
-        self.bounds.iter().find(|s| s.0 == id).map(|s| s.1)
+        let v = self.raw_bounds(id);
+        self.read(|| Read::Bounds(id, v));
+        v
     }
 
     /// Comprimento visível do contêiner de rolagem `id` no eixo que rola (largura em
     /// `scroll_x`, altura em `scroll` e `scroll_xy`) no último layout.
     pub fn scroll_view(&self, id: impl Into<ElementId>) -> Option<f32> {
         let id = id.into();
-        self.scroll_view.iter().find(|s| s.0 == id).map(|s| s.1)
+        self.read_scroll_view(id).map(|s| s.0)
     }
 
     /// Tamanho visível (largura e altura) do contêiner de rolagem `id` no último layout.
     pub fn scroll_view_size(&self, id: impl Into<ElementId>) -> Option<crate::geometry::Size> {
         let id = id.into();
-        self.scroll_view.iter().find(|s| s.0 == id).map(|s| s.2)
+        self.read_scroll_view(id).map(|s| s.1)
     }
 
     /// Deslocamento `(x, y)` do contêiner `scroll_xy` `id` no último layout (zero se não
     /// for `scroll_xy`; nos de um eixo use `scroll_offset`).
     pub fn scroll_offset_xy(&self, id: impl Into<ElementId>) -> crate::geometry::Point {
         let id = id.into();
-        self.scroll_xy.iter().find(|s| s.0 == id).map_or(crate::geometry::Point::default(), |s| s.1)
+        self.read_scroll_xy(id).0
     }
 
     /// Rolagem máxima `(x, y)` do contêiner `scroll_xy` `id` no último layout.
     pub fn scroll_max_xy(&self, id: impl Into<ElementId>) -> crate::geometry::Point {
         let id = id.into();
-        self.scroll_xy.iter().find(|s| s.0 == id).map_or(crate::geometry::Point::default(), |s| s.2)
+        self.read_scroll_xy(id).1
     }
 
     /// Como `scroll_to`, nos dois eixos de um `scroll_xy`.
     pub fn scroll_to_xy(&mut self, id: impl Into<ElementId>, offset: crate::geometry::Point) {
+        self.volatile();
         self.scroll_requests.push(super::ScrollRequest::ToXY(id.into(), offset));
     }
 
     /// Rolagem máxima do contêiner `id` no último layout (0 = não rola).
     pub fn scroll_max(&self, id: impl Into<ElementId>) -> f32 {
         let id = id.into();
-        self.scroll.iter().find(|s| s.0 == id).map_or(0.0, |s| s.2)
+        let v = self.raw_scroll(id).1;
+        self.read(|| Read::ScrollMax(id, v));
+        v
+    }
+
+    /// `(deslocamento, máximo)` sem anotar a leitura.
+    pub(crate) fn raw_scroll(&self, id: ElementId) -> (f32, f32) {
+        self.scroll.iter().find(|s| s.0 == id).map_or((0.0, 0.0), |s| (s.1, s.2))
+    }
+
+    pub(crate) fn raw_scroll_view(&self, id: ElementId) -> Option<(f32, crate::geometry::Size)> {
+        self.scroll_view.iter().find(|s| s.0 == id).map(|s| (s.1, s.2))
+    }
+
+    pub(crate) fn raw_scroll_xy(&self, id: ElementId) -> (crate::geometry::Point, crate::geometry::Point) {
+        self.scroll_xy.iter().find(|s| s.0 == id).map_or(Default::default(), |s| (s.1, s.2))
+    }
+
+    pub(crate) fn raw_bounds(&self, id: ElementId) -> Option<crate::geometry::Rect> {
+        self.bounds.iter().find(|s| s.0 == id).map(|s| s.1)
+    }
+
+    fn read_scroll_view(&self, id: ElementId) -> Option<(f32, crate::geometry::Size)> {
+        let v = self.raw_scroll_view(id);
+        self.read(|| Read::ScrollView(id, v));
+        v
+    }
+
+    fn read_scroll_xy(&self, id: ElementId) -> (crate::geometry::Point, crate::geometry::Point) {
+        let v = self.raw_scroll_xy(id);
+        self.read(|| Read::ScrollXy(id, v));
+        v
     }
 
     /// Maximizada, fullscreen, com foco...
     /// Tamanho da área cliente em pixels lógicos (layout que depende da janela).
     pub fn viewport(&self) -> crate::geometry::Size {
+        self.read(|| Read::Viewport(self.viewport));
         self.viewport
     }
 
@@ -181,6 +234,7 @@ impl<'a, V: ?Sized> RenderCx<'a, V> {
     }
 
     pub fn window_state(&self) -> WindowState {
+        self.read(|| Read::Window(self.window));
         self.window
     }
 
@@ -205,49 +259,64 @@ impl<'a, V: ?Sized> RenderCx<'a, V> {
 
     /// Estatísticas do último frame.
     pub fn stats(&self) -> Stats {
+        self.volatile();
         self.stats
     }
 
     /// Instante deste render (o mesmo para todas as animações do frame).
     pub fn now(&self) -> Instant {
+        self.volatile();
         self.now
     }
 
     /// O elemento `id` tem o foco?
     pub fn is_focused(&self, id: impl Into<ElementId>) -> bool {
-        self.focus.focused == Some(id.into())
+        let id = id.into();
+        let v = self.focus.focused == Some(id);
+        self.read(|| Read::Focused(id, v));
+        v
     }
 
     /// Foco atual e se o anel de foco deve aparecer (navegação por teclado).
     pub fn focus(&self) -> FocusInfo {
+        self.read(|| Read::Focus(self.focus));
         self.focus
     }
 
     /// Valor animado de `key` rumo a `target`; a primeira consulta já devolve `target`.
     /// Enquanto anima, o app reconstrói a cada frame; depois volta a dormir.
     pub fn animate(&mut self, key: impl Into<ElementId>, target: f32, transition: Transition) -> f32 {
-        self.animator.value(key.into(), target, target, transition, self.now)
+        self.tween(key.into(), target, target, transition)
     }
 
     /// Como `animate`, mas a primeira consulta parte de `from` (animação de entrada).
     pub fn animate_from(&mut self, key: impl Into<ElementId>, from: f32, target: f32, transition: Transition) -> f32 {
-        self.animator.value(key.into(), from, target, transition, self.now)
+        self.tween(key.into(), from, target, transition)
     }
 
     /// `animate` para cor, ponto, tamanho ou retângulo.
     pub fn animate_value<T: Animatable>(&mut self, key: impl Into<ElementId>, target: T, transition: Transition) -> T {
-        self.animator.animate(key.into(), target, target, transition, self.now)
+        self.tween(key.into(), target, target, transition)
     }
 
     /// `animate_from` para qualquer `Animatable`.
     pub fn animate_value_from<T: Animatable>(&mut self, key: impl Into<ElementId>, from: T, target: T, transition: Transition) -> T {
-        self.animator.animate(key.into(), from, target, transition, self.now)
+        self.tween(key.into(), from, target, transition)
+    }
+
+    fn tween<T: Animatable>(&mut self, key: ElementId, from: T, target: T, transition: Transition) -> T {
+        let v = self.animator.animate(key, from, target, transition, self.now);
+        self.read_tween(key);
+        v
     }
 
     /// Presença 0..1 de algo que aparece/some (entra de 0, sai animando até 0).
     /// `None` = não renderizar (invisível e saída concluída).
     pub fn presence(&mut self, key: impl Into<ElementId>, visible: bool, transition: Transition) -> Option<f32> {
-        self.animator.presence(key.into(), visible, transition, self.now)
+        let key = key.into();
+        let v = self.animator.presence(key, visible, transition, self.now);
+        self.read_tween(key);
+        v
     }
 
     /// Progresso 0..1 que se repete para sempre (spinners, pulsos). Força `Repeat::Forever`;
@@ -255,7 +324,7 @@ impl<'a, V: ?Sized> RenderCx<'a, V> {
     /// `reduce_motion` fica parado em 1.0 e não pede frames.
     pub fn animate_loop(&mut self, key: impl Into<ElementId>, transition: Transition) -> f32 {
         let t = transition.repeat(crate::anim::Repeat::Forever);
-        self.animator.value(key.into(), 0.0, 1.0, t, self.now)
+        self.tween(key.into(), 0.0, 1.0, t)
     }
 
     /// Tamanho de `text` numa linha em `size` px lógicos (peso 400), com o medidor do
@@ -272,6 +341,7 @@ impl<'a, V: ?Sized> RenderCx<'a, V> {
 
     /// Reconstrói de novo depois de `delay` (ex.: relógio, piscar algo).
     pub fn request_redraw_in(&mut self, delay: Duration) {
+        self.volatile();
         let at = self.now + delay;
         self.wake = Some(self.wake.map_or(at, |w| w.min(at)));
     }

@@ -13,7 +13,8 @@ impl<V> Tree<V> {
     /// Refaz o layout dos mesmos nós (ex.: redimensionamento).
     pub fn relayout(&mut self, viewport: Size, measurer: &mut dyn TextMeasurer) {
         self.viewport = viewport;
-        self.engine.compute(&self.nodes, viewport, measurer);
+        let kept = std::mem::take(&mut self.kept);
+        self.engine.compute(&self.nodes, viewport, &kept, measurer);
         self.measure_fields(measurer);
         self.measure_code(measurer);
         self.layout_flows(measurer);
@@ -36,8 +37,12 @@ impl<V> Tree<V> {
             let n = &self.nodes[i];
             let (NodeKind::Text(s), Some(lines), true) = (&n.kind, n.text.max_lines, n.text.wrap) else { continue };
             let w = self.engine.layout(i).size.width + 0.5;
-            let shown = crate::layout::clamp_text(&mut self.engine.cache, measurer, s, &n.text, w, lines).map(String::into_boxed_str);
+            if w == n.shown_w {
+                continue;
+            }
+            let shown = crate::layout::clamp_text(&mut self.engine.cache, measurer, s, &n.text, w, lines);
             self.nodes[i].shown = shown;
+            self.nodes[i].shown_w = w;
         }
     }
 

@@ -67,6 +67,8 @@ pub(super) struct Runner<'c, V> {
     pub text_secret: bool,
     /// O movimento reduzido acompanha o sistema (o app não fixou um valor).
     pub motion_follows_system: bool,
+    /// Muda a cada troca de tema (invalida `cx.memo`).
+    pub theme_rev: u64,
     /// Último tema escuro do sistema conhecido (`cx.system_dark()`).
     pub system_dark: bool,
     /// Par (claro, escuro) seguido quando o tema do sistema muda (`App::system_theme`).
@@ -130,6 +132,7 @@ pub(super) fn run<V: View>(mut app: App, options: WindowOptions, view: V) -> Res
         regions: Vec::new(),
         text_secret: false,
         motion_follows_system: app.reduce_motion.is_none(),
+        theme_rev: 0,
         system_dark,
         system_theme: app.system_theme,
         theme_fade: Default::default(),
@@ -184,6 +187,8 @@ impl<V: View> Runner<'_, V> {
         cx.now = now;
         cx.system_dark = self.system_dark;
         cx.window = self.window_state;
+        cx.memos = self.tree.memos.clone();
+        cx.theme_rev = self.theme_rev;
         cx.viewport = self.viewport;
         cx.scale = self.scale;
         cx.waker = self.win.waker();
@@ -228,6 +233,7 @@ impl<V: View> Runner<'_, V> {
         if let Some(theme) = self.theme_fade.step(&mut self.animator, now) {
             self.services.family.set(theme.typography.family);
             self.theme = theme;
+            self.theme_rev += 1;
         }
     }
 

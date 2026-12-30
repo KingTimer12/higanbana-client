@@ -2,6 +2,7 @@
 //! Overlays viram raízes extras depois da árvore principal (por cima dela).
 use crate::element::{ClickHandler, CodeData, Element, ElementId, FieldData, FlowData, HoverStyle, ImageSource, Interactivity, Kind, OverlaySpec};
 use crate::geometry::Rect;
+use super::memo::{inherit, MemoPass, MemoSpec, Plan};
 use crate::style::{Style, TextStyle};
 use std::borrow::Cow;
 
@@ -85,6 +86,8 @@ pub(crate) struct Node<V> {
     pub paint_scale: f32,
     /// Texto cortado pelo `line_clamp` (pintado no lugar do original).
     pub shown: Option<Box<str>>,
+    /// Largura para a qual `shown` foi calculado (`NaN` = refazer).
+    pub shown_w: f32,
 }
 
 /// Raiz de overlay: índice do nó e a configuração.
@@ -97,28 +100,54 @@ type Deferred<V> = Vec<Option<(Box<OverlaySpec<V>>, Element<V>, TextStyle)>>;
 
 /// Achata `root` em `out` e os overlays encontrados (em qualquer profundidade) em
 /// raízes extras. Reaproveita a capacidade dos Vecs entre frames.
-pub(crate) fn flatten<V>(root: Element<V>, base: &TextStyle, out: &mut Vec<Node<V>>, overlays: &mut Vec<OverlayRoot<V>>) {
+pub(crate) fn flatten<V>(root: Element<V>, base: &TextStyle, out: &mut Vec<Node<V>>, overlays: &mut Vec<OverlayRoot<V>>, memo: &mut MemoPass<V>) {
     out.clear();
     overlays.clear();
     let mut deferred = Deferred::new();
-    push(root, NO_PARENT, base, false, out, &mut deferred);
+    push(root, NO_PARENT, base, false, out, &mut deferred, memo);
     let mut k = 0;
     // Overlays aninhados em overlays entram no fim da fila: ficam por cima.
     while k < deferred.len() {
         let (spec, content, text) = deferred[k].take().expect("cada overlay é visitado uma vez");
         overlays.push(OverlayRoot { root: out.len() as u32, spec });
-        push(content, NO_PARENT, &text, false, out, &mut deferred);
+        push(content, NO_PARENT, &text, false, out, &mut deferred, memo);
         k += 1;
     }
 }
 
-fn push<V>(e: Element<V>, parent: u32, inherited: &TextStyle, disabled: bool, out: &mut Vec<Node<V>>, deferred: &mut Deferred<V>) {
+#[allow(clippy::too_many_arguments)]
+fn push_memo<V>(spec: MemoSpec, content: Option<Element<V>>, parent: u32, inherited: &TextStyle, disabled: bool, out: &mut Vec<Node<V>>, deferred: &mut Deferred<V>, memo: &mut MemoPass<V>) {
+    let Some(content) = content else {
+        let range = memo.reuse(spec.id, parent, out);
+        debug_assert!(range.is_some(), "cx.memo: subárvore guardada sumiu");
+        // Texto herdado novo muda medidas: o layout confere o trecho todo.
+        if range.is_some_and(|r| inherit(out, r, inherited, disabled)) {
+            memo.kept.pop();
+        }
+        return;
+    };
+    let (start, overlays, mark) = (out.len(), deferred.len(), memo.mark());
+    push(content, parent, inherited, disabled, out, deferred, memo);
+    // Overlay mora fora da subárvore: enquanto houver um aberto, monta de novo.
+    if let Plan::Keep(reads) = &spec.plan
+        && deferred.len() == overlays
+        && out.len() > start
+    {
+        memo.keep(&spec, reads.clone(), start, out.len(), mark);
+    }
+}
+
+fn push<V>(e: Element<V>, parent: u32, inherited: &TextStyle, disabled: bool, out: &mut Vec<Node<V>>, deferred: &mut Deferred<V>, memo: &mut MemoPass<V>) {
     let kind = match e.kind {
         Kind::Overlay(spec) => {
             if let Some(content) = e.children.into_iter().next() {
                 deferred.push(Some((spec, content, inherited.clone())));
             }
             return;
+        }
+        Kind::Memo(spec) => {
+            debug_assert!(e.style == Style::default() && e.children.len() <= 1 && e.id.is_none(), "cx.memo: envolva o resultado num div() para dar estilo ou filhos");
+            return push_memo(*spec, e.children.into_iter().next(), parent, inherited, disabled, out, deferred, memo);
         }
         Kind::Div => NodeKind::Div,
         Kind::Text(s) => NodeKind::Text(s),
@@ -152,12 +181,13 @@ fn push<V>(e: Element<V>, parent: u32, inherited: &TextStyle, disabled: bool, ou
         scroll_max_x: 0.0,
         paint_scale: 1.0,
         shown: None,
+        shown_w: f32::NAN,
     });
     if !e.children.is_empty() {
         // Clona o estilo herdado só uma vez por pai com filhos.
         let inherited = out[index as usize].text.clone();
         for child in e.children {
-            push(child, index, &inherited, disabled, out, deferred);
+            push(child, index, &inherited, disabled, out, deferred, memo);
         }
     }
     out[index as usize].end = out.len() as u32;

@@ -34,6 +34,7 @@ impl<V: View> Runner<'_, V> {
             self.theme_fade.cancel();
             self.services.family.set(theme.typography.family);
             self.theme = theme;
+            self.theme_rev += 1;
         }
         if let Some((light, dark)) = cx.system_theme.take() {
             let to = if self.system_dark { dark.clone() } else { light.clone() };

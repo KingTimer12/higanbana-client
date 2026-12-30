@@ -4,9 +4,12 @@ pub(crate) mod code;
 pub(crate) mod flow;
 mod overlay;
 mod focus_stack;
+pub(crate) mod memo;
 mod relayout;
 #[cfg(test)]
 mod tests_transform;
+#[cfg(test)]
+mod tests_memo;
 #[cfg(test)]
 mod tests_hit_regions;
 mod hit_regions;
@@ -84,6 +87,14 @@ pub struct Tree<V> {
     pub(crate) focus_moved: bool,
     /// Tweens de movimento dos elementos (fora do `Animator` da view: não reconstroem).
     pub(crate) motion: crate::anim::Animator,
+    /// Subárvores que podem ser reaproveitadas na próxima reconstrução.
+    pub(crate) memos: std::rc::Rc<memo::MemoTable>,
+    /// Trechos iguais aos da árvore anterior (consumido pelo próximo layout).
+    pub(crate) kept: Vec<memo::Kept>,
+    /// Nós que a última reconstrução trouxe prontos (`cx.memo`).
+    pub(crate) reused: u32,
+    /// Memória dos nós da árvore anterior.
+    spare: Vec<Node<V>>,
     /// Nós com movimento, em pré-ordem.
     pub(crate) movers: Vec<u32>,
 }
@@ -118,6 +129,10 @@ impl<V> Default for Tree<V> {
             focus_moved: false,
             scroll_rerender: false,
             motion: Default::default(),
+            memos: Default::default(),
+            kept: Vec::new(),
+            reused: 0,
+            spare: Vec::new(),
             movers: Vec::new(),
         }
     }
@@ -130,7 +145,13 @@ impl<V> Tree<V> {
 
     /// Troca a árvore de elementos e refaz o layout inteiro.
     pub fn rebuild(&mut self, root: Element<V>, base: &TextStyle, viewport: Size, measurer: &mut dyn TextMeasurer) {
-        node::flatten(root, base, &mut self.nodes, &mut self.overlays);
+        let mut pass = memo::MemoPass::new(std::mem::replace(&mut self.nodes, std::mem::take(&mut self.spare)), std::mem::take(&mut self.memos));
+        node::flatten(root, base, &mut self.nodes, &mut self.overlays, &mut pass);
+        let memo::MemoPass { old, table, kept, .. } = pass;
+        self.spare = old.finish();
+        self.memos = std::rc::Rc::new(table);
+        self.reused = kept.iter().map(|k| k.len).sum();
+        self.kept = kept;
         self.index_motion();
         self.pressed = self.pressed.filter(|&p| (p as usize) < self.nodes.len());
         self.barrier = self.overlays.iter().rev().find(|o| o.spec.modal).map_or(0, |o| o.root as usize);
@@ -141,6 +162,9 @@ impl<V> Tree<V> {
     /// Esquece medidas de texto (mudou DPI ou fonte).
     pub fn clear_measure_cache(&mut self) {
         self.engine.invalidate();
+        for n in &mut self.nodes {
+            n.shown_w = f32::NAN;
+        }
     }
 
     pub fn len(&self) -> usize {

@@ -46,6 +46,8 @@ const MAX_ENTRIES: usize = 4096;
 pub struct MeasureCache {
     map: HashMap<u64, Size, BuildHasherDefault<Fnv>>,
     misses: u32,
+    /// Textos já cortados pelo `line_clamp` (`None` = coube inteiro).
+    clamps: HashMap<u64, Option<Box<str>>, BuildHasherDefault<Fnv>>,
     /// Layout de parágrafos da text area / editor rico, pelo conteúdo e largura.
     pub(crate) flow: HashMap<u64, std::rc::Rc<crate::rich::layout::ParaLayout>, BuildHasherDefault<Fnv>>,
 }
@@ -78,6 +80,7 @@ impl MeasureCache {
     pub fn clear(&mut self) {
         self.map.clear();
         self.flow.clear();
+        self.clamps.clear();
     }
 
     pub(crate) fn put_flow(&mut self, key: u64, l: std::rc::Rc<crate::rich::layout::ParaLayout>) {
@@ -99,8 +102,21 @@ pub(crate) fn line_height(cache: &mut MeasureCache, m: &mut dyn TextMeasurer, st
 }
 
 /// Texto cortado para caber em `lines` linhas de largura `w`, terminando em "…".
-/// `None` quando já cabe. Busca binária no número de caracteres (medidas em cache).
-pub(crate) fn clamp_text(cache: &mut MeasureCache, m: &mut dyn TextMeasurer, text: &str, style: &TextStyle, w: f32, lines: u32) -> Option<String> {
+/// `None` quando já cabe. O resultado fica em cache; fora dele, busca binária no número de caracteres.
+pub(crate) fn clamp_text(cache: &mut MeasureCache, m: &mut dyn TextMeasurer, text: &str, style: &TextStyle, w: f32, lines: u32) -> Option<Box<str>> {
+    let k = key(text, style, Some(w)) ^ u64::from(lines).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    if let Some(s) = cache.clamps.get(&k) {
+        return s.clone();
+    }
+    let cut = cut_text(cache, m, text, style, w, lines).map(String::into_boxed_str);
+    if cache.clamps.len() >= MAX_ENTRIES {
+        cache.clamps.clear();
+    }
+    cache.clamps.insert(k, cut.clone());
+    cut
+}
+
+fn cut_text(cache: &mut MeasureCache, m: &mut dyn TextMeasurer, text: &str, style: &TextStyle, w: f32, lines: u32) -> Option<String> {
     let limit = line_height(cache, m, style) * lines as f32 + 0.5;
     if cache.measure(m, text, style, Some(w)).height <= limit {
         return None;

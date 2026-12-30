@@ -1,5 +1,6 @@
 //! Contextos entregues à view: de render (leitura, animação) e de evento (pedidos ao app).
 mod event;
+mod memo;
 mod render;
 mod timer;
 mod mailbox;
@@ -16,6 +17,8 @@ pub use mailbox::{Inbox, Mailbox};
 pub(crate) use mailbox::inbox;
 
 pub(crate) use event::FocusRequest;
+pub use memo::memo_key;
+pub(crate) use memo::{Read, Recording};
 pub use event::{EventCx, ScrollRequest};
 pub use render::{FocusInfo, RenderCx};
 pub use task::{TaskId, Tasks};

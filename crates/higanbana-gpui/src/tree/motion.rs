@@ -41,6 +41,9 @@ impl<V> Tree<V> {
     /// Depois de achatar: lista quem tem movimento e acha os grupos de hover.
     pub(super) fn index_motion(&mut self) {
         self.movers.clear();
+        for n in &mut self.nodes {
+            n.hover_group = false;
+        }
         self.movers.extend(self.nodes.iter().enumerate().filter(|(_, n)| n.motion.is_some()).map(|(i, _)| i as u32));
         for k in 0..self.movers.len() {
             let i = self.movers[k] as usize;
@@ -195,6 +198,7 @@ impl<V> Tree<V> {
                 *s = new.into();
             }
         }
+        self.nodes[i].shown_w = f32::NAN;
         changed
     }
 }

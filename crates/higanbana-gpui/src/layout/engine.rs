@@ -6,6 +6,7 @@
 use super::measure::{Fnv, MeasureCache, TextMeasurer};
 use super::style_map::to_taffy;
 use crate::geometry::Size;
+use crate::tree::memo::Kept;
 use crate::tree::node::{children, Node, NodeKind};
 use std::hash::{Hash, Hasher};
 use taffy::{AvailableSpace, NodeId, TaffyTree};
@@ -16,6 +17,42 @@ struct Shape {
     parent: u32,
     end: u32,
     div: bool,
+}
+
+/// Percorre os trechos reaproveitados junto com os índices novos (em qualquer sentido).
+struct Skip {
+    ranges: Vec<Kept>,
+    at: usize,
+}
+
+impl Skip {
+    fn new<'k>(kept: impl Iterator<Item = &'k Kept>) -> Self {
+        let mut ranges: Vec<Kept> = kept.copied().collect();
+        ranges.sort_unstable_by_key(|k| k.new);
+        Skip { ranges, at: 0 }
+    }
+
+    fn find(&mut self, i: usize) -> Option<Kept> {
+        let holds = |k: &Kept| (k.new as usize..(k.new + k.len) as usize).contains(&i);
+        if let Some(k) = self.ranges.get(self.at).filter(|k| holds(k)) {
+            return Some(*k);
+        }
+        self.at = self.ranges.partition_point(|k| (k.new + k.len) as usize <= i);
+        self.ranges.get(self.at).filter(|k| holds(k)).copied()
+    }
+
+    /// Índice antigo de `i`, dentro de um trecho mas sem contar a raiz dele.
+    fn source(&mut self, i: usize) -> Option<usize> {
+        self.find(i).filter(|k| k.new as usize != i).map(|k| i - k.new as usize + k.old as usize)
+    }
+
+    fn root(&mut self, i: usize) -> Option<usize> {
+        self.find(i).filter(|k| k.new as usize == i).map(|k| k.old as usize)
+    }
+
+    fn contains(&mut self, i: usize) -> bool {
+        self.source(i).is_some()
+    }
 }
 
 /// Dono do `TaffyTree`: a alocação é reaproveitada entre frames.
@@ -129,7 +166,7 @@ impl LayoutEngine {
 
     /// Atualiza a árvore taffy (incremental quando a forma não mudou) e calcula a raiz
     /// principal na viewport. Raízes de overlay ficam montadas para `compute_overlay`.
-    pub(crate) fn compute<V>(&mut self, nodes: &[Node<V>], viewport: Size, measurer: &mut dyn TextMeasurer) {
+    pub(crate) fn compute<V>(&mut self, nodes: &[Node<V>], viewport: Size, kept: &[Kept], measurer: &mut dyn TextMeasurer) {
         if nodes.is_empty() {
             self.taffy.clear();
             self.ids.clear();
@@ -142,9 +179,9 @@ impl LayoutEngine {
             && self.shapes.len() == nodes.len()
             && nodes.iter().zip(&self.shapes).all(|(n, s)| *s == Shape { parent: n.parent, end: n.end, div: matches!(n.kind, NodeKind::Div) });
         if same_shape {
-            self.update(nodes, viewport);
+            self.update(nodes, viewport, kept);
         } else {
-            self.rebuild(nodes, viewport);
+            self.rebuild(nodes, viewport, kept);
         }
         let space = taffy::Size {
             width: AvailableSpace::Definite(viewport.width),
@@ -154,8 +191,12 @@ impl LayoutEngine {
     }
 
     /// Mesma forma: só os nós com estilo ou conteúdo diferente ficam sujos no taffy.
-    fn update<V>(&mut self, nodes: &[Node<V>], viewport: Size) {
+    fn update<V>(&mut self, nodes: &[Node<V>], viewport: Size, kept: &[Kept]) {
+        let mut skip = Skip::new(kept.iter().filter(|k| k.new == k.old));
         for (i, node) in nodes.iter().enumerate() {
+            if skip.contains(i) {
+                continue;
+            }
             let style = node_style(nodes, i, viewport);
             if style != self.styles[i] {
                 self.taffy.set_style(self.ids[i], style.clone()).expect("taffy: estilo");
@@ -171,17 +212,37 @@ impl LayoutEngine {
         }
     }
 
-    /// Recria os nós taffy (filhos antes dos pais).
-    fn rebuild<V>(&mut self, nodes: &[Node<V>], viewport: Size) {
-        self.taffy.clear();
-        self.ids.clear();
-        self.styles.clear();
+    /// Forma nova: recria os nós taffy (filhos antes dos pais), menos os das subárvores
+    /// reaproveitadas (`kept`), que ficam com o layout em cache.
+    fn rebuild<V>(&mut self, nodes: &[Node<V>], viewport: Size, kept: &[Kept]) {
+        let kept = if self.stale { &[] } else { kept };
+        let old = std::mem::take(&mut self.ids);
+        self.ids.resize(nodes.len(), NodeId::from(0u64));
+        let mut old_styles = std::mem::take(&mut self.styles);
+        if kept.is_empty() {
+            self.taffy.clear();
+        } else {
+            self.carry(&old, kept, nodes);
+        }
+        self.styles.reserve(nodes.len());
         self.shapes.clear();
         self.leaves.clear();
         self.stale = false;
-        self.ids.resize(nodes.len(), NodeId::from(0u64));
+        let mut skip = Skip::new(kept.iter());
         for i in (0..nodes.len()).rev() {
+            if let Some(from) = skip.source(i) {
+                self.styles.push(std::mem::take(&mut old_styles[from]));
+                continue;
+            }
             let style = node_style(nodes, i, viewport);
+            if let Some(from) = skip.root(i) {
+                // Raiz do trecho: o estilo pode depender do lugar (raiz de overlay).
+                if style != old_styles[from] {
+                    self.taffy.set_style(self.ids[i], style.clone()).expect("taffy: estilo");
+                }
+                self.styles.push(style);
+                continue;
+            }
             let id = match nodes[i].kind {
                 NodeKind::Div => {
                     self.buf.clear();
@@ -197,6 +258,28 @@ impl LayoutEngine {
         self.styles.reverse();
         self.shapes.extend(nodes.iter().map(|n| Shape { parent: n.parent, end: n.end, div: matches!(n.kind, NodeKind::Div) }));
         self.leaves.extend(nodes.iter().map(|n| if matches!(n.kind, NodeKind::Div) { 0 } else { leaf_key(n) }));
+    }
+
+    /// Passa os ids das subárvores de `kept` para o lugar novo e remove os outros nós.
+    fn carry<V>(&mut self, old: &[NodeId], kept: &[Kept], nodes: &[Node<V>]) {
+        let mut stay = vec![false; old.len()];
+        for k in kept {
+            for j in 0..k.len as usize {
+                let (from, to) = (k.old as usize + j, k.new as usize + j);
+                stay[from] = true;
+                self.ids[to] = old[from];
+                if from != to && !matches!(nodes[to].kind, NodeKind::Div) {
+                    // Sem `set_node_context`, que sujaria o nó: só o índice mudou.
+                    if let Some(ix) = self.taffy.get_node_context_mut(old[from]) {
+                        *ix = to as u32;
+                    }
+                }
+            }
+        }
+        // Pais antes dos filhos: remover um filho não percorre a lista do pai.
+        for (id, _) in old.iter().zip(&stay).filter(|(_, s)| !**s) {
+            self.taffy.remove(*id).expect("taffy: nó");
+        }
     }
 
     /// Calcula a raiz de overlay `root` pelo conteúdo; `min_width` = largura da âncora.

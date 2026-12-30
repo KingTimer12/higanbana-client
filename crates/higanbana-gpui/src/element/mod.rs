@@ -44,6 +44,8 @@ pub(crate) enum Kind<V> {
     Code(Box<CodeData>),
     /// Texto de várias linhas com quebra (ver `flow_view`).
     Flow(Box<FlowData>),
+    /// Subárvore de `RenderCx::memo`: o único filho, ou nada se os nós antigos servem.
+    Memo(Box<crate::tree::memo::MemoSpec>),
     /// Conteúdo (único filho) vai para a camada de overlays.
     Overlay(Box<OverlaySpec<V>>),
 }
@@ -62,6 +64,12 @@ pub struct Element<V> {
 
 pub(crate) fn element<V>(kind: Kind<V>, style: Style) -> Element<V> {
     Element { kind, style, id: None, hover: None, on_click: None, interact: None, motion: None, children: Vec::new() }
+}
+
+pub(crate) fn memo_element<V>(spec: crate::tree::memo::MemoSpec, content: Option<Element<V>>) -> Element<V> {
+    let mut e = element(Kind::Memo(Box::new(spec)), Style::default());
+    e.children.extend(content);
+    e
 }
 
 /// Caixa flex vazia.
