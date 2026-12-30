@@ -104,6 +104,19 @@ impl<V: View> Runner<'_, V> {
         self.wake = Some(self.wake.map_or(at, |w| w.min(at)));
     }
 
+    /// O próprio quadro sujou a tela (`cx.notify()` num `cx.defer`, foco movido por um overlay,
+    /// shader recém-criado): agenda o seguinte, senão ele esperaria um evento da janela.
+    pub(super) fn schedule_dirty(&mut self, now: Instant) {
+        match self.dirty {
+            Dirty::Clean => {}
+            Dirty::Repaint => {
+                let at = now + next_frame_delay(self.paced, self.occluded);
+                self.repaint = Some(self.repaint.map_or(at, |r| r.min(at)));
+            }
+            _ => self.request_frame(now),
+        }
+    }
+
     /// Próximo instante em que o laço precisa acordar sem evento (`None` = dormir).
     pub(super) fn deadline(&self) -> Option<Instant> {
         [self.timers.next_deadline(), self.wake, self.blink, self.repaint, self.drag_repeat.deadline()].into_iter().flatten().min()

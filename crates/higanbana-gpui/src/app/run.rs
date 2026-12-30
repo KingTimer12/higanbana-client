@@ -326,6 +326,7 @@ impl<V: View> Runner<'_, V> {
         self.pool = Some(list.recycle());
         self.after_shaders(animated, missed, now);
         self.schedule_motion(step.next, now);
+        self.schedule_dirty(now);
         crate::paint::cache::end_frame();
         true
     }
