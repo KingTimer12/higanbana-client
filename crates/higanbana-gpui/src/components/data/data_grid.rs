@@ -11,21 +11,23 @@
 //! ativa pedem quadros, e só enquanto animam.
 use crate::labels::labels;
 use super::cells::{cell_tint, content as cell_content, row_tint, CellContent, CellStyle, RowStyle};
-use super::columns::{self, Align, GridColumn, DRAG_MIN, FIT_SAMPLE};
+use super::cell_tip::{cell_tip, tip_text};
+use super::columns::{self, Align, GridColumn};
 use super::edit::{editor, CellText, EditHooks, Editable, Lens, OnEdit};
 use super::grid_state::{DataGridState, GridKey, SortDir};
 use super::row_order::RowOrder;
+use super::pointer::{GridTarget, Menu};
 use super::selection::{grid_clipboard, CellPos, Mode, Selection};
 use crate::anim::Transition;
 use crate::color::Color;
 use crate::components::basic::{Component, Skeleton};
 use crate::components::list::Axis1D;
 use crate::cx::{EventCx, RenderCx};
-use crate::element::{div, on_visible, overlay, scroll_xy, text, Anchor, Element, ElementId};
+use crate::element::{div, on_visible, scroll_xy, text, Element, ElementId};
 use crate::geometry::{point, Point, Rect, Size};
-use crate::gfx::{CursorStyle, MouseButton};
-use crate::icon::icon;
+use crate::gfx::MouseButton;
 use crate::style::Styled;
+use std::borrow::Cow;
 use std::rc::Rc;
 
 /// Altura padrão das linhas.
@@ -38,24 +40,24 @@ const LOADING_ROWS: usize = 3;
 const OVERSCAN: f32 = 0.25;
 /// `on_reach_end` dispara a esta distância do fim.
 const REACH_END: usize = 4;
-/// Área de clique da borda de coluna.
-const GRIP: f32 = 8.0;
 const CURSOR_MOVE: Transition = Transition::ms(90);
-const SORT_TURN: Transition = Transition::ms(180);
 const SHADOW: Transition = Transition::ms(150);
 
-type OnSort<V> = Rc<dyn Fn(&mut V, Option<(usize, SortDir)>, &mut EventCx)>;
-type OnCell<V> = Rc<dyn Fn(&mut V, CellPos, &mut EventCx)>;
+pub(super) type OnSort<V> = Rc<dyn Fn(&mut V, Option<(usize, SortDir)>, &mut EventCx)>;
+pub(super) type OnCell<V> = Rc<dyn Fn(&mut V, CellPos, &mut EventCx)>;
 pub(crate) type OnSelection<V> = Rc<dyn Fn(&mut V, &Selection, &mut EventCx)>;
-type OnMenu<V> = Rc<dyn Fn(&mut V, &Selection, Point, &mut EventCx)>;
-type OnEnd<V> = Rc<dyn Fn(&mut V, &mut EventCx)>;
+pub(super) type OnMenu<V> = Rc<dyn Fn(&mut V, &Selection, Point, &mut EventCx)>;
+pub(super) type OnTargetMenu<V> = Rc<dyn Fn(&mut V, GridTarget, &Selection, Point, &mut EventCx)>;
+pub(super) type OnEnd<V> = Rc<dyn Fn(&mut V, &mut EventCx)>;
+
+type CellTipFn<'a> = Box<dyn Fn(usize, usize) -> Option<Cow<'static, str>> + 'a>;
 
 /// Id filho estável derivado de `id`.
 pub(crate) fn sub(id: ElementId, part: &str) -> ElementId {
     ElementId(id.0.rotate_left(17) ^ ElementId::from(part).0)
 }
 
-fn sub_i(id: ElementId, part: &str, i: usize) -> ElementId {
+pub(super) fn sub_i(id: ElementId, part: &str, i: usize) -> ElementId {
     ElementId(id.0.rotate_left(17) ^ ElementId::from((part, i)).0)
 }
 
@@ -82,28 +84,31 @@ pub(crate) fn select<V, R>(v: &mut V, lens: &Lens<V>, on_select: &Option<OnSelec
 ///     .render(cx)
 /// ```
 pub struct DataGrid<'a, V> {
-    id: ElementId,
-    state: &'a DataGridState,
-    lens: Lens<V>,
-    columns: Vec<GridColumn>,
-    rows: usize,
-    cell: Box<dyn Fn(usize, usize) -> CellContent<V> + 'a>,
-    order: RowOrder,
-    row_style: Option<Box<dyn Fn(usize) -> RowStyle + 'a>>,
-    cell_style: Option<Box<dyn Fn(usize, usize) -> CellStyle + 'a>>,
-    row_height: f32,
-    loading: bool,
-    empty: Option<Element<V>>,
-    text: Option<CellText<V>>,
-    editable: Option<Editable<V>>,
-    on_sort: Option<OnSort<V>>,
-    on_reach_end: Option<OnEnd<V>>,
-    on_edit: Option<OnEdit<V>>,
-    on_context_menu: Option<OnMenu<V>>,
-    on_copy: Option<OnSelection<V>>,
-    default_copy: Option<bool>,
-    on_select: Option<OnSelection<V>>,
-    on_follow: Option<OnCell<V>>,
+    pub(super) id: ElementId,
+    pub(super) state: &'a DataGridState,
+    pub(super) lens: Lens<V>,
+    pub(super) columns: Vec<GridColumn>,
+    pub(super) rows: usize,
+    pub(super) cell: Box<dyn Fn(usize, usize) -> CellContent<V> + 'a>,
+    pub(super) order: RowOrder,
+    pub(super) row_style: Option<Box<dyn Fn(usize) -> RowStyle + 'a>>,
+    pub(super) cell_style: Option<Box<dyn Fn(usize, usize) -> CellStyle + 'a>>,
+    pub(super) cell_tooltip: Option<CellTipFn<'a>>,
+    pub(super) row_height: f32,
+    pub(super) loading: bool,
+    pub(super) empty: Option<Element<V>>,
+    pub(super) text: Option<CellText<V>>,
+    pub(super) editable: Option<Editable<V>>,
+    pub(super) on_sort: Option<OnSort<V>>,
+    pub(super) on_reach_end: Option<OnEnd<V>>,
+    pub(super) on_edit: Option<OnEdit<V>>,
+    pub(super) on_context_menu: Option<OnMenu<V>>,
+    pub(super) on_menu: Option<OnTargetMenu<V>>,
+    pub(super) on_copy: Option<OnSelection<V>>,
+    pub(super) on_copy_advanced: Option<OnSelection<V>>,
+    pub(super) default_copy: Option<bool>,
+    pub(super) on_select: Option<OnSelection<V>>,
+    pub(super) on_follow: Option<OnCell<V>>,
 }
 
 impl<'a, V: 'static> DataGrid<'a, V> {
@@ -126,6 +131,7 @@ impl<'a, V: 'static> DataGrid<'a, V> {
             order: RowOrder::default(),
             row_style: None,
             cell_style: None,
+            cell_tooltip: None,
             row_height: ROW_H,
             loading: false,
             empty: None,
@@ -135,7 +141,9 @@ impl<'a, V: 'static> DataGrid<'a, V> {
             on_reach_end: None,
             on_edit: None,
             on_context_menu: None,
+            on_menu: None,
             on_copy: None,
+            on_copy_advanced: None,
             default_copy: None,
             on_select: None,
             on_follow: None,
@@ -167,6 +175,14 @@ impl<'a, V: 'static> DataGrid<'a, V> {
     /// Tom de cada célula visível.
     pub fn cell_style(mut self, f: impl Fn(usize, usize) -> CellStyle + 'a) -> Self {
         self.cell_style = Some(Box::new(f));
+        self
+    }
+
+    /// Dica da célula sob o mouse (só chamada para ela). `Some` sempre aparece, inclusive em
+    /// `CellContent::Custom`. Com `None`, ou sem este método, a dica é o texto da célula, quando
+    /// ele está cortado ou tem mais de uma linha.
+    pub fn cell_tooltip(mut self, f: impl Fn(usize, usize) -> Option<Cow<'static, str>> + 'a) -> Self {
+        self.cell_tooltip = Some(Box::new(f));
         self
     }
 
@@ -219,9 +235,23 @@ impl<'a, V: 'static> DataGrid<'a, V> {
         self
     }
 
+    /// Botão direito dizendo onde caiu: célula, número da linha ou cabeçalho. Vence
+    /// `on_context_menu`. Numa célula ou linha fora da seleção, a seleção é trocada antes; no
+    /// cabeçalho ela não muda. [`GridTarget`] fala em linhas da **tela**, como a `Selection`.
+    pub fn on_menu(mut self, f: impl Fn(&mut V, GridTarget, &Selection, Point, &mut EventCx) + 'static) -> Self {
+        self.on_menu = Some(Rc::new(f));
+        self
+    }
+
     /// Ctrl/⌘+C por conta do app (vence `default_copy`); [`grid_clipboard`] monta o item.
     pub fn on_copy(mut self, f: impl Fn(&mut V, &Selection, &mut EventCx) + 'static) -> Self {
         self.on_copy = Some(Rc::new(f));
+        self
+    }
+
+    /// Ctrl/⌘+Shift+C (copiar com opções). Sem ele, o atalho não faz nada na grade.
+    pub fn on_copy_advanced(mut self, f: impl Fn(&mut V, &Selection, &mut EventCx) + 'static) -> Self {
+        self.on_copy_advanced = Some(Rc::new(f));
         self
     }
 
@@ -321,7 +351,12 @@ impl<V: 'static> Component<V> for DataGrid<'_, V> {
                     let lid = sub_i(sub_i(id, "link", r), "c", c);
                     (lid, cx.is_hovered(lid))
                 });
-                let hover_text = (st.hover == Some(cell)).then(|| data.as_text().map(str::to_owned)).flatten();
+                let tip = (st.hover == Some(cell))
+                    .then(|| {
+                        let own = self.cell_tooltip.as_ref().and_then(|f| f(src, c));
+                        own.or_else(|| tip_text(data.as_text()?, widths[c] - 16.0, |s| cx.measure_text(s, font, None).width))
+                    })
+                    .flatten();
                 let mut el = div().w(widths[c]).h_full().flex_shrink_0().px(8.0).items_center().overflow_hidden().min_w(0.0);
                 if col.align == Align::Right {
                     el = el.justify_end();
@@ -333,13 +368,9 @@ impl<V: 'static> Component<V> for DataGrid<'_, V> {
                     el = el.bg(t.primary.alpha(0.16));
                 }
                 el = el.child(cell_content(data, col.align, t, link));
-                // Texto cortado: tooltip com o valor inteiro na célula sob o mouse.
-                if let Some(s) = hover_text
-                    && cx.measure_text(&s, font, None).width > widths[c] - 16.0
-                {
+                if let Some(s) = tip {
                     let tid = sub(id, "hover-cell");
-                    let tip = div().max_w(420.0).px(8.0).py(4.0).rounded(t.radius - 2.0).bg(t.popover).border(1.0, t.border).text_size(t.typography.xs).text_color(t.popover_foreground).child(text(s));
-                    el = el.id(tid).child(overlay(Anchor::below(tid), tip));
+                    el = el.id(tid).child(cell_tip(tid, s, t));
                 }
                 row = row.child(el);
             }
@@ -402,7 +433,7 @@ impl<V: 'static> Component<V> for DataGrid<'_, V> {
             }
             nums = nums.child(cell);
         }
-        let (ln, lm, os) = (lens.clone(), self.on_context_menu.clone(), self.on_select.clone());
+        let (ln, lm, os) = (lens.clone(), self.menu(), self.on_select.clone());
         let nums = nums.on_mouse_down(move |v: &mut V, ev, cx| {
             let r = (ev.local.y / rh).floor();
             if r < 0.0 || r as usize >= n_rows {
@@ -413,10 +444,7 @@ impl<V: 'static> Component<V> for DataGrid<'_, V> {
                 if !ln(v).selection.has_row(r) {
                     select(v, &ln, &os, cx, |s| s.selection.click_row(r, n_cols, Mode::Replace));
                 }
-                if let Some(f) = &lm {
-                    let sel = ln(v).selection.clone();
-                    f(v, &sel, ev.position, cx);
-                }
+                lm.open(v, GridTarget::Row(r), ev.position, cx);
             } else {
                 select(v, &ln, &os, cx, |s| s.selection.click_row(r, n_cols, Mode::from_modifiers(ev.mods)));
             }
@@ -441,6 +469,7 @@ impl<V: 'static> Component<V> for DataGrid<'_, V> {
 
         // ---- teclado ----
         let (lk, copy, os) = (lens.clone(), self.on_copy.clone(), self.on_select.clone());
+        let advanced = self.on_copy_advanced.clone();
         let names: Option<Vec<_>> = self.default_copy.filter(|&h| h).map(|_| self.columns.iter().map(|c| c.name.clone()).collect());
         let copy_text = self.default_copy.and(self.text.clone());
         let hk = hooks.clone();
@@ -480,6 +509,13 @@ impl<V: 'static> Component<V> for DataGrid<'_, V> {
                     }
                     cx.stop_propagation();
                 }
+                GridKey::CopyAdvanced => {
+                    if let Some(f) = &advanced {
+                        let sel = lk(v).selection.clone();
+                        f(v, &sel, cx);
+                        cx.stop_propagation();
+                    }
+                }
                 GridKey::Edit(cell) => {
                     if hk.open(v, cell, cx) {
                         cx.stop_propagation();
@@ -494,192 +530,5 @@ impl<V: 'static> Component<V> for DataGrid<'_, V> {
             Some(e) => root.child(e),
             None => root,
         }
-    }
-}
-
-impl<V: 'static> DataGrid<'_, V> {
-    /// Handlers de ponteiro no espaçador: clique, arraste, botão direito, duplo clique
-    /// (editar), `command()`+clique em link e a célula sob o mouse.
-    #[allow(clippy::too_many_arguments)]
-    fn pointer(&self, content: Element<V>, cols: &Axis1D, rh: f32, n_rows: usize, n_cols: usize, links: Vec<CellPos>, hooks: EditHooks<V>) -> Element<V> {
-        let id = self.id;
-        let at = {
-            let cols = cols.clone();
-            Rc::new(move |p: Point| -> Option<CellPos> {
-                if p.x < 0.0 || p.y < 0.0 {
-                    return None;
-                }
-                let (r, c) = ((p.y / rh) as usize, cols.index_at(p.x));
-                (r < n_rows && c < n_cols).then_some((r, c))
-            })
-        };
-        let (a1, a2) = (at.clone(), at);
-        let (l1, l2, l3, l4) = (self.lens.clone(), self.lens.clone(), self.lens.clone(), self.lens.clone());
-        let (menu, follow) = (self.on_context_menu.clone(), self.on_follow.clone());
-        let (o1, o2, order) = (self.on_select.clone(), self.on_select.clone(), self.order.clone());
-        let links: Rc<[CellPos]> = links.into();
-        content
-            .on_mouse_down(move |v: &mut V, ev, cx| {
-                let Some(cell) = a1(ev.local) else { return };
-                cx.focus(id);
-                if ev.button == MouseButton::Right {
-                    if !l1(v).selection.contains(cell) {
-                        select(v, &l1, &o1, cx, |s| s.selection.click(cell, Mode::Replace));
-                    }
-                    if let Some(f) = &menu {
-                        let sel = l1(v).selection.clone();
-                        f(v, &sel, ev.position, cx);
-                    }
-                    cx.notify();
-                    return;
-                }
-                if ev.button != MouseButton::Left {
-                    return;
-                }
-                if ev.mods.command()
-                    && links.contains(&cell)
-                    && let Some(f) = &follow
-                {
-                    f(v, order.cell(cell), cx);
-                    return;
-                }
-                l1(v).dragging = true;
-                select(v, &l1, &o1, cx, |s| s.selection.click(cell, Mode::from_modifiers(ev.mods)));
-                cx.notify();
-            })
-            .on_mouse_move(move |v: &mut V, ev, cx| {
-                let cell = a2(ev.local);
-                if ev.pressed && l2(v).dragging {
-                    if let Some(cell) = cell
-                        && select(v, &l2, &o2, cx, |s| s.selection.drag_to(cell))
-                    {
-                        cx.notify();
-                    }
-                    return;
-                }
-                let s = l2(v);
-                if s.hover != cell {
-                    s.hover = cell;
-                    cx.notify();
-                }
-            })
-            .on_mouse_up(move |v: &mut V, _, _| {
-                l3(v).dragging = false;
-            })
-            .on_hover(move |v: &mut V, on, cx| {
-                if !on && l4(v).hover.take().is_some() {
-                    cx.notify();
-                }
-            })
-            .on_double_click(move |v: &mut V, _, cx| {
-                let Some(cell) = (hooks.lens)(v).selection.focus else { return };
-                if hooks.open(v, cell, cx) {
-                    cx.notify();
-                }
-            })
-    }
-
-    /// Cabeçalho: nomes, seta de ordenação girando e bordas arrastáveis (duplo clique
-    /// ajusta a largura pela amostra).
-    #[allow(clippy::too_many_arguments)]
-    fn header(&self, cx: &mut RenderCx<'_, V>, widths: &Rc<[f32]>, cols: &Axis1D, c0: usize, c1: usize, off_x: f32, n_rows: usize, first_row: usize, text_fn: Option<CellText<V>>) -> Element<V> {
-        let t = cx.theme();
-        let id = self.id;
-        let st = self.state;
-        let mut inner = div().absolute().top(0.0).left(-off_x).w(cols.total()).h_full();
-        for c in c0..c1 {
-            let col = &self.columns[c];
-            let x = cols.offset(c);
-            let hid = sub_i(id, "head", c);
-            let sorted = st.sort.filter(|s| s.0 == c).map(|s| s.1);
-            let mut cell = div()
-                .id(hid)
-                .absolute()
-                .left(x)
-                .top(0.0)
-                .w(widths[c])
-                .h_full()
-                .px(8.0)
-                .gap(4.0)
-                .flex_row()
-                .items_center()
-                .font_weight(600)
-                .text_color(t.foreground)
-                .overflow_hidden()
-                .child(text(col.name.clone()).line_clamp(1).min_w(0.0));
-            if col.align == Align::Right {
-                cell = cell.justify_end();
-            }
-            if let Some(dir) = sorted {
-                // Seta girando 180° entre asc e desc.
-                let turns = cx.animate(sub_i(id, "sort", c), if dir == SortDir::Desc { 0.5 } else { 0.0 }, SORT_TURN);
-                cell = cell.child(icon("arrow-up").size(12.0).text_color(t.muted_foreground).rotate(turns));
-            }
-            let (l, f, sortable, os) = (self.lens.clone(), self.on_sort.clone(), col.sortable, self.on_select.clone());
-            cell = cell.cursor_pointer().on_click(move |v: &mut V, ev, cx| {
-                if !sortable || ev.mods.command() || ev.mods.shift {
-                    select(v, &l, &os, cx, |s| s.selection.click_column(c, n_rows, Mode::from_modifiers(ev.mods)));
-                } else {
-                    let sort = l(v).cycle_sort(c);
-                    if let Some(f) = &f {
-                        f(v, sort, cx);
-                    }
-                }
-                cx.notify();
-            });
-            inner = inner.child(cell);
-        }
-        // Bordas por cima das células do cabeçalho.
-        let font = t.typography.sm;
-        for c in c0..c1 {
-            let x = cols.offset(c) + widths[c];
-            let (l1, l2, l3, l4) = (self.lens.clone(), self.lens.clone(), self.lens.clone(), self.lens.clone());
-            let (w1, w2, w3) = (widths.clone(), widths.clone(), widths.clone());
-            let name = self.columns[c].name.clone();
-            let (tf, order) = (text_fn.clone(), self.order.clone());
-            let grip = div()
-                .id(sub_i(id, "grip", c))
-                .absolute()
-                .left(x - GRIP / 2.0)
-                .top(0.0)
-                .w(GRIP)
-                .h_full()
-                .cursor(CursorStyle::ResizeHorizontal)
-                .child(div().absolute().left(GRIP / 2.0).top(6.0).bottom(6.0).w(1.0).bg(t.border))
-                .on_mouse_down(move |v: &mut V, ev, cx| {
-                    l1(v).resize = Some(super::grid_state::ResizeDrag { col: c, start_x: ev.position.x, start_w: w1[c] });
-                    cx.notify();
-                })
-                .on_mouse_move(move |v: &mut V, ev, cx| {
-                    let s = l2(v);
-                    let Some(d) = s.resize.filter(|_| ev.pressed) else { return };
-                    let w = (d.start_w + ev.position.x - d.start_x).max(DRAG_MIN);
-                    s.set_width(d.col, w, &w2);
-                    cx.notify();
-                })
-                .on_mouse_up(move |v: &mut V, _, cx| {
-                    l3(v).resize = None;
-                    cx.notify();
-                })
-                .on_double_click(move |v: &mut V, _, cx| {
-                    let header = cx.measure_text(&name, font, None).width;
-                    let mut widest: f32 = 0.0;
-                    if let Some(f) = &tf {
-                        for r in first_row..(first_row + FIT_SAMPLE).min(n_rows) {
-                            if let Some(s) = f(v, order.cell((r, c))) {
-                                let line = s.lines().next().unwrap_or_default();
-                                widest = widest.max(cx.measure_text(line, font, None).width);
-                            }
-                        }
-                    }
-                    let w = columns::fit_width(widest, header);
-                    let s = l4(v);
-                    s.resize = None;
-                    s.set_width(c, w, &w3);
-                    cx.notify();
-                });
-            inner = inner.child(grip);
-        }
-        div().relative().flex_1().h_full().min_w(0.0).overflow_hidden().child(inner)
     }
 }

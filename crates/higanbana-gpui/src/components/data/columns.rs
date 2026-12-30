@@ -1,4 +1,5 @@
 //! Colunas da grade: definição, larguras (somas prefixas via `Axis1D`) e auto-ajuste.
+use crate::color::Color;
 use crate::components::list::Axis1D;
 use std::borrow::Cow;
 
@@ -11,6 +12,10 @@ pub const DRAG_MIN: f32 = 40.0;
 /// Linhas usadas como amostra no auto-ajuste.
 pub const FIT_SAMPLE: usize = 64;
 
+/// Lado do ícone do cabeçalho e o espaço entre as partes dele.
+pub(super) const HEADER_ICON: f32 = 14.0;
+const HEADER_GAP: f32 = 4.0;
+
 /// Alinhamento do texto na coluna (números à direita).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Align {
@@ -19,7 +24,7 @@ pub enum Align {
     Right,
 }
 
-/// Uma coluna: nome no cabeçalho, alinhamento, largura inicial e se ordena.
+/// Uma coluna: nome, ícone e detalhe no cabeçalho, alinhamento, largura inicial e se ordena.
 #[derive(Clone, Debug)]
 pub struct GridColumn {
     pub name: Cow<'static, str>,
@@ -27,11 +32,17 @@ pub struct GridColumn {
     /// Largura inicial; `None` = padrão do Violet pelo nome.
     pub width: Option<f32>,
     pub sortable: bool,
+    /// Texto discreto depois do nome (o tipo da coluna).
+    pub detail: Option<Cow<'static, str>>,
+    /// Ícone Lucide antes do nome.
+    pub icon: Option<&'static str>,
+    /// Cor do ícone; `None` = `muted_foreground`.
+    pub icon_color: Option<Color>,
 }
 
 impl GridColumn {
     pub fn new(name: impl Into<Cow<'static, str>>) -> Self {
-        GridColumn { name: name.into(), align: Align::Left, width: None, sortable: true }
+        GridColumn { name: name.into(), align: Align::Left, width: None, sortable: true, detail: None, icon: None, icon_color: None }
     }
 
     /// Alinha à direita (números).
@@ -53,6 +64,37 @@ impl GridColumn {
     pub fn sortable(mut self, on: bool) -> Self {
         self.sortable = on;
         self
+    }
+
+    /// Texto discreto depois do nome, como o tipo (`id int4`). Com pouco espaço, some antes dele.
+    pub fn detail(mut self, d: impl Into<Cow<'static, str>>) -> Self {
+        self.detail = Some(d.into());
+        self
+    }
+
+    /// Ícone Lucide antes do nome (chave primária, tipo).
+    pub fn icon(mut self, name: &'static str) -> Self {
+        self.icon = Some(name);
+        self
+    }
+
+    pub fn icon_color(mut self, c: Color) -> Self {
+        self.icon_color = Some(c);
+        self
+    }
+
+    /// Largura do conteúdo do cabeçalho. `measure(texto, pequeno)` mede o nome e o detalhe.
+    pub(super) fn header_width(&self, mut measure: impl FnMut(&str, bool) -> f32) -> f32 {
+        let icon = if self.icon.is_some() { HEADER_ICON + HEADER_GAP } else { 0.0 };
+        let detail = self.detail.as_deref().map_or(0.0, |d| measure(d, true) + HEADER_GAP);
+        icon + measure(&self.name, false) + detail
+    }
+
+    /// Largura inicial sem amostras: a de `default_width` mais o ícone e o detalhe.
+    fn initial_width(&self) -> f32 {
+        let chars = |s: &str| s.chars().count() as f32;
+        let extra = self.header_width(|s, small| if small { chars(s) * 6.6 } else { 0.0 });
+        (default_width(&self.name, []) + extra).min(FIT_MAX)
     }
 }
 
@@ -79,7 +121,7 @@ pub fn effective_widths(saved: &[f32], columns: &[GridColumn]) -> Vec<f32> {
     columns
         .iter()
         .enumerate()
-        .map(|(i, c)| saved.get(i).copied().unwrap_or_else(|| c.width.unwrap_or_else(|| default_width(&c.name, []))))
+        .map(|(i, c)| saved.get(i).copied().unwrap_or_else(|| c.width.unwrap_or_else(|| c.initial_width())))
         .collect()
 }
 
