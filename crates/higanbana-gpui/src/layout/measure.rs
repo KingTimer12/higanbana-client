@@ -1,8 +1,8 @@
 //! Medição de texto para o layout, com cache por (texto, fonte, tamanho, largura).
 use crate::geometry::Size;
 use crate::style::TextStyle;
-use std::collections::HashMap;
-use std::hash::{BuildHasherDefault, Hash, Hasher};
+use crate::hash::{key_hasher, FastMap};
+use std::hash::{Hash, Hasher};
 
 /// Fonte de medidas de texto em pixels lógicos. `max_width = None` não quebra linha.
 /// Abstraído para o layout rodar em testes sem GPU.
@@ -20,38 +20,22 @@ pub trait TextMeasurer {
     }
 }
 
-/// Hasher FNV-1a: chaves curtas, sem a sobrecarga do SipHash.
-#[derive(Default)]
-pub(crate) struct Fnv(u64);
-
-impl Hasher for Fnv {
-    fn finish(&self) -> u64 {
-        self.0
-    }
-    fn write(&mut self, bytes: &[u8]) {
-        let mut h = if self.0 == 0 { 0xcbf2_9ce4_8422_2325 } else { self.0 };
-        for b in bytes {
-            h ^= *b as u64;
-            h = h.wrapping_mul(0x0000_0100_0000_01b3);
-        }
-        self.0 = h;
-    }
-}
-
 /// Teto de entradas; ao estourar o cache é zerado (evita crescer sem limite).
 const MAX_ENTRIES: usize = 4096;
 
 /// Cache de medidas. A chave é um hash de 64 bits (sem guardar a string).
 #[derive(Default)]
 pub struct MeasureCache {
-    map: HashMap<u64, Size, BuildHasherDefault<Fnv>>,
+    map: FastMap<u64, Size>,
     misses: u32,
+    /// Textos já cortados pelo `line_clamp` (`None` = coube inteiro).
+    clamps: FastMap<u64, Option<Box<str>>>,
     /// Layout de parágrafos da text area / editor rico, pelo conteúdo e largura.
-    pub(crate) flow: HashMap<u64, std::rc::Rc<crate::rich::layout::ParaLayout>, BuildHasherDefault<Fnv>>,
+    pub(crate) flow: FastMap<u64, std::rc::Rc<crate::rich::layout::ParaLayout>>,
 }
 
 fn key(text: &str, style: &TextStyle, max_width: Option<f32>) -> u64 {
-    let mut h = Fnv::default();
+    let mut h = key_hasher();
     text.hash(&mut h);
     style.font.hash(&mut h);
     style.size.to_bits().hash(&mut h);
@@ -78,6 +62,7 @@ impl MeasureCache {
     pub fn clear(&mut self) {
         self.map.clear();
         self.flow.clear();
+        self.clamps.clear();
     }
 
     pub(crate) fn put_flow(&mut self, key: u64, l: std::rc::Rc<crate::rich::layout::ParaLayout>) {
@@ -99,8 +84,21 @@ pub(crate) fn line_height(cache: &mut MeasureCache, m: &mut dyn TextMeasurer, st
 }
 
 /// Texto cortado para caber em `lines` linhas de largura `w`, terminando em "…".
-/// `None` quando já cabe. Busca binária no número de caracteres (medidas em cache).
-pub(crate) fn clamp_text(cache: &mut MeasureCache, m: &mut dyn TextMeasurer, text: &str, style: &TextStyle, w: f32, lines: u32) -> Option<String> {
+/// `None` quando já cabe. O resultado fica em cache; fora dele, busca binária no número de caracteres.
+pub(crate) fn clamp_text(cache: &mut MeasureCache, m: &mut dyn TextMeasurer, text: &str, style: &TextStyle, w: f32, lines: u32) -> Option<Box<str>> {
+    let k = key(text, style, Some(w)) ^ u64::from(lines).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    if let Some(s) = cache.clamps.get(&k) {
+        return s.clone();
+    }
+    let cut = cut_text(cache, m, text, style, w, lines).map(String::into_boxed_str);
+    if cache.clamps.len() >= MAX_ENTRIES {
+        cache.clamps.clear();
+    }
+    cache.clamps.insert(k, cut.clone());
+    cut
+}
+
+fn cut_text(cache: &mut MeasureCache, m: &mut dyn TextMeasurer, text: &str, style: &TextStyle, w: f32, lines: u32) -> Option<String> {
     let limit = line_height(cache, m, style) * lines as f32 + 0.5;
     if cache.measure(m, text, style, Some(w)).height <= limit {
         return None;

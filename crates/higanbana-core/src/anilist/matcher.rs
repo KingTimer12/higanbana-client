@@ -78,9 +78,14 @@ pub fn normalize(s: &str) -> String {
         .collect()
 }
 
+/// Tira o "e" entre palavras (`&`, `and`, `und`): `Girls & Panzer` = `Girls und Panzer`.
+fn drop_and(s: &str) -> String {
+    s.split_whitespace().filter(|w| !matches!(w.to_lowercase().as_str(), "&" | "and" | "und")).collect::<Vec<_>>().join(" ")
+}
+
 /// Coeficiente de Dice sobre bigramas de caracteres (0..=1).
 pub fn similarity(a: &str, b: &str) -> f64 {
-    let (a, b) = (normalize(a), normalize(b));
+    let (a, b) = (normalize(&drop_and(a)), normalize(&drop_and(b)));
     if a.is_empty() || b.is_empty() {
         return 0.0;
     }
@@ -217,6 +222,17 @@ mod tests {
     fn rejects_unrelated() {
         let c = vec![media("Hyouge Mono", 2011)];
         assert_eq!(pick_best(&c, &p("Howl no Ugoku Shiro", None)), None);
+    }
+
+    /// `&` da pasta é o `und`/`and` do AniList: a série vence o filme que só tem `&` no sinônimo.
+    #[test]
+    fn ampersand_matches_und() {
+        let finale = json!({ "title": { "romaji": "Girls und Panzer: Saishuushou 1" }, "synonyms": ["Girls & Panzer Finale"], "seasonYear": 2017 });
+        let tv = json!({ "title": { "romaji": "Girls und Panzer", "english": "Girls und Panzer" }, "synonyms": [], "seasonYear": 2012 });
+        assert_eq!(pick_best(&[finale, tv], &p("Girls & Panzer", None)), Some(1));
+        assert_eq!(similarity("Girls & Panzer", "Girls und Panzer"), 1.0);
+        assert_eq!(similarity("Black and White", "Black & White"), 1.0);
+        assert!(similarity("Undead Unluck", "Dead Unluck") < 1.0);
     }
 
     #[test]

@@ -111,8 +111,7 @@ pub fn card(v: &mut Higanbana, cx: &mut RenderCx<'_, Higanbana>, item: &Continue
     let title = title(&v.state, item);
     let label = item_label(base_name(&item.file_path), item, is_reading);
     let id = ElementId::from(("continuar-cartao", item.work_path.as_str()));
-    let ring = hover::layer(hover::amount(cx, id), Corners::all(t.radius_lg), None, Some(t.ring));
-    let enter = rise(cx, ("continuar-entra", item.work_path.as_str()), i);
+    let ring = hover::layer(id, Corners::all(t.radius_lg), None, Some(t.ring));
     let info = div()
         .flex_col()
         .flex_1()
@@ -133,7 +132,6 @@ pub fn card(v: &mut Higanbana, cx: &mut RenderCx<'_, Higanbana>, item: &Continue
         .bg(t.group_box)
         .overflow_hidden()
         .cursor_pointer()
-        .opacity(enter)
         .child(div().flex_shrink_0().h_full().child(cover(v, cx, m.as_deref(), &title, Some(CARD_H / 1.5))))
         .child(info)
         .child(ring)
@@ -141,5 +139,5 @@ pub fn card(v: &mut Higanbana, cx: &mut RenderCx<'_, Higanbana>, item: &Continue
     if looked.is_none() {
         d = d.child(want_lookup(name, media));
     }
-    hover::track(d, id)
+    rise(d.id(id), i)
 }

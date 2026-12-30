@@ -222,9 +222,9 @@ pub fn view(v: &mut Higanbana, cx: &mut RenderCx<'_, Higanbana>) -> Element<Higa
         _ => false,
     };
     if end && !strip {
-        let fade = cx.animate_from(("leitor-fim", chapter), 0.0, 1.0, motion::transition(motion::BASE));
         let card = end::chapter_end(v, cx, chapter);
-        page_area = page_area.child(div().absolute().inset(0.0).bg(t.background.fade(0.85)).items_center().justify_center().opacity(fade).child(card));
+        let cover = div().id(("leitor-fim", chapter)).absolute().inset(0.0).bg(t.background.fade(0.85)).items_center().justify_center().child(card);
+        page_area = page_area.child(motion::fade_in(cover, motion::BASE));
     }
     if show_thread {
         page_area = page_area.child(thread::thread(v, cx, area.0));

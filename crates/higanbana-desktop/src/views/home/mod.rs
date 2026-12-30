@@ -61,12 +61,11 @@ pub fn page(v: &mut Higanbana, cx: &mut RenderCx<'_, Higanbana>) -> Element<Higa
         v.state.want_home_list(MediaType::Anime, r, discover::PER_TAB);
     }
     let name = v.state.user.as_ref().map(|u| u.name.clone());
-    let g = cx.animate_from("inicio-saudacao", 0.0, 1.0, transition(BASE));
     let greeting = div()
         .flex_col()
         .gap(4.0)
-        .opacity(g)
-        .translate_y(8.0 * (1.0 - g))
+        .id("inicio-saudacao")
+        .enter(Enter::from(0.0, 8.0), transition(BASE))
         .child(text(name.map_or_else(|| "Bem-vindo de volta".to_owned(), |n| format!("Olá, {n}"))).text_size(t.typography.xxl).font_weight(600))
         .child(div().text_color(t.muted_foreground).child(text(format!("Busque com {} ou escolha uma seção.", higanbana_gpui::components::Kbd::label("ctrl-k")))));
     let mut col = div().w(width).flex_col().py(32.0).gap(40.0).child(greeting).child(hero::hero(v, cx));

@@ -35,6 +35,9 @@ typedef struct hg_backend_vtbl {
      * se o compilador nativo falhar grava sh->error e devolve HG_ERR_DEVICE. */
     hg_result (*shader_prepare)(hg_context* ctx, struct hg_shader* sh);
     void      (*shader_release)(hg_context* ctx, struct hg_shader* sh);
+    /* 1 = begin/submit/end aceitam ctx->damage: só aqueles retângulos são limpos e desenhados, com
+     * o resto do buffer guardando o quadro de dois presents atrás. */
+    int       partial;
 } hg_backend_vtbl;
 
 /* Registro: backends compilados nesta build, em ordem de fallback. */

@@ -143,3 +143,17 @@ fn player_de_outro_contexto_cai_no_sw() {
     drop(p);
     drop(b);
 }
+
+/// Avisos do mpv chegam ao app (é o que mostra arquivo corrompido no log).
+#[test]
+fn erro_do_mpv_chega_ao_log() {
+    static LOG: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    let o = PlayerOptions::default().gpu(false).on_log(|m, t| LOG.lock().unwrap().push(format!("{m}: {t}")));
+    let p = Player::with_options(Waker::noop(), o).expect("libmpv");
+    p.load("arquivo-que-nao-existe.mkv");
+    let end = Instant::now() + Duration::from_secs(8);
+    while LOG.lock().unwrap().is_empty() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!LOG.lock().unwrap().is_empty(), "nenhuma mensagem do mpv");
+}

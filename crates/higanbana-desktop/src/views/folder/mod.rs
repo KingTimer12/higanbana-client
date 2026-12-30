@@ -67,7 +67,7 @@ fn index_grid(cx: &mut RenderCx<'_, Higanbana>, path: &str, raw: bool, files: &[
         let big = short.chars().count() <= 3;
         let target = folder_link(path, name, raw);
         let id = ElementId::from(("bloco", name));
-        let ring = hover::layer(hover::amount(cx, id), Corners::all(t.radius_lg), None, Some(t.ring));
+        let ring = hover::layer(id, Corners::all(t.radius_lg), None, Some(t.ring));
         let tile = div()
             .relative()
             .w(side)
@@ -87,7 +87,7 @@ fn index_grid(cx: &mut RenderCx<'_, Higanbana>, path: &str, raw: bool, files: &[
                 v.state.go(target.clone());
                 cx.notify();
             });
-        grid = grid.child(hover::track(tile, id));
+        grid = grid.child(tile.id(id));
     }
     grid
 }

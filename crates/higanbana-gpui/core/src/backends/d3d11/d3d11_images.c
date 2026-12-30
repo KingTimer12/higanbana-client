@@ -54,6 +54,7 @@ hg_result d3d11_texture_wrap(d3d11_device* d, hg_image* img, ID3D11Texture2D* te
     D3D11_RELEASE(t->tex);
     t->tex = tex;
     t->srv = srv;
+    img->version++;
     D3D11_TEXTURE2D_DESC td;
     ID3D11Texture2D_GetDesc(tex, &td);
     img->width = td.Width;

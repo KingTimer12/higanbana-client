@@ -41,6 +41,10 @@ hg_result d3d11_device_create(d3d11_device* d, hg_backend_info* info) {
         d3d11_device_release(d);
         return hg__fail(HG_ERR_DEVICE, "d3d11: sem IDXGIFactory2");
     }
+    if (FAILED(ID3D11DeviceContext_QueryInterface(d->imm, &IID_ID3D11DeviceContext1, (void**)&d->imm1))) {
+        d3d11_device_release(d);
+        return hg__fail(HG_ERR_DEVICE, "d3d11: sem ID3D11DeviceContext1");
+    }
     d->quads.bind = D3D11_BIND_VERTEX_BUFFER;
     hg_result r = d3d11_pipeline_create(d->dev, &d->pipeline);
     if (r != HG_OK) d3d11_device_release(d);
@@ -54,6 +58,7 @@ void d3d11_device_release(d3d11_device* d) {
     d3d11_buffer_release(&d->quads);
     d3d11_pipeline_release(&d->pipeline);
     D3D11_RELEASE(d->factory);
+    D3D11_RELEASE(d->imm1);
     D3D11_RELEASE(d->imm);
     D3D11_RELEASE(d->dev);
     d3d11_loader_close(&d->loader);

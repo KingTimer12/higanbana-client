@@ -7,7 +7,7 @@ use higanbana_gpui::style::{GradientDir, LinearGradient};
 use higanbana_gpui::{Corners, ObjectFit};
 
 use super::Item;
-use crate::motion::{transition, QUICK};
+use crate::motion::{fade_in, QUICK};
 use crate::root::Higanbana;
 use crate::ui::image::{look, Look, PREFETCH};
 
@@ -26,8 +26,7 @@ pub fn still(v: &mut Higanbana, cx: &mut RenderCx<'_, Higanbana>, it: &Item, loa
     let Some(url) = &it.still else { return neutral(&t, radii) };
     match look(v.state.cached_image(url)) {
         Look::Show(src) => {
-            let a = cx.animate_from(("ep-img", url.as_str()), 0.0, 1.0, transition(QUICK));
-            img(src).size_full().object_fit(ObjectFit::Cover).zoom(zoom).rounded_corners(radii).opacity(a)
+            fade_in(img(src).id(("ep-img", url.as_str())).size_full().object_fit(ObjectFit::Cover).zoom(zoom).rounded_corners(radii), QUICK)
         }
         Look::Neutral => neutral(&t, radii),
         Look::Wait => div().size_full(),

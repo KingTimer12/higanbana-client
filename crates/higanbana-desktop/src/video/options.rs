@@ -25,7 +25,7 @@ fn disk_cache_dir() -> std::path::PathBuf {
 }
 
 pub fn mpv(s: &Settings) -> PlayerOptions {
-    let mut o = PlayerOptions::default();
+    let mut o = PlayerOptions::default().on_log(|module, text| tracing::warn!(module, text, "mpv"));
     o = if s.disk_cache {
         o.set("cache-on-disk", "yes").set("demuxer-cache-dir", disk_cache_dir().to_string_lossy())
     } else {

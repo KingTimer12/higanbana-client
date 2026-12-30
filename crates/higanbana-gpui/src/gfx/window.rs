@@ -321,7 +321,26 @@ impl<'c> Window<'c> {
         unsafe { sys::hg_window_set_cursor(self.raw.as_ptr(), cursor.raw()) };
     }
 
-    /// Desenha um frame: limpa com `clear`, envia `list` e apresenta.
+    /// Desenha `list` sobre `clear` comparando com o quadro que está na tela. Igual: não desenha
+    /// nem apresenta (devolve 0, e o vsync não segura o laço). No D3D11, pouca mudança redesenha
+    /// só os retângulos que mudaram. Devolve a fração da janela redesenhada.
+    pub fn draw(&self, clear: Color, list: &DrawList<'_>, vsync: bool) -> Result<f32> {
+        let mut drawn = 0.0;
+        check(unsafe { sys::hg_frame_draw(self.raw.as_ptr(), clear.to_hg(), list.raw(), vsync as i32, &mut drawn) })?;
+        Ok(drawn)
+    }
+
+    /// O próximo `draw` desenha e apresenta tudo (a janela pode ter perdido o quadro mostrado).
+    pub fn invalidate(&self) {
+        unsafe { sys::hg__window_invalidate(self.raw.as_ptr()) };
+    }
+
+    /// Alguém chamou `Waker::wake` desde a última consulta (e não só uma fila com mensagens)?
+    pub(crate) fn take_wake(&self) -> bool {
+        self.wake_target.take()
+    }
+
+    /// Desenha um frame inteiro: limpa com `clear`, envia `list` e apresenta.
     pub fn present(&self, clear: Color, list: &DrawList<'_>, vsync: bool) -> Result<()> {
         self.present_with(clear, list, vsync, |_| Ok(()))
     }

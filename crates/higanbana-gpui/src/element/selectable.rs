@@ -90,14 +90,18 @@ impl FlowData {
     /// Herda a seleção de `old` (o mesmo id no frame anterior). Se o texto mudou, ela só fica
     /// quando o trecho continua igual no mesmo lugar (ex.: resposta que cresce no fim).
     pub(crate) fn adopt(&mut self, old: &Shared) {
-        let Some(new) = self.selectable.clone().filter(|n| !Rc::ptr_eq(n, old)) else { return };
-        let (mut n, mut o) = (new.borrow_mut(), old.borrow_mut());
-        if n.text() == o.text() {
-            // Troca inteira: o documento continua o mesmo `Rc` e o layout não é refeito.
-            std::mem::swap(&mut *n, &mut *o);
-        } else if o.has_selection() && n.text().get(o.selection()) == Some(o.selected_text()) {
-            n.set_caret(o.anchor(), false);
-            n.set_caret(o.caret(), true);
+        let Some(new) = self.selectable.clone() else { return };
+        let mut n = new.borrow_mut();
+        // O mesmo estado: o nó veio pronto (`cx.memo`) e só falta copiar a seleção de agora.
+        if !Rc::ptr_eq(&new, old) {
+            let mut o = old.borrow_mut();
+            if n.text() == o.text() {
+                // Troca inteira: o documento continua o mesmo `Rc` e o layout não é refeito.
+                std::mem::swap(&mut *n, &mut *o);
+            } else if o.has_selection() && n.text().get(o.selection()) == Some(o.selected_text()) {
+                n.set_caret(o.anchor(), false);
+                n.set_caret(o.caret(), true);
+            }
         }
         (self.doc, self.view) = (n.doc.clone(), n.view.clone());
         (self.caret, self.anchor, self.epoch) = (n.caret(), n.anchor(), n.epoch());

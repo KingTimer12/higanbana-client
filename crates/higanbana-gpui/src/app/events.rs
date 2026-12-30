@@ -1,5 +1,6 @@
 //! Tradução de eventos de janela em handlers, mudanças de estado e sujeira.
-use super::run::{Dirty, Runner};
+use super::report::FrameWork as Dirty;
+use super::run::Runner;
 use super::View;
 use crate::cx::EventCx;
 use crate::gfx::Event;
@@ -19,6 +20,7 @@ impl<V: View> Runner<'_, V> {
                     self.tree.clear_measure_cache();
                 }
                 self.viewport = size;
+                self.win.invalidate();
                 self.mark(Dirty::Relayout);
             }
             Event::MouseMove { position, mods } => {
@@ -64,10 +66,17 @@ impl<V: View> Runner<'_, V> {
                 self.tree.file_drop(position, paths.clone(), &mut self.view, &mut cx);
                 self.mark(Dirty::Rebuild);
             }
-            Event::Wake => self.mark(Dirty::Rebuild),
+            Event::Wake => {
+                // Mensagens e tarefas prontas são entregues em `tick`; elas pedem o que precisam.
+                if self.win.take_wake() {
+                    self.mark(Dirty::Rebuild);
+                }
+            }
             Event::Appearance { dark, reduce_motion } => self.appearance(dark, reduce_motion),
             Event::WindowState(s) => {
                 if s != self.window_state {
+                    // Minimizar, restaurar, tela cheia: não conta com o que estava na tela.
+                    self.win.invalidate();
                     self.window_state = s;
                     self.mark(Dirty::Rebuild);
                 }
@@ -88,6 +97,7 @@ impl<V: View> Runner<'_, V> {
     pub(super) fn appearance(&mut self, dark: bool, reduce_motion: bool) {
         if self.motion_follows_system {
             self.animator.set_reduce_motion(reduce_motion);
+            self.tree.set_reduce_motion(reduce_motion);
         }
         if dark != self.system_dark {
             self.system_dark = dark;

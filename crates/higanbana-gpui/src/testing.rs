@@ -87,6 +87,8 @@ pub struct Headless<V> {
     /// A árvore do último quadro (`rect`, `find`, `scroll_offset`...).
     pub tree: Tree<V>,
     theme: Theme,
+    /// Muda a cada troca de tema (invalida `cx.memo`).
+    theme_rev: u64,
     render: RenderFn<V>,
     services: Rc<Services>,
     viewport: Size,
@@ -118,6 +120,7 @@ impl<V: 'static> Headless<V> {
             tree: Tree::new(),
             services: Rc::new(Services::new(Monospace, theme.typography.family).with_clipboard(MemClipboard::default())),
             theme,
+            theme_rev: 0,
             render: Box::new(render),
             viewport: Size { width, height },
             animator: Animator::default(),
@@ -146,13 +149,19 @@ impl<V: 'static> Headless<V> {
 
     /// Animações vão direto ao fim.
     pub fn reduce_motion(mut self) -> Self {
-        self.animator.set_reduce_motion(true);
+        self.set_reduce_motion(true);
         self
+    }
+
+    fn set_reduce_motion(&mut self, on: bool) {
+        self.animator.set_reduce_motion(on);
+        self.tree.set_reduce_motion(on);
     }
 
     fn set_theme(&mut self, theme: Theme) {
         self.services.family.set(theme.typography.family);
         self.theme = theme;
+        self.theme_rev += 1;
         self.dirty = true;
     }
 
@@ -195,6 +204,7 @@ impl<V: 'static> Headless<V> {
         self.animator.begin();
         let mut cx = RenderCx::new(&self.theme, BackendKind::Auto, &[], Stats::default(), &mut self.animator).with_focus(self.tree.focus_info());
         cx.now = self.now;
+        cx.theme_rev = self.theme_rev;
         cx.load_tree_state(&self.tree, self.viewport);
         let root = (self.render)(view, &mut cx);
         let (wake, focus, deferred) = (cx.wake, cx.focus_request, std::mem::take(&mut cx.deferred));
@@ -213,6 +223,13 @@ impl<V: 'static> Headless<V> {
         }
         for r in std::mem::take(&mut self.scrolls) {
             self.tree.apply_scroll(r);
+        }
+        // Como no app: hover com transição, entradas, laços e sinais andam depois do layout. Aqui
+        // o quadro seguinte deles também passa pelo render.
+        crate::live::take_pending();
+        let step = self.tree.run_motion(self.now, &mut **self.services.measurer.borrow_mut());
+        if let Some(d) = step.next {
+            self.wake_at(self.now + d.max(FRAME));
         }
         self.dirty |= self.tree.take_scroll_rerender() | self.tree.take_focus_moved();
         let visible = self.tree.take_visible();
@@ -334,7 +351,7 @@ impl<V: 'static> Headless<V> {
             self.set_theme(light);
         }
         if let Some(on) = cx.reduce_motion {
-            self.animator.set_reduce_motion(on);
+            self.set_reduce_motion(on);
         }
         self.tree.keymap.apply(std::mem::take(&mut cx.keymap_ops));
         self.title = cx.title.take().or(self.title.take());
@@ -346,7 +363,7 @@ impl<V: 'static> Headless<V> {
         }
         self.timers.absorb(&mut cx, self.now);
         self.tasks.absorb(&mut cx, &Waker::noop());
-        self.dirty |= !cx.scroll_requests.is_empty() | cx.notified;
+        self.dirty |= !cx.scroll_requests.is_empty() | cx.notified | crate::live::take_pending();
         self.scrolls.append(&mut cx.scroll_requests);
         if cx.animation_frame {
             self.wake_at(self.now + FRAME);
@@ -487,5 +504,28 @@ mod tests {
             div()
         })
         .settle(&mut ());
+    }
+
+    #[test]
+    fn sinais_e_movimento_andam_com_o_relogio_do_teste() {
+        #[derive(Default)]
+        struct S {
+            label: crate::Signal<String>,
+            seen: std::cell::Cell<bool>,
+        }
+        let mut app = Headless::with_render(200.0, 100.0, |v: &mut S, _| {
+            let bar = div().id("barra").w(10.0).h(10.0).enter(crate::Enter::from(100.0, 0.0), crate::Transition::ms(200));
+            v.seen.set(true);
+            div().flex_col().items_start().child(crate::live_text(&v.label, |s: &String| s.clone()).id("texto")).child(bar)
+        });
+        let mut v = S::default();
+        app.settle(&mut v);
+        let x = |app: &Headless<S>, id: &str| app.tree.rect(app.tree.find(id).unwrap());
+        assert_eq!(x(&app, "barra").origin.x, 100.0, "entrada no começo");
+        app.advance(&mut v, SEC);
+        assert_eq!(x(&app, "barra").origin.x, 0.0, "entrada no fim");
+        // Sem `cx.notify()`: quem avisa é o sinal.
+        app.update(&mut v, |v, _| v.label.set("abcd".into()));
+        assert!(v.seen.get() && x(&app, "texto").size.width > 20.0);
     }
 }

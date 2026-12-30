@@ -142,6 +142,34 @@ fn requested_path(uri: &hyper::Uri, token: &str) -> Option<(String, Lane)> {
     urlencoding::decode(raw).ok().map(|p| (p.into_owned(), lane))
 }
 
+/// A nuvem mandou outro trecho que não o pedido? Repassar isso corrompe o vídeo sem
+/// nenhum erro aparente, então vira texto para o log e nova tentativa.
+fn range_mismatch(range: Option<&str>, status: u16, headers: &[(String, String)]) -> Option<String> {
+    let start: u64 = range?.strip_prefix("bytes=")?.split('-').next()?.parse().ok()?;
+    match status {
+        200 if start > 0 => Some("Range ignorado (200)".to_owned()),
+        206 => {
+            let got = headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("content-range")).map_or("", |(_, v)| v.as_str());
+            let first: Option<u64> = got.strip_prefix("bytes ").and_then(|v| v.split('-').next()?.trim().parse().ok());
+            (first != Some(start)).then(|| format!("Content-Range \"{got}\""))
+        }
+        _ => None,
+    }
+}
+
+/// Busca o trecho; se vier outro, repete uma vez (só uma: insistir bloqueia a conta).
+async fn fetch_checked<U: Upstream>(upstream: &U, path: &str, range: Option<&str>) -> Result<UpstreamResponse, String> {
+    let up = upstream.fetch(path, range).await?;
+    let Some(why) = range_mismatch(range, up.status, &up.headers) else { return Ok(up) };
+    tracing::warn!(path, range, why, "proxy: a nuvem mandou o trecho errado, pedindo de novo");
+    drop(up);
+    let up = upstream.fetch(path, range).await?;
+    match range_mismatch(range, up.status, &up.headers) {
+        Some(why) => Err(format!("trecho errado duas vezes: {why}")),
+        None => Ok(up),
+    }
+}
+
 async fn handle<U: Upstream>(
     shared: Arc<Shared<U>>,
     req: Request<hyper::body::Incoming>,
@@ -162,7 +190,7 @@ async fn handle<U: Upstream>(
         return Ok(plain(StatusCode::SERVICE_UNAVAILABLE));
     };
 
-    let up = match shared.upstream.fetch(&path, range.as_deref()).await {
+    let up = match fetch_checked(&shared.upstream, &path, range.as_deref()).await {
         Ok(up) => up,
         Err(e) => {
             tracing::warn!(path, range = range.as_deref().unwrap_or("-"), ?lane, error = %e, "proxy: nuvem falhou");
@@ -172,8 +200,14 @@ async fn handle<U: Upstream>(
     tracing::debug!(path, range = range.as_deref().unwrap_or("-"), ?lane, status = up.status, "proxy");
 
     // A permissão vive junto com o corpo: solta quando o mpv termina ou desiste.
+    let mut sent = 0u64;
     let frames = up.body.map(move |chunk| {
         let _held = &permit;
+        match &chunk {
+            Ok(b) => sent += b.len() as u64,
+            // O mpv retoma sozinho do ponto certo; o aviso serve para casar com o que se viu na tela.
+            Err(e) => tracing::warn!(path, range = range.as_deref().unwrap_or("-"), ?lane, sent, error = %e, "proxy: conexão caiu no meio"),
+        }
         chunk.map(Frame::data)
     });
     let mut resp = Response::new(StreamBody::new(frames).boxed_unsync());
@@ -226,6 +260,8 @@ mod tests {
         chunk_delay: Option<Duration>,
         /// Responde com este status (ex.: 416, 404) em vez do conteúdo.
         status_override: Option<u16>,
+        /// Nos próximos N pedidos entrega bytes de outro lugar do arquivo (offset + 1000).
+        wrong_offset: Arc<AtomicUsize>,
     }
 
     impl Fake {
@@ -265,7 +301,10 @@ mod tests {
                     });
                 }
 
-                let (a, b) = parse_range(range.as_deref(), me.data.len());
+                let (mut a, b) = parse_range(range.as_deref(), me.data.len());
+                if me.wrong_offset.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok() {
+                    a += 1000;
+                }
                 let slice = me.data[a..=b].to_vec();
                 let chunks: Vec<Bytes> = slice.chunks(64 * 1024).map(Bytes::copy_from_slice).collect();
                 let delay = me.chunk_delay;
@@ -306,6 +345,43 @@ mod tests {
         assert!(resp.headers().get("x-secret").is_none());
         let body = resp.bytes().await.unwrap();
         assert_eq!(&body[..], &fake.data[100..200]);
+    }
+
+    /// Trecho errado da nuvem corrompe o vídeo (o decodificador da placa fica indo e
+    /// voltando entre dois quadros): pede de novo em vez de repassar.
+    #[tokio::test]
+    async fn wrong_offset_is_fetched_again() {
+        let fake = Fake::new();
+        fake.wrong_offset.store(1, Ordering::SeqCst);
+        let proxy = StreamProxy::start(fake.clone()).await.unwrap();
+        let resp = Client::new().get(proxy.url_for("ep.mkv")).header(RANGE, "bytes=5000-").send().await.unwrap();
+        assert_eq!(resp.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(&resp.bytes().await.unwrap()[..], &fake.data[5000..]);
+        assert_eq!(fake.calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn wrong_offset_twice_is_an_error_not_bad_bytes() {
+        let fake = Fake::new();
+        fake.wrong_offset.store(9, Ordering::SeqCst);
+        let proxy = StreamProxy::start(fake.clone()).await.unwrap();
+        let resp = Client::new().get(proxy.url_for("ep.mkv")).header(RANGE, "bytes=5000-").send().await.unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_GATEWAY);
+        assert_eq!(fake.calls.load(Ordering::SeqCst), 2, "uma repetição só: não insiste com a nuvem");
+    }
+
+    #[test]
+    fn range_mismatch_cases() {
+        let cr = |v: &str| vec![("Content-Range".to_owned(), v.to_owned())];
+        assert_eq!(range_mismatch(Some("bytes=10-"), 206, &cr("bytes 10-99/100")), None);
+        assert!(range_mismatch(Some("bytes=10-"), 206, &cr("bytes 0-99/100")).is_some());
+        assert!(range_mismatch(Some("bytes=10-"), 206, &[]).is_some());
+        // Range ignorado: o arquivo do começo no lugar do meio.
+        assert!(range_mismatch(Some("bytes=10-"), 200, &[]).is_some());
+        assert_eq!(range_mismatch(Some("bytes=0-"), 200, &[]), None);
+        assert_eq!(range_mismatch(None, 200, &[]), None);
+        assert_eq!(range_mismatch(Some("bytes=10-"), 416, &cr("bytes */100")), None);
+        assert_eq!(range_mismatch(Some("bytes=10-"), 404, &[]), None);
     }
 
     #[tokio::test]

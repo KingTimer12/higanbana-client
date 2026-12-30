@@ -3,7 +3,7 @@
 //! próximo `ImageCache::prepare` (que solta fontes sem outros donos).
 use crate::element::ImageSource;
 use std::cell::Cell;
-use std::collections::HashMap;
+use crate::hash::FastMap;
 use std::hash::Hash;
 
 /// ~2 s a 60 fps.
@@ -42,12 +42,12 @@ pub(crate) fn register(sweep: fn(u64)) {
 
 /// Mapa chave → (valor, último frame usado).
 pub(crate) struct AgedMap<K, T = Option<ImageSource>> {
-    map: HashMap<K, (T, u64)>,
+    map: FastMap<K, (T, u64)>,
 }
 
 impl<K, T> Default for AgedMap<K, T> {
     fn default() -> Self {
-        AgedMap { map: HashMap::new() }
+        AgedMap { map: FastMap::default() }
     }
 }
 

@@ -25,6 +25,13 @@ pub use title_bar::{brand, title_bar};
 #[derive(Default)]
 pub struct Tips(HashMap<ElementId, TooltipState>);
 
+impl Tips {
+    /// Estado das dicas `ids` (dependência de `cx.memo`).
+    pub fn seen(&self, ids: &[&str]) -> Vec<bool> {
+        ids.iter().map(|id| self.0.get(&ElementId::from(*id)).is_some_and(|s| s.visible)).collect()
+    }
+}
+
 /// Envolve `trigger` numa dica do kit (embaixo, depois do atraso).
 pub fn tip(v: &Higanbana, cx: &mut RenderCx<'_, Higanbana>, id: impl Into<ElementId>, trigger: Element<Higanbana>, label: impl Into<Cow<'static, str>>) -> Element<Higanbana> {
     let id = id.into();

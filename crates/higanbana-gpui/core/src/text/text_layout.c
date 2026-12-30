@@ -3,6 +3,7 @@
 #include "context.h"
 #include "draw_list.h"
 #include "error.h"
+#include "shape_cache.h"
 #include <stdlib.h>
 
 #define HG_NO_WRAP_WIDTH 1.0e6f
@@ -69,7 +70,8 @@ hg_result hg_draw_text(hg_draw_list* dl, hg_font_id font, float size_px, float x
     if (!wide) return hg__fail(HG_ERR_OOM, "hg_draw_text: sem memória");
     hg__utf8_to_utf16(utf8, len, wide, n, &n);
 
-    *run = (hg_text_run){ NULL, font, size_px, x, y, max_width, color, wide, (UINT32)n };
+    *run = (hg_text_run){ NULL, font, size_px, x, y, max_width, color, wide, (UINT32)n, 0 };
+    run->hash = hg__shape_hash(run);
     if (b->texts_last) b->texts_last->next = run; else b->texts_first = run;
     b->texts_last = run;
     b->text_count++;

@@ -90,6 +90,11 @@ impl TmdbClient {
         parse_json::<MoviePage>(&body).map(|p| p.results)
     }
 
+    pub async fn collection(&self, id: u64, lang: &str) -> TmdbResult<super::types::Collection> {
+        let body = self.get(&format!("/collection/{id}"), &[("language", lang)]).await?;
+        parse_json(&body)
+    }
+
     pub async fn movie(&self, id: u64, lang: &str) -> TmdbResult<Movie> {
         let body = self.get(&format!("/movie/{id}"), &[("language", lang)]).await?;
         parse_json(&body)

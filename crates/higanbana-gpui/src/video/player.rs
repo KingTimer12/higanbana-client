@@ -3,7 +3,7 @@ use super::api::*;
 use super::gpu::{GpuLink, GpuSource, RenderPath};
 use super::render::{RenderThread, SharedHandle, Slot, give_back, Pool};
 use super::state::{PlayerState, Status, OBSERVED};
-use super::options::PlayerOptions;
+use super::options::{LogFn, PlayerOptions};
 use crate::element::{ImageData, ImageSource};
 use crate::gfx::{VideoTarget, Waker};
 use std::cell::RefCell;
@@ -70,6 +70,10 @@ impl Player {
             unsafe { (api.terminate_destroy)(handle) };
             return Err(format!("mpv_initialize: {}", error_text(code)));
         }
+        let log = options.log;
+        if log.is_some() {
+            unsafe { (api.request_log_messages)(handle, c"warn".as_ptr()) };
+        }
         for (name, format) in OBSERVED {
             let n = cstr(name);
             unsafe { (api.observe_property)(handle, 0, n.as_ptr(), *format) };
@@ -97,7 +101,7 @@ impl Player {
         let st = state.clone();
         let events = std::thread::Builder::new()
             .name("mpv-events".into())
-            .spawn(move || event_loop(handle, st, waker));
+            .spawn(move || event_loop(handle, st, waker, log));
         let events = match events {
             Ok(j) => j,
             Err(e) => {
@@ -337,13 +341,22 @@ pub(super) fn command_raw(handle: SharedHandle, args: &[&str]) -> std::ffi::c_in
 }
 
 /// Lê eventos até o `quit`; atualiza o estado e acorda a UI.
-fn event_loop(handle: SharedHandle, state: Arc<Mutex<PlayerState>>, waker: Waker) {
+fn event_loop(handle: SharedHandle, state: Arc<Mutex<PlayerState>>, waker: Waker, log: Option<LogFn>) {
     let Ok(api) = api() else { return };
     loop {
         // SAFETY: só esta thread chama wait_event; o evento vale até a próxima chamada.
         let ev = unsafe { &*(api.wait_event)(handle.0, -1.0) };
         match ev.event_id {
             EVENT_SHUTDOWN => break,
+            EVENT_LOG_MESSAGE if !ev.data.is_null() => {
+                if let Some(f) = log {
+                    // SAFETY: strings do mpv, válidas até o próximo `wait_event`.
+                    let m = unsafe { &*(ev.data as *const RawLog) };
+                    let (prefix, text) = unsafe { (std::ffi::CStr::from_ptr(m.prefix), std::ffi::CStr::from_ptr(m.text)) };
+                    f(&prefix.to_string_lossy(), text.to_string_lossy().trim_end());
+                }
+                continue;
+            }
             EVENT_PROPERTY_CHANGE if !ev.data.is_null() => unsafe { lock(&state).apply(&*(ev.data as *const RawProperty)) },
             EVENT_START_FILE => lock(&state).status = Status::Loading,
             EVENT_FILE_LOADED => lock(&state).file_loaded(),

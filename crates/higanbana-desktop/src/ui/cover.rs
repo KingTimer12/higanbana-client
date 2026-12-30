@@ -12,6 +12,7 @@ use higanbana_gpui::{Corners, ElementId};
 use super::hover;
 use super::image::{hex_color, remote_image};
 use crate::root::Higanbana;
+use crate::state::{Answer, Img};
 use crate::theme::{media_scrim, on_media};
 
 /// Folga para pedir os metadados antes de o card aparecer.
@@ -50,7 +51,7 @@ pub fn cover(v: &mut Higanbana, cx: &mut RenderCx<'_, Higanbana>, media: Option<
         None => base.w_full(),
     };
     match media.and_then(|m| v.state.cover_key(m, false)) {
-        Some(url) => base.child(remote_image(v, cx, Some(&url), t.radius_lg)),
+        Some(url) => base.child(remote_image(v, Some(&url), t.radius_lg)),
         None => base.child(type_poster(&t, name)),
     }
 }
@@ -113,7 +114,7 @@ pub fn poster(v: &mut Higanbana, cx: &mut RenderCx<'_, Higanbana>, p: PosterProp
         cover(v, cx, media, &p.name, Some(p.width))
     };
     let meta = p.meta.unwrap_or_else(|| meta_line(media, &p.name));
-    let ring = hover::layer(hover::amount(cx, p.id), Corners::all(t.radius_lg), None, Some(t.ring));
+    let ring = hover::layer(p.id, Corners::all(t.radius_lg), None, Some(t.ring));
     let mut art = div().relative().rounded(t.radius_lg).child(cover_el);
     if p.badge {
         art = art.child(in_library_mark(&t));
@@ -126,7 +127,7 @@ pub fn poster(v: &mut Higanbana, cx: &mut RenderCx<'_, Higanbana>, p: PosterProp
         info = info.child(div().text_size(t.typography.xs).text_color(t.muted_foreground).child(text(meta)));
     }
     let card = div().flex_col().gap(8.0).w(p.width).cursor_pointer().opacity(if p.dimmed { 0.55 } else { 1.0 }).child(art.child(ring)).child(info);
-    hover::track(card, p.id)
+    card.id(p.id)
 }
 
 /// Pede os metadados de `name` quando o elemento aparecer.
@@ -141,8 +142,26 @@ pub fn want_lookup(name: String, media: MediaType) -> Element<Higanbana> {
 /// Pôster de um título da nuvem numa grade: busca os metadados quando aparece e abre o caminho ao clicar.
 pub fn title_card(v: &mut Higanbana, cx: &mut RenderCx<'_, Higanbana>, prefix: &'static str, name: &str, path: &str, media: MediaType, width: f32) -> Element<Higanbana> {
     let looked = v.state.lookup(name, media);
-    let loading = looked.is_none();
     let id = ElementId::from((prefix, path));
+    let Some(found) = &looked else { return build_card(v, cx, id, name, path, media, looked, width) };
+    // Já tem resposta: o card só muda com os dados da obra, a capa ou a largura. Enquanto
+    // espera fica de fora: o pedido de metadados tem de se repetir a cada render.
+    let image = found.as_deref().and_then(|m| v.state.cover_key(m, false)).map(|url| {
+        let seen = v.state.cached_image(&url).map(|i| match i {
+            Img::Loading => 0,
+            Img::Failed => 1,
+            Img::Ready(src) => src.id() + 2,
+        });
+        (url, seen)
+    });
+    let work = found.as_ref().map(|m| (m.id, Arc::as_ptr(m) as usize));
+    let key = memo_key(&(name, path, width.to_bits(), work, image));
+    cx.memo(("cartao", id.0 as usize), key, |cx| build_card(v, cx, id, name, path, media, looked, width))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_card(v: &mut Higanbana, cx: &mut RenderCx<'_, Higanbana>, id: ElementId, name: &str, path: &str, media: MediaType, looked: Answer, width: f32) -> Element<Higanbana> {
+    let loading = looked.is_none();
     let card = poster(v, cx, PosterProps { id, name: name.to_owned(), media: looked.flatten(), loading, width, badge: false, dimmed: false, meta: None });
     let target = path.to_owned();
     let card = card.on_click(move |v: &mut Higanbana, _, cx| {

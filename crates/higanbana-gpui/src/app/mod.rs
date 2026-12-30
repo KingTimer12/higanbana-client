@@ -3,11 +3,13 @@ mod events;
 mod fonts;
 mod measurer;
 mod overlay;
+mod report;
 mod requests;
 mod run;
 mod theme_fade;
 
 pub use measurer::GpuMeasurer;
+pub use report::{FrameReport, FrameWork};
 pub(crate) use run::run_after_layout;
 
 use crate::cx::RenderCx;
@@ -121,7 +123,8 @@ impl App {
         self
     }
 
-    /// Desenha backend, tempo de frame e memória no canto da janela.
+    /// Desenha backend, memória e o custo do último quadro (`FrameReport`) no canto da janela.
+    /// Para registrar todos os quadros no stderr: variável de ambiente `HIGANBANA_FRAMES=1`.
     pub fn show_stats(mut self, on: bool) -> Self {
         self.show_stats = on;
         self

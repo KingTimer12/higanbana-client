@@ -1,6 +1,7 @@
 //! Laço principal: bloqueia esperando evento (ou até o próximo prazo de timer,
 //! animação ou piscar do cursor); reconstrói/relayout/repinta só se sujo.
 use super::measurer::GpuMeasurer;
+use super::report::{FrameWork as Dirty, Phases};
 use super::{overlay, App, View};
 use crate::anim::Animator;
 use crate::cx::services::Services;
@@ -11,17 +12,9 @@ use crate::gfx::{enumerate, BackendInfo, Context, DrawList, FontSpec, Window, Wi
 use crate::paint::{GpuCanvas, ImageCache, ShaderCache};
 use crate::style::TextStyle;
 use crate::theme::Theme;
+use crate::tree::motion::Moved;
 use crate::tree::Tree;
 use std::time::Instant;
-
-/// Quanto trabalho o próximo frame precisa (ordem crescente de custo).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum Dirty {
-    Clean,
-    Repaint,
-    Relayout,
-    Rebuild,
-}
 
 pub(super) struct Runner<'c, V> {
     pub ctx: &'c Context,
@@ -42,6 +35,9 @@ pub(super) struct Runner<'c, V> {
     pub dirty: Dirty,
     show_stats: bool,
     pub vsync: bool,
+    /// O último present esperou o vsync (um quadro igual ao da tela não é apresentado).
+    pub paced: bool,
+    phases: Phases,
     /// O último present foi ocluído (ver `Window::occluded`): o vsync não está freando.
     pub occluded: bool,
     pub animator: Animator,
@@ -66,6 +62,8 @@ pub(super) struct Runner<'c, V> {
     pub text_secret: bool,
     /// O movimento reduzido acompanha o sistema (o app não fixou um valor).
     pub motion_follows_system: bool,
+    /// Muda a cada troca de tema (invalida `cx.memo`).
+    pub theme_rev: u64,
     /// Último tema escuro do sistema conhecido (`cx.system_dark()`).
     pub system_dark: bool,
     /// Par (claro, escuro) seguido quando o tema do sistema muda (`App::system_theme`).
@@ -116,6 +114,8 @@ pub(super) fn run<V: View>(mut app: App, options: WindowOptions, view: V) -> Res
         dirty: Dirty::Rebuild,
         show_stats: app.show_stats,
         vsync: app.vsync,
+        paced: app.vsync,
+        phases: Phases::new(),
         occluded: false,
         animator: Animator::default(),
         timers: Timers::default(),
@@ -129,6 +129,7 @@ pub(super) fn run<V: View>(mut app: App, options: WindowOptions, view: V) -> Res
         regions: Vec::new(),
         text_secret: false,
         motion_follows_system: app.reduce_motion.is_none(),
+        theme_rev: 0,
         system_dark,
         system_theme: app.system_theme,
         theme_fade: Default::default(),
@@ -136,6 +137,7 @@ pub(super) fn run<V: View>(mut app: App, options: WindowOptions, view: V) -> Res
     r.window_state = r.win.state();
     r.services.window.set(r.win.raw());
     r.animator.set_reduce_motion(app.reduce_motion.unwrap_or_else(crate::gfx::system_reduce_motion));
+    r.tree.set_reduce_motion(r.animator.reduce_motion());
     r.tree.keymap.apply(app.keymap_ops);
     loop {
         if !r.frame() {
@@ -183,8 +185,10 @@ impl<V: View> Runner<'_, V> {
         let mut cx = RenderCx::new(&self.theme, self.ctx.backend(), &self.backends, self.ctx.stats(), &mut self.animator)
             .with_focus(self.tree.focus_info());
         cx.now = now;
+        cx.report = self.phases.report;
         cx.system_dark = self.system_dark;
         cx.window = self.window_state;
+        cx.theme_rev = self.theme_rev;
         cx.scale = self.scale;
         cx.waker = self.win.waker();
         cx.load_tree_state(&self.tree, self.viewport);
@@ -197,6 +201,7 @@ impl<V: View> Runner<'_, V> {
         for req in std::mem::take(&mut cx.tasks) {
             self.tasks.submit(req, &waker);
         }
+        self.phases.report.view = self.phases.lap();
         self.tree.rebuild(root, &base, self.viewport, measurer);
         self.tree.focus_from_render(focus);
         self.scrolls.extend(scrolls);
@@ -228,6 +233,7 @@ impl<V: View> Runner<'_, V> {
         if let Some(theme) = self.theme_fade.step(&mut self.animator, now) {
             self.services.family.set(theme.typography.family);
             self.theme = theme;
+            self.theme_rev += 1;
         }
     }
 
@@ -258,6 +264,7 @@ impl<V: View> Runner<'_, V> {
         }
         let mut deferred = Vec::new();
         let now = Instant::now();
+        self.phases.begin(self.dirty);
         let mut measurer = GpuMeasurer { ctx: self.ctx, scale: self.scale };
         match self.dirty {
             Dirty::Rebuild => {
@@ -270,9 +277,12 @@ impl<V: View> Runner<'_, V> {
         for r in std::mem::take(&mut self.scrolls) {
             self.tree.apply_scroll(r);
         }
-        if self.dirty != Dirty::Repaint {
+        crate::live::take_pending();
+        let step = self.tree.run_motion(now, &mut measurer);
+        if self.dirty != Dirty::Repaint || step.moved > Moved::Paint {
             self.publish_regions();
         }
+        self.phases.report.layout = self.phases.lap();
         self.dirty = Dirty::Clean;
         // Listas virtuais roladas por código mudam os itens: reconstrói no próximo frame.
         // Overlay abriu/fechou e moveu o foco: renderiza de novo com o foco novo.
@@ -293,19 +303,26 @@ impl<V: View> Runner<'_, V> {
             let mut canvas = GpuCanvas::new(&mut list, self.ctx, &self.images, self.scale).with_shaders(&self.shaders);
             self.tree.paint_at(&mut canvas, now);
             if self.show_stats {
-                overlay::paint(&mut canvas, self.ctx, &self.theme, self.viewport);
+                overlay::paint(&mut canvas, self.ctx, &self.phases.report, &self.theme, self.viewport);
             }
             if let Some(e) = canvas.error {
                 eprintln!("higanbana-gpui: frame: {e}");
             }
             (canvas.animated, canvas.missed)
         };
-        if let Err(e) = self.win.present(self.theme.background, &list, self.vsync) {
+        self.phases.report.paint = self.phases.lap();
+        let drawn = self.win.draw(self.theme.background, &list, self.vsync).unwrap_or_else(|e| {
             eprintln!("higanbana-gpui: present: {e}");
-        }
+            0.0
+        });
         self.occluded = self.win.occluded();
+        self.paced = self.vsync && drawn > 0.0;
+        self.phases.report.present = self.phases.lap();
+        (self.phases.report.nodes, self.phases.report.reused) = (self.tree.len() as u32, self.tree.reused);
+        self.phases.end(drawn);
         self.pool = Some(list.recycle());
         self.after_shaders(animated, missed, now);
+        self.schedule_motion(step.next, now);
         crate::paint::cache::end_frame();
         true
     }

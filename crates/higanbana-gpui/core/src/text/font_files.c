@@ -3,6 +3,8 @@
 #include "text.h"
 #include "context.h"
 #include "error.h"
+#include "shape_cache.h"
+#include "window.h"
 #include <stdlib.h>
 
 static const GUID k_iid_factory3 = { 0x9a1b41c3, 0xd3bb, 0x466a, { 0x87, 0xfc, 0xfe, 0x67, 0x55, 0x6a, 0x3b, 0x65 } };
@@ -79,6 +81,7 @@ static hg_result add_file(hg_text_system* ts, const WCHAR* path) {
         /* Formatos já criados apontam para a coleção antiga. */
         for (uint32_t i = 0; i < ts->font_count; i++)
             for (int k = 0; k < HG_FORMAT_CACHE; k++) DW_RELEASE(ts->fonts[i].formats[k]);
+        hg__shape_cache_clear(ts->shapes);
     }
     RELEASE(coll);
     RELEASE(set);
@@ -96,6 +99,8 @@ hg_result hg_font_add_file(hg_context* ctx, const char* path_utf8) {
     if (!path) return hg__fail(HG_ERR_INVALID, "hg_font_add_file: caminho inválido");
     r = add_file(ts, path);
     free(path);
+    /* O mesmo texto pode sair diferente agora: a comparação de quadros não perceberia. */
+    for (hg_window* w = ctx->windows; w; w = w->next) hg__window_invalidate(w);
     return r;
 }
 

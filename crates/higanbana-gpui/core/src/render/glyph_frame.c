@@ -3,6 +3,8 @@
 #include "context.h"
 #include "draw_list.h"
 #include "error.h"
+#include "frame_diff.h"
+#include <math.h>
 #include <stdlib.h>
 
 typedef struct sink_state {
@@ -58,8 +60,12 @@ hg_result hg__glyph_frame_collect(hg_glyph_frame* g, hg_context* ctx, const hg_d
     uint32_t i = 0;
     for (const hg_batch* b = dl->first; b && r == HG_OK; b = b->next, i++) {
         uint32_t before = g->count;
-        for (const hg_text_run* run = b->texts_first; run && r == HG_OK; run = run->next)
+        for (const hg_text_run* run = b->texts_first; run && r == HG_OK; run = run->next) {
+            hg_rect box = { 0, 0, INFINITY, INFINITY };
+            if (ctx->damage) hg__text_bounds(ctx->text, run, ctx->frame_index, &box);
+            if (ctx->damage && !hg__damage_hits(ctx->damage, &box)) continue;
             r = hg__text_render_run(ctx->text, run, ctx->frame_index, &sink);
+        }
         g->batch_counts[i] = g->count - before;
     }
     return r;

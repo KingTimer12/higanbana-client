@@ -1,6 +1,7 @@
-/* d3d11_swapchain.c — swapchain flip-discard por janela. */
+/* d3d11_swapchain.c — swapchain flip-sequential por janela. */
 #include "d3d11_internal.h"
 #include "error.h"
+#include "frame_diff.h"
 #include <string.h>
 
 static hg_result create_rtv(d3d11_device* d, d3d11_surface* s) {
@@ -20,7 +21,7 @@ hg_result d3d11_surface_create(d3d11_device* d, HWND hwnd, UINT w, UINT h, d3d11
     desc.SampleDesc.Count = 1;
     desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
     desc.BufferCount = 2;
-    desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL; /* os buffers guardam o conteúdo: quadros parciais */
     desc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
     HRESULT hr = IDXGIFactory2_CreateSwapChainForHwnd(d->factory, (IUnknown*)d->dev, hwnd, &desc, NULL, NULL, &s->swapchain);
     if (FAILED(hr)) return hg__fail(HG_ERR_DEVICE, "d3d11: CreateSwapChainForHwnd falhou");
@@ -43,8 +44,16 @@ hg_result d3d11_surface_resize(d3d11_device* d, d3d11_surface* s, UINT w, UINT h
     return r;
 }
 
-hg_result d3d11_surface_present(d3d11_surface* s, int vsync, int* occluded) {
-    HRESULT hr = IDXGISwapChain1_Present(s->swapchain, vsync ? 1 : 0, 0);
+hg_result d3d11_surface_present(d3d11_surface* s, const hg_damage* changed, int vsync, int* occluded) {
+    /* Com o que mudou, o compositor atualiza só aquela parte da tela. */
+    RECT rects[HG_DAMAGE_MAX];
+    DXGI_PRESENT_PARAMETERS p = { 0 };
+    for (; changed && p.DirtyRectsCount < changed->count; p.DirtyRectsCount++) {
+        const hg_rect* r = &changed->rects[p.DirtyRectsCount];
+        rects[p.DirtyRectsCount] = (RECT){ (LONG)r->x, (LONG)r->y, (LONG)(r->x + r->w), (LONG)(r->y + r->h) };
+    }
+    p.pDirtyRects = p.DirtyRectsCount ? rects : NULL;
+    HRESULT hr = IDXGISwapChain1_Present1(s->swapchain, vsync ? 1 : 0, 0, &p);
     *occluded = hr == DXGI_STATUS_OCCLUDED; /* volta na hora, sem esperar o vsync */
     if (*occluded) return HG_OK;
     return SUCCEEDED(hr) ? HG_OK : hg__fail(HG_ERR_DEVICE, "d3d11: Present falhou (device perdido?)");

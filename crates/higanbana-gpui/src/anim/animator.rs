@@ -4,7 +4,7 @@ use super::lerp::Animatable;
 use super::repeat::{phase, Repeat};
 use super::spring::{Spring, MAX_SPRING_SECS};
 use crate::element::ElementId;
-use std::collections::HashMap;
+use crate::hash::FastMap;
 use std::time::Instant;
 
 type V4 = [f32; 4];
@@ -49,7 +49,7 @@ impl Tween {
 /// Guarda os tweens vivos. O app só agenda frames enquanto algum está ativo.
 #[derive(Default)]
 pub struct Animator {
-    tweens: HashMap<ElementId, Tween>,
+    tweens: FastMap<ElementId, Tween>,
     generation: u32,
     active: bool,
     /// Menor intervalo pedido pelos tweens ativos com `fps`.
@@ -108,6 +108,19 @@ impl Animator {
         self.tweens.is_empty()
     }
 
+    /// Conta como consulta a `key` sem recalcular nada (conteúdo reaproveitado por `cx.memo`).
+    /// `false` = não há mais tween parado com essa chave.
+    pub(crate) fn keep(&mut self, key: ElementId, now: Instant) -> bool {
+        if self.reduce_motion {
+            return true;
+        }
+        let g = self.generation;
+        self.tweens.get_mut(&key).is_some_and(|t| {
+            t.seen = g;
+            t.sample(now).2
+        })
+    }
+
     /// Encerra o tween de `key` parado em `value` (sem velocidade).
     pub(super) fn snap(&mut self, key: ElementId, value: f32) {
         if let Some(t) = self.tweens.get_mut(&key) {
@@ -125,8 +138,20 @@ impl Animator {
 
     /// Como `value`, para qualquer `Animatable` (cor, ponto, retângulo...).
     pub fn animate<T: Animatable>(&mut self, key: ElementId, from: T, target: T, transition: Transition, now: Instant) -> T {
+        let (x, next) = self.probe(key, from, target, transition, now);
+        match next {
+            None => {}
+            Some(d) if d.is_zero() => self.active = true,
+            Some(d) => self.slow = Some(self.slow.map_or(d, |s| s.min(d))),
+        }
+        x
+    }
+
+    /// `animate` sem marcar atividade: devolve também quando este valor muda de novo
+    /// (`None` = parado no alvo).
+    pub(crate) fn probe<T: Animatable>(&mut self, key: ElementId, from: T, target: T, transition: Transition, now: Instant) -> (T, Option<std::time::Duration>) {
         if self.reduce_motion {
-            return target;
+            return (target, None);
         }
         let (from, target) = (from.to_arr(), target.to_arr());
         let g = self.generation;
@@ -141,15 +166,8 @@ impl Animator {
             t.transition = transition;
         }
         let (x, _, done) = t.sample(now);
-        match (done, t.transition.fps) {
-            (true, _) => {}
-            (false, Some(n)) => {
-                let d = std::time::Duration::from_millis(1000 / u64::from(n.max(1)));
-                self.slow = Some(self.slow.map_or(d, |s| s.min(d)));
-            }
-            (false, None) => self.active = true,
-        }
-        T::from_arr(x)
+        let next = (!done).then(|| t.transition.fps.map_or(std::time::Duration::ZERO, |n| std::time::Duration::from_millis(1000 / u64::from(n.max(1)))));
+        (T::from_arr(x), next)
     }
 }
 

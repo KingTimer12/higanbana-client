@@ -29,6 +29,7 @@ hg_result hg_shader_create(hg_context* ctx, const hg_shader_code* code, hg_shade
     hg_shader* sh = calloc(1, sizeof *sh);
     if (!sh) return hg__fail(HG_ERR_OOM, "hg_shader_create: sem memória");
     sh->ctx = ctx;
+    sh->serial = ++ctx->serials;
     sh->hlsl = dup_str(code->hlsl);
     sh->glsl_vs = dup_str(code->glsl_vs);
     sh->glsl_fs = dup_str(code->glsl_fs);

@@ -26,6 +26,10 @@ void      hg__atlas_set_user(hg_atlas* atlas, uint64_t key, uint64_t user);
 /* Esquece todas as entradas (ex.: textura de GPU recriada na troca de backend). */
 void      hg__atlas_clear(hg_atlas* atlas);
 
+/* ---- Texto (testes e medição; só Windows) ------------------------------ */
+/* on = 0: todo texto é moldado de novo a cada frame (comparar com o cache). */
+void      hg__text_shape_cache(hg_context* ctx, int on);
+
 /* ---- Backends externos ------------------------------------------------ */
 /* Registra um backend implementado fora do core (ex.: WGPU em Rust). Ponteiro
  * para `hg_backend_vtbl` (backend.h). Chamar antes do primeiro
@@ -62,6 +66,12 @@ hg_result hg__window_inject_file(hg_window* win, hg_event_kind kind, float x, fl
                                  const char* const* paths_utf8, uint32_t count);
 /* Troca a HWND por uma idêntica (como na troca para OpenGL). */
 hg_result hg__window_recreate_hwnd(hg_window* win);
+/* `fn` roda dentro de hg_frame_draw, entre o submit e o end (para ler os pixels). */
+void hg__window_on_submit(hg_window* win, void (*fn)(void* user, hg_window* win), void* user);
+/* Esquece o quadro mostrado: o próximo hg_frame_draw desenha tudo. */
+void hg__window_invalidate(hg_window* win);
+/* Backbuffer inteiro, BGRA8, linhas contíguas de `width` pixels (só D3D11; entre submit e end). */
+hg_result hg__window_read_all(hg_window* win, uint32_t* out_bgra, size_t pixels);
 /* Lê um pixel (BGRA8) do backbuffer atual; chamar entre submit e end. */
 hg_result hg__window_read_pixel(hg_window* win, uint32_t x, uint32_t y, uint32_t* out_bgra);
 

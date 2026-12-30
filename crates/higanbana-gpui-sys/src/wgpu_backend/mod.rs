@@ -67,6 +67,7 @@ static VTBL: SyncVtbl = SyncVtbl(hg_backend_vtbl {
     texture_update: Some(ffi::texture_update),
     shader_prepare: Some(ffi::shader_prepare),
     shader_release: Some(ffi::shader_release),
+    partial: 0,
 });
 
 /// Registra o backend WGPU no core (idempotente). Deve rodar antes do primeiro

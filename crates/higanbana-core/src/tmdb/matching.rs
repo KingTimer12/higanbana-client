@@ -5,7 +5,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-use super::types::{Episode, MovieHit, TvHit, TvShow};
+use super::service::EpisodeView;
+use super::types::{CollectionPart, Episode, MovieHit, TvHit, TvShow};
 use crate::{
     anilist::{MediaType, types::MediaDetail},
     library::parse_work_name,
@@ -309,13 +310,70 @@ pub fn is_generic_title(s: &str) -> bool {
     GENERIC.is_match(s.trim())
 }
 
-/// Texto pt-BR; se vazio ou genérico, o en-US; senão "Episódio N".
+/// Texto pt-BR; se vazio, genérico ou em japonês/chinês, o en-US; senão "Episódio N".
 pub fn pick_text(pt: &str, en: &str, n: u32) -> String {
     [pt, en]
         .into_iter()
         .map(str::trim)
-        .find(|t| !t.is_empty() && !is_generic_title(t))
+        .find(|t| !t.is_empty() && !is_generic_title(t) && !is_cjk(t))
         .map_or_else(|| format!("Episódio {n}"), str::to_owned)
+}
+
+/// Nome pt-BR; se vazio ou em japonês/chinês (o TMDB manda o original quando não
+/// há tradução), o en-US; sem nenhum legível, o pt-BR mesmo.
+pub fn pick_name(pt: &str, en: &str) -> String {
+    let (pt, en) = (pt.trim(), en.trim());
+    if !pt.is_empty() && !is_cjk(pt) { return pt.to_owned() }
+    if !en.is_empty() && !is_cjk(en) { en.to_owned() } else { pt.to_owned() }
+}
+
+static PART: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\bpart[e]?\s*[-.:]?\s*(\d{1,2}|iv|v|i{1,3})\b|第\s*(\d{1,2})\s*[話章部]").unwrap()
+});
+
+/// Parte de um filme em partes: `Part 2`, `Parte 2`, `Part IV`, `第3話`.
+pub fn part_number(s: &str) -> Option<u32> {
+    let c = PART.captures(s)?;
+    let n = c.get(1).or_else(|| c.get(2))?.as_str().to_ascii_lowercase();
+    match n.as_str() {
+        "i" => Some(1),
+        "ii" => Some(2),
+        "iii" => Some(3),
+        "iv" => Some(4),
+        "v" => Some(5),
+        d => d.parse().ok(),
+    }
+}
+
+/// Partes de uma coleção do TMDB como episódios (`number` = parte), em ordem.
+/// Filme da coleção sem número de parte (outro filme da série) fica de fora.
+pub fn collection_views(pt: &[CollectionPart], en: &[CollectionPart]) -> Vec<EpisodeView> {
+    let mut views: Vec<EpisodeView> = pt
+        .iter()
+        .filter_map(|p| {
+            let e = en.iter().find(|e| e.id == p.id);
+            let n = [Some(p.title.as_str()), Some(p.original_title.as_str()), e.map(|e| e.title.as_str())].into_iter().flatten().find_map(part_number)?;
+            Some(EpisodeView {
+                season: 0,
+                number: n,
+                title: pick_name(&p.title, e.map_or("", |e| e.title.as_str())),
+                overview: pick_overview(&p.overview, e.map_or("", |e| e.overview.as_str())),
+                air_date: p.release_date.clone().filter(|d| !d.is_empty()),
+                still_path: p.backdrop_path.clone().filter(|b| !b.is_empty()),
+                vote_average: p.vote_average,
+                vote_count: p.vote_count,
+                runtime: None,
+            })
+        })
+        .collect();
+    views.sort_by_key(|v| v.number);
+    views.dedup_by_key(|v| v.number);
+    views
+}
+
+/// Tem kana ou ideograma (japonês/chinês).
+pub fn is_cjk(s: &str) -> bool {
+    s.chars().any(|c| matches!(c, '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{ff66}'..='\u{ff9f}'))
 }
 
 /// Sinopse pt-BR; se vazia, a en-US; senão vazia (nunca "Episódio N").
@@ -600,6 +658,36 @@ mod tests {
         assert!(is_generic_title("Episode 12"));
         assert!(is_generic_title(" episódio 7 "));
         assert!(!is_generic_title("O fim da aventura"));
+    }
+
+    #[test]
+    fn part_numbers() {
+        assert_eq!(part_number("[FILME]Girls & Panzer - Saishuushou Part 2 - TEST-KUN-[IQU71].mkv"), Some(2));
+        assert_eq!(part_number("Girls und Panzer das Finale: Part IV"), Some(4));
+        assert_eq!(part_number("ガールズ＆パンツァー 最終章 第3話"), Some(3));
+        assert_eq!(part_number("Parte 2"), Some(2));
+        assert_eq!(part_number("One.Piece.Film.Red.2022.1080p.mkv"), None);
+        assert_eq!(part_number("Partners 2"), None);
+    }
+
+    #[test]
+    fn collection_parts_by_number() {
+        let p = |id, title: &str, original: &str| CollectionPart { id, title: title.into(), original_title: original.into(), ..CollectionPart::default() };
+        let pt = vec![p(2, "ガールズ＆パンツァー 最終章 第2話", "ガールズ＆パンツァー 最終章 第2話"), p(1, "Girls und Panzer: O Final - Parte 1", "ガールズ＆パンツァー 最終章 第1話"), p(9, "Girls und Panzer der Film", "劇場版")];
+        let en = vec![p(2, "Girls und Panzer das Finale: Part 2", ""), p(1, "Girls und Panzer das Finale: Part 1", "")];
+        let got: Vec<(u32, String)> = collection_views(&pt, &en).into_iter().map(|v| (v.number, v.title)).collect();
+        assert_eq!(got, [(1, "Girls und Panzer: O Final - Parte 1".to_owned()), (2, "Girls und Panzer das Finale: Part 2".to_owned())]);
+    }
+
+    /// Sem tradução pt-BR o TMDB manda o título original (japonês): vale o en-US.
+    #[test]
+    fn japanese_title_falls_back_to_english() {
+        let jp = "ガールズ＆パンツァー 最終章 第1話";
+        assert_eq!(pick_name(jp, "Girls und Panzer das Finale: Part I"), "Girls und Panzer das Finale: Part I");
+        assert_eq!(pick_name(jp, ""), jp);
+        assert_eq!(pick_name("Garotas e Tanques", "Girls und Panzer"), "Garotas e Tanques");
+        assert_eq!(pick_text("第一話の題名", "The first", 1), "The first");
+        assert_eq!(pick_text("O ataque!", "x", 1), "O ataque!");
     }
 
     fn weekly(season: u32, first: u32, dates: &[&str]) -> (u32, Vec<Episode>) {

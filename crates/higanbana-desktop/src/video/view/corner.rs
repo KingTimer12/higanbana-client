@@ -4,7 +4,6 @@
 use higanbana_core::player::logic::episode_number;
 use higanbana_gpui::components::{Button, Component, Progress, ProgressSize, Variant};
 use higanbana_gpui::prelude::*;
-use higanbana_gpui::ElementId;
 
 use super::style::media_card;
 use crate::chrome::tip;
@@ -30,7 +29,6 @@ fn next_card(v: &mut Higanbana, cx: &mut RenderCx<'_, Higanbana>) -> Element<Hig
     let label = p.session.next().map_or_else(String::new, |n| episode_number(&n.name).map_or_else(|| n.name.clone(), |num| format!("Episódio {num}")));
     let cd = p.session.countdown();
     let t = cx.theme().clone();
-    let alpha = cx.animate_from(ElementId::from("player-proximo-cartao"), 0.0, 1.0, motion::transition(motion::BASE));
     let watch = Button::new("player-assistir", "Assistir agora")
         .variant(Variant::Default)
         .icon(icon("play").size(16.0))
@@ -51,10 +49,8 @@ fn next_card(v: &mut Higanbana, cx: &mut RenderCx<'_, Higanbana>) -> Element<Hig
             cx.notify();
         })
         .render(cx);
-    let mut card = media_card(&t)
-        .id("player-proximo")
+    let mut card = motion::fade_in(media_card(&t).id("player-proximo"), motion::BASE)
         .w(320.0)
-        .opacity(alpha)
         .on_click(|_: &mut Higanbana, _, cx| cx.stop_propagation())
         .child(div().text_size(t.typography.xs).text_color(t.muted_foreground).child(text(next_heading(cd.map(|c| c.0)))))
         .child(truncate(label).font_weight(600));

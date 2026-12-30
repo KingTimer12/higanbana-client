@@ -29,7 +29,7 @@ pub fn backdrop(v: &mut Higanbana, cx: &mut RenderCx<'_, Higanbana>, w: &Work) -
     let has_banner = w.media.as_ref().is_some_and(|m| m.banner_image.is_some());
     let mut d = div().absolute().top(0.0).left(0.0).right(0.0).h(BANNER).overflow_hidden();
     if let Some(b) = banner {
-        d = d.child(div().absolute().top(0.0).left(0.0).size_full().opacity(if has_banner { 0.45 } else { 0.25 }).child(remote_image(v, cx, Some(&b), 0.0)));
+        d = d.child(div().absolute().top(0.0).left(0.0).size_full().opacity(if has_banner { 0.45 } else { 0.25 }).child(remote_image(v, Some(&b), 0.0)));
     }
     let down = LinearGradient::new(GradientDir::Down, vec![(0.0, t.background.fade(0.3)), (1.0, t.background)]);
     let side = LinearGradient::new(GradientDir::Right, vec![(0.25, t.background.fade(0.85)), (0.9, t.background.fade(0.0))]);

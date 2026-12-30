@@ -136,7 +136,11 @@ macro_rules! re {
 re!(YEAR, r"[\[(]((?:19|20)\d\d)(?:\.(\d+))?[\])]");
 re!(DATED, r"^\s*\[(?:19|20)\d\d(?:\.\d+)?\]");
 // Franquia numerada em vez de datada: `00 Bakemonogatari`, `01 - Nisemonogatari`.
-re!(NUMBERED, r"^\s*(\d{2,3})\s*[-.]?\s+(\S.*)$");
+re!(NUMBERED, r"^\s*(?:(\d{2,3})\s*[-.]?|(\d)\s*[-.])\s+(\S.*)$");
+// Tipo pelo nome solto numa obra numerada: `2. Movie`, `3. Movie Specials`, `1. Season 1`.
+re!(KIND_WORD, r"(?i)\b(?:(specials?|especia(?:l|is)|ova|ona)|(movie|filme)|(season|temporada|tv))\b");
+// Nome que só diz o tipo (`Season 2`, `Movie`): precisa do nome da franquia na busca.
+re!(GENERIC_WORK, r"(?i)^(?:(season|temporada)|movie|filme|specials?|especia(?:l|is)|ova|ona)\s*(\d+)?$");
 re!(KIND_TAG, r"(?i)\[\s*(TV|FILME|MOVIE|OVA|ONA|SPECIAL|ESPECIAL)\s*\]");
 re!(BRACKETS, r"\[[^\]]*\]|\([^)]*\)");
 re!(SPACES, r"\s+");
@@ -186,6 +190,8 @@ pub struct WorkName {
     pub order: u32,
     pub title: String,
     pub kind: Option<WorkKind>,
+    /// Pasta numerada (`01 - Nisemonogatari`, `1. Season 1`) em vez de datada.
+    pub numbered: bool,
 }
 
 pub fn parse_work_name(name: &str) -> WorkName {
@@ -201,15 +207,38 @@ pub fn parse_work_name(name: &str) -> WorkName {
         _ => None,
     });
     match (year, numbered(name)) {
-        (None, Some((n, rest))) => WorkName { year, order: n, title: folder_title(rest), kind },
-        _ => WorkName { year, order, title: folder_title(name), kind },
+        (None, Some((n, rest))) => WorkName { year, order: n, title: folder_title(rest), kind: kind.or_else(|| kind_word(rest)), numbered: true },
+        _ => WorkName { year, order, title: folder_title(name), kind, numbered: false },
+    }
+}
+
+/// `Movie Specials` → especial; `Movie` → filme; `Season 1` → série.
+fn kind_word(name: &str) -> Option<WorkKind> {
+    let found: Vec<_> = KIND_WORD.captures_iter(name).collect();
+    let has = |g: usize| found.iter().any(|c| c.get(g).is_some());
+    [(1, WorkKind::Special), (2, WorkKind::Movie), (3, WorkKind::Tv)].into_iter().find(|&(g, _)| has(g)).map(|(_, k)| k)
+}
+
+/// Nome para buscar a obra de uma franquia no AniList/MAL. Numerada perde o
+/// número; a que só diz o tipo (`1. Season 1`, `2. Movie`) ganha o nome da
+/// franquia (`Season 1` → a franquia; `Season 2` → `Franquia 2`). Datada fica igual.
+pub fn work_query(franchise: &str, folder: &str) -> String {
+    let Some((_, rest)) = numbered(folder) else { return folder.to_owned() };
+    let title = folder_title(rest);
+    let Some(c) = GENERIC_WORK.captures(&title) else { return title };
+    let base = folder_title(franchise);
+    match (c.get(1), c.get(2).map(|n| n.as_str())) {
+        (Some(_), None | Some("1")) => base,
+        (Some(_), Some(n)) => format!("{base} {n}"),
+        (None, _) => format!("{base} {title}"),
     }
 }
 
 /// `00 Título` → (0, `Título`).
 fn numbered(name: &str) -> Option<(u32, &str)> {
     let c = NUMBERED.captures(name)?;
-    Some((c.get(1)?.as_str().parse().ok()?, c.get(2)?.as_str()))
+    let n = c.get(1).or_else(|| c.get(2))?;
+    Some((n.as_str().parse().ok()?, c.get(3)?.as_str()))
 }
 
 /// `00 Título` → `Título`; outros nomes ficam iguais.
@@ -554,9 +583,35 @@ mod tests {
         assert!(!is_franchise(&["86 Eighty Six [BD]", "86 Eighty Six [WEB]"]));
         let w = parse_work_name("01 - Nisemonogatari [TV]");
         assert_eq!((w.year, w.order, w.title.as_str(), w.kind), (None, 1, "Nisemonogatari", Some(WorkKind::Tv)));
+        assert!(!parse_work_name("[2004] A [TV]").numbered && parse_work_name("01 - Nisemonogatari").numbered);
         assert_eq!(WorkKind::from_anilist("TV_SHORT"), Some(WorkKind::Tv));
         assert_eq!(WorkKind::from_anilist("MUSIC"), Some(WorkKind::Special));
         assert_eq!(WorkKind::from_anilist("X"), None);
+    }
+
+    /// Girls & Panzer: obras numeradas com um dígito e ponto, sem ano nem tag.
+    #[test]
+    fn single_digit_numbered_franchise() {
+        let dirs = ["1. Season 1", "2. Movie ", "3.  Girls & Panzer Movie Specials", "4. Girls & Panzer - Saishuushou"];
+        assert!(is_franchise(&dirs));
+        let w: Vec<WorkName> = dirs.iter().map(|d| parse_work_name(d)).collect();
+        assert_eq!(w.iter().map(|w| (w.order, w.title.as_str())).collect::<Vec<_>>(), [(1, "Season 1"), (2, "Movie"), (3, "Girls & Panzer Movie Specials"), (4, "Girls & Panzer - Saishuushou")]);
+        assert_eq!(w.iter().map(|w| w.kind).collect::<Vec<_>>(), [Some(WorkKind::Tv), Some(WorkKind::Movie), Some(WorkKind::Special), None]);
+        assert!(w.iter().all(|w| w.numbered));
+        // Um dígito sem ponto/hífen não é número de obra (`3 Gatsu no Lion`).
+        assert!(!is_numbered("3 Gatsu no Lion"));
+        assert_eq!(parse_work_name("Filme do Ano").kind, None);
+    }
+
+    #[test]
+    fn work_queries() {
+        let f = "Girls & Panzer";
+        assert_eq!(work_query(f, "1. Season 1"), "Girls & Panzer");
+        assert_eq!(work_query(f, "2. Season 2"), "Girls & Panzer 2");
+        assert_eq!(work_query(f, "2. Movie "), "Girls & Panzer Movie");
+        assert_eq!(work_query(f, "3.  Girls & Panzer Movie Specials"), "Girls & Panzer Movie Specials");
+        assert_eq!(work_query("Monogatari Series", "01 - Nisemonogatari"), "Nisemonogatari");
+        assert_eq!(work_query("Precure", "[2005.1] Max Heart Movie 1 [FILME]"), "[2005.1] Max Heart Movie 1 [FILME]");
     }
 
     #[test]

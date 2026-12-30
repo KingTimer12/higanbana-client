@@ -29,10 +29,15 @@ Windows: D3D11 | D3D12 | OpenGL | Vulkan | WGPU      macOS: Metal | WGPU
   without closing it. Images and shaders are re-created on demand.
 - **Idle cost:** the loop blocks on the next event, timer, animation frame or caret blink. A frame
   is rebuilt, re-laid out or only repainted, depending on what changed.
-- **Rebuild cost:** a rebuild keeps the taffy tree when the element tree has the same shape and
-  only marks nodes whose style or measured content changed, so taffy's cache skips the rest.
-  On macOS, text already shaped by CoreText is cached between frames (same font, size, width
-  and text). `examples/frame_bench.rs` measures each phase of a frame.
+- **Paint cost:** each frame is compared with the one on screen. An identical frame is neither drawn
+  nor presented; on D3D11 a small change redraws only the rectangles that changed (up to 4). The
+  other backends redraw the whole window. Shaped text is cached between frames (2 MB cap on Windows).
+- **Rebuild cost:** when the element tree keeps its shape, only nodes whose style or measured
+  content changed are laid out again. Each node remembers what its parent asked and what it
+  answered; a change moves up only while some answer is different, so a bar growing inside a
+  fixed-size box never reaches the root. Values bound to signals skip even the comparison.
+  Parts wrapped in `cx.memo` skip the rebuild altogether. `examples/frame_bench.rs` measures each
+  phase of a frame and `examples/motion_bench.rs` compares the ways to animate.
 
 Contents:
 [Quick start](#quick-start) ·
@@ -131,9 +136,10 @@ The rules behind that snippet:
 | `.system_theme(light, dark)` | Follows the OS light/dark setting: opens with the matching theme and cross-fades every token (`Theme::lerp`, 250 ms through the `Animator`, instant with reduced motion, no frames at rest) when the user switches. Opt-in; without it the theme is fixed. |
 | `.fonts_dir(path)` | Folder of `.ttf`/`.otf` files loaded without installing them. Can be called more than once. |
 | `.icons(IconSet)` | Adds the app's SVG icons to the built-in Lucide set. |
+| `preload_gpu()` | Free function, not a builder: starts the GPU driver on another thread. Call it first in `main` if the app has work to do before `run` (Windows, default backend; about 50 ms saved). |
 | `.mailbox::<V>()` | Returns a `Mailbox<V>` other threads use to send work to the view. Call before `run`. |
 | `.on_window(f)` | Called once with the native window handle as `usize` (HWND on Windows, `NSView*` on macOS). |
-| `.show_stats(bool)` | Draws backend, frame time and memory in a corner. |
+| `.show_stats(bool)` | Draws backend, memory and the cost of the last frame in a corner (`cx.last_frame()` returns the same `FrameReport`: work done, time per phase, nodes, share of the window redrawn, counters). `HIGANBANA_FRAMES=1` prints one line per frame to stderr. |
 | `.vsync(bool)` | Presents with or without vsync. |
 | `.run(WindowOptions, view)` | Opens the window and runs the loop. |
 
@@ -187,6 +193,8 @@ Each frame does only as much work as needed: **rebuild** (call `View::render`), 
 | Scheduling | `request_redraw_in(Duration)`, `request_animation_frame()`, `defer(\|v, cx: &mut EventCx\| ..)` (runs once after this frame's layout, with everything `EventCx` offers; asks for no extra frame unless it calls `notify()`) |
 | Text | `measure_text(text, size, family) -> Size` (one line, weight 400; `None` = theme family; same measurer and shaped-text cache as layout) |
 | Background work | `spawn(work, done)` |
+| Reuse | `memo(id, deps, f)` (see [Skipping work with `memo`](#skipping-work-with-memo)) |
+| Diagnostics | `last_frame()` |
 
 `FocusInfo.visible` is true when focus came from the keyboard. Show focus rings only then.
 
@@ -241,8 +249,9 @@ std::thread::spawn(move || {
 app.run(WindowOptions::default(), MyView::default())?;
 ```
 
-`Mailbox::send` returns `false` once the window is closed. `RenderCx::waker()` returns a `Waker`
-that wakes the loop from any thread. The video player uses it.
+`Mailbox::send` returns `false` once the window is closed. A message (or a `spawn` result) only
+rebuilds the view if it calls `cx.notify()`. `RenderCx::waker()` returns a `Waker` that rebuilds the
+view from any thread. The video player uses it.
 
 `WindowCommand` is one of `Minimize`, `Maximize`, `Restore`, `ToggleMaximize`, `Close`,
 `EnterFullscreen`, `ExitFullscreen` or `ToggleFullscreen`. `WindowState { maximized, minimized,
@@ -426,6 +435,9 @@ Every method takes and returns `self`. Lengths accept `f32` (pixels), `px(v)`, `
 | Window | `window_drag()`, `window_control(HitKind)` |
 | Tracking | `track_bounds()` (enables `cx.bounds(id)`), `rerender_on_scroll()` |
 
+`overflow_hidden` on a rounded container also rounds the backgrounds, gradients and images that reach
+its corners. Text, icons, shaders and boxes with a border or shadow that get cut follow the plain rectangle.
+
 `scale` only applies in the base style. To animate it, use `cx.animate`. `CursorStyle` is one of
 `Arrow`, `Pointer`, `Text`, `Crosshair`, `NotAllowed`, `ResizeHorizontal`, `ResizeVertical`,
 `Move`, `Wait` or `None`.
@@ -600,6 +612,50 @@ let t = cx.animate_loop("pulse", Transition::ms(1000).easing(Easing::EaseInOut).
   `presence` is `Some(1.0)`/`None` with no fade and `animate_loop` stays at 1.0 with no frames.
   `cx.reduce_motion()` reads it in render (e.g. to swap a spinner for static text). Free when off.
 
+### Motion without rebuilding the view
+
+`cx.animate*` calls `View::render` on every frame. The methods below are resolved right before
+painting, so an animation costs a repaint of the element instead of a rebuild of the window.
+Give the element an `.id(..)` so the motion survives rebuilds.
+
+| Method | Effect |
+| --- | --- |
+| `.hover(f).hover_transition(t)` | Eases into and out of the hover style. Colors, opacity, border, radius, shadow, `translate`, `scale` and `zoom` interpolate. |
+| `.hover_group(id)` | The hover style applies while the pointer is over the ancestor `id` (a ring that lights up with the whole card). |
+| `.enter(Enter::fade() / from(x, y) / pop(scale), t)` | Plays once when the element appears. |
+| `.transition(t)` | When a render or signal changes opacity, background, `translate`, `scale`, width or height, eases to the new value. |
+| `.looping(t, \|style, progress\| ..)` | Repeats forever (spinners, pulses). No frames while off screen. |
+| `.bind(&signal, \|style, value\| ..)` | Reapplies the style when the signal changes. |
+| `live_text(&signal, \|v\| ..)` | Text that follows a signal. |
+
+A `Signal<T>` lives in the view. `signal.set(v)` repaints the bound elements (or redoes only the
+layout, if the style change needs it) without `cx.notify()`:
+
+```rust
+struct Player { time: Signal<f64> }
+
+// render: runs once
+live_text(&self.time, |t| format_time(*t))
+// handler or mailbox message: no rebuild
+v.time.set(now);
+```
+
+All of them respect reduced motion.
+
+### Skipping work with `memo`
+
+`cx.memo(id, deps, |cx| ..)` runs the closure only when `deps` changes; otherwise the elements,
+handlers and layout from the last rebuild are moved into the new tree. What the closure reads from
+`cx` (theme, focus, hover, scroll, bounds, window) is tracked for you. **Everything it reads from
+your view must be in `deps`**, including values captured by handlers, or it will show stale data. A
+part that is animating through `cx.animate*`, reads `cx.now()` or has an overlay open is rebuilt
+every time until that ends. When `deps` borrow the same view the closure uses, hash them first:
+
+```rust
+let key = memo_key(&(&v.sections, v.path(), v.collapsed));
+cx.memo("sidebar", key, |cx| sidebar(v, cx))
+```
+
 ## Theme
 
 `Theme` holds shadcn/ui-style tokens: `background`, `foreground`, `card`, `popover`, `primary`,
@@ -673,6 +729,19 @@ Many components have a `.kit()` method that switches to the gpui-kit look.
 | `SelectableText` | `new(id, text)`. Read-only text that can be selected and copied, with no state in the view: drag, double click (word), Shift+click, Shift+arrows, Ctrl/Cmd+A, Ctrl/Cmd+C. Inherits font, size and color like `text(..)`; not a Tab stop; no `line_clamp`; the click does not reach a clickable parent | `SelectableText::new("err", self.error.clone()).render(cx).text_color(red)` |
 | `Link<V>` | `new(id, label)`, `.on_click(\|v, cx\| ..)` | `Link::new("docs", "Docs").on_click(open).render(cx)` |
 | `Callout<V>`, `CalloutKind`, `CalloutColors` | `new(CalloutKind::Info \| Warning \| Error \| Success, title)`, `.description`, `.icon(name)`, `.action(el)`; `CalloutKind::icon()`, `CalloutKind::colors(&theme)` (accent from `info`/`warning`/`destructive`/`success`, translucent background and border) | `Callout::new(CalloutKind::Error, "Connection failed").action(retry).render(cx)` |
+
+### `effects`
+
+Shader layers for a `.relative()` parent. They cover it, take its corner radius, never affect layout
+and never rebuild the view. Without the `shaders` feature they draw nothing (`BorderBeam` falls back
+to a plain border).
+
+| Component | Use |
+| --- | --- |
+| `grain(strength, radius)` | Fine static noise; also hides banding in dark gradients. |
+| `inner_shadow(color, blur, offset, radius)` | Shadow going inwards from the edge. |
+| `BorderBeam` | `BorderBeam::new().radius(r).render(cx)`: light running along the border. `.colors(head, tail)`, `.width`, `.glow`, `.length`, `.period`. Animates every frame while shown; static outline with reduced motion. |
+| `Spotlight`, `SpotlightState` | `Spotlight::new("card", &v.light, content).radius(r).render(cx)`: soft light under the pointer. |
 
 ### `form`
 
@@ -862,7 +931,7 @@ struct ShadeInput {
     px: vec2<f32>,     // pixel position inside the rectangle
     size: vec2<f32>,   // rectangle size in pixels
     screen: vec2<f32>, // pixel position in the window (origin top-left on every backend)
-    time: f32,         // seconds since the Shader was created
+    time: f32,         // seconds since the Shader was created (0 unless `.animated(true)`)
     scale: f32,        // DPI scale (physical pixels per logical pixel)
     radius: vec4<f32>, // corner radii tl, tr, br, bl in pixels
 }

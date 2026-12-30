@@ -2,6 +2,7 @@
 #include "text.h"
 #include "context.h"
 #include "error.h"
+#include "shape_cache.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -18,7 +19,8 @@ static hg_result system_create(hg_text_system** out) {
         return hg__fail(HG_ERR_UNAVAILABLE, "texto: DirectWrite indisponível");
     }
     ts->atlas = hg__atlas_create(HG_GLYPH_ATLAS_SIZE, HG_GLYPH_ATLAS_SIZE);
-    if (!ts->atlas) { hg__text_system_destroy(ts); return hg__fail(HG_ERR_OOM, "texto: sem atlas"); }
+    ts->shapes = hg__shape_cache_create();
+    if (!ts->atlas || !ts->shapes) { hg__text_system_destroy(ts); return hg__fail(HG_ERR_OOM, "texto: sem atlas"); }
     *out = ts;
     return HG_OK;
 }
@@ -41,12 +43,17 @@ void hg__text_system_destroy(hg_text_system* ts) {
     free(ts->fonts);
     for (uint32_t i = 0; i < ts->face_count; i++) ts->faces[i]->lpVtbl->Release(ts->faces[i]);
     free(ts->faces);
+    hg__shape_cache_destroy(ts->shapes);
     free(ts->scratch);
     hg__font_files_destroy(ts);
     hg__atlas_destroy(ts->atlas);
     DW_RELEASE(ts->factory);
     if (ts->lib) FreeLibrary(ts->lib);
     free(ts);
+}
+
+void hg__text_shape_cache(hg_context* ctx, int on) {
+    if (ctx && ctx->text) hg__shape_cache_enable(ctx->text->shapes, on);
 }
 
 uint8_t* hg__text_scratch(hg_text_system* ts, size_t bytes) {

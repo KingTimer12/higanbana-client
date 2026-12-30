@@ -12,7 +12,7 @@ thread_local! {
 }
 
 fn key(g: &LinearGradient) -> u64 {
-    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let mut h = crate::hash::key_hasher();
     g.dir.hash(&mut h);
     for (p, c) in &g.stops {
         for f in [*p, c.r, c.g, c.b, c.a] {

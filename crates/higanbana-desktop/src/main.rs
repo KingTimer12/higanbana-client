@@ -27,6 +27,9 @@ use higanbana_core::{Core, Event, Paths};
 use higanbana_gpui::{size, App, Decorations, WindowOptions};
 
 fn main() {
+    let start = std::time::Instant::now();
+    // A GPU liga enquanto o núcleo abre o banco e lê as pastas.
+    higanbana_gpui::preload_gpu();
     let paths = Paths::system().expect("pastas do app");
     let _log = logging::init(&paths.cache);
     // Diagnóstico: memória do processo a cada 15 s, em qualquer tela.
@@ -70,6 +73,7 @@ fn main() {
     };
     let media = core.clone();
     let app = app.on_window(move |hwnd| {
+        tracing::info!(ms = start.elapsed().as_millis() as u64, "janela aberta");
         round_corners(hwnd);
         media.music().attach_media_keys(Some(hwnd));
     });

@@ -22,6 +22,7 @@ typedef struct hg_text_run {
     hg_color            color;
     const WCHAR*        text;
     UINT32              len;
+    uint64_t            hash; /* chave do cache de texto moldado (0 = ainda não calculada) */
 } hg_text_run;
 
 /* Instância de glyph pronta para a GPU (pixels; uv em pixels do atlas). */
@@ -59,6 +60,8 @@ typedef struct hg_text_system {
     IUnknown**      faces;   /* font faces vistas, com AddRef: id estável p/ chave do atlas */
     uint32_t        face_count, face_capacity;
     uint64_t        skipped_glyphs; /* glyphs pulados por atlas cheio no frame */
+    uint32_t        shaped;         /* textos moldados no frame (stats) */
+    struct hg_shape_cache* shapes;  /* textos já moldados (shape_cache.c) */
     IUnknown*       file_builder;    /* IDWriteFontSetBuilder1 das fontes de arquivo (font_files.c) */
     IUnknown*       file_collection; /* IDWriteFontCollection1 montada do builder; NULL = só sistema */
 } hg_text_system;
@@ -69,6 +72,7 @@ typedef struct hg_text_system {
     hg_atlas* atlas;
     void*     impl; /* estado CoreText (fontes, faces, raster) */
     uint64_t  skipped_glyphs;
+    uint32_t  shaped; /* textos moldados no frame (stats) */
 } hg_text_system;
 #endif
 
@@ -81,6 +85,9 @@ hg_result hg__utf8_to_utf16(const char* utf8, size_t len, WCHAR* out, int out_ca
 
 /* text_renderer.c — rasteriza um texto gravado, via sink. */
 hg_result hg__text_render_run(hg_text_system* ts, const hg_text_run* run, uint64_t frame, hg_glyph_sink* sink);
+
+/* Caixa que os glyphs de `run` podem pintar. Sem como saber (macOS), deixa *box como está. */
+void hg__text_bounds(hg_text_system* ts, const hg_text_run* run, uint64_t frame, hg_rect* box);
 
 #ifdef _WIN32
 hg_result hg__text_format(hg_text_system* ts, hg_font_id font, float size, IDWriteTextFormat** out);

@@ -49,10 +49,12 @@ fn items(v: &Higanbana, dir: &str, videos: Vec<FileEntry>, tmdb: Option<&WorkEpi
     let names: Vec<&str> = videos.iter().map(|f| f.name.as_str()).collect();
     let links: Vec<Option<&EpisodeView>> = tmdb.map_or_else(|| vec![None; names.len()], |w| w.links(&names));
     let single = tmdb.is_some_and(|w| w.single);
+    // Filme em partes: cada arquivo já é uma parte, não uma versão do mesmo filme.
+    let parts = tmdb.is_some_and(|w| !w.parts.is_empty());
     let texts: Vec<(String, String)> = videos.iter().zip(&links).map(|(f, ep)| card_text(f, *ep, single)).collect();
     let mut notes = disambiguators(&texts.iter().zip(&videos).map(|((l, _), f)| (l.clone(), f.name.clone())).collect::<Vec<_>>());
     // Obra de um episódio só com vários arquivos: são versões, o nome separa.
-    if single && videos.len() > 1 {
+    if single && !parts && videos.len() > 1 {
         notes = videos.iter().map(|f| Some(f.name.clone())).collect();
     }
     let ratings = v.state.rating_source();

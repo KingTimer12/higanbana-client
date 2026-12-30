@@ -14,6 +14,7 @@ struct hg_shader {
     char*            msl;
     void*            gpu;      /* dono: backend->shader_prepare/shader_release */
     char*            error;    /* erro do compilador nativo; NULL = ok */
+    uint64_t         serial;   /* identidade que não se repete */
     struct hg_shader* prev;    /* lista do contexto */
     struct hg_shader* next;
 };

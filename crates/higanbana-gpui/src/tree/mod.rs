@@ -5,15 +5,19 @@ pub(crate) mod flow;
 mod overlay;
 mod exit;
 mod focus_stack;
+pub(crate) mod memo;
 mod relayout;
 #[cfg(test)]
 mod tests_transform;
+#[cfg(test)]
+mod tests_memo;
 #[cfg(test)]
 mod tests_hit_regions;
 mod hit_regions;
 #[cfg(test)]
 mod tests_scroll;
 mod icons;
+pub(crate) mod motion;
 mod scroll;
 pub(crate) mod scrollbar;
 mod visible;
@@ -24,7 +28,7 @@ use crate::geometry::{Point, Rect, Size};
 use crate::layout::{LayoutEngine, ScrollOffsets, TextMeasurer};
 use crate::style::TextStyle;
 use node::{Node, OverlayRoot};
-use std::collections::HashMap;
+use crate::hash::FastMap;
 
 pub use overlay::place_overlay;
 
@@ -46,11 +50,11 @@ pub struct Tree<V> {
     /// Arraste do polegar de uma barra de rolagem em curso.
     pub(crate) scrollbar_drag: Option<scrollbar::Drag>,
     /// Rolagem horizontal dos campos de texto, por id.
-    pub(crate) field_scroll: HashMap<ElementId, f32>,
+    pub(crate) field_scroll: FastMap<ElementId, f32>,
     /// Rolagem (x, y) dos editores de código e o `epoch` do cursor já revelado.
-    pub(crate) code_scroll: HashMap<ElementId, (f32, f32, std::time::Instant)>,
+    pub(crate) code_scroll: FastMap<ElementId, (f32, f32, std::time::Instant)>,
     /// Rolagem suave dos editores de código (continua entre reconstruções).
-    pub(crate) code_anim: HashMap<ElementId, crate::code::ScrollAnim>,
+    pub(crate) code_anim: FastMap<ElementId, crate::code::ScrollAnim>,
     pub(crate) viewport: Size,
     /// Última posição do mouse (lógica), se dentro da janela.
     pub(crate) mouse: Option<Point>,
@@ -82,6 +86,20 @@ pub struct Tree<V> {
     pub(crate) overlay_focus: Vec<focus_stack::Entry>,
     /// A reconstrução mudou o foco: o app renderiza de novo para mostrar.
     pub(crate) focus_moved: bool,
+    /// Tweens de movimento dos elementos (fora do `Animator` da view: não reconstroem).
+    pub(crate) motion: crate::anim::Animator,
+    /// Subárvores que podem ser reaproveitadas na próxima reconstrução.
+    pub(crate) memos: std::rc::Rc<memo::MemoTable>,
+    /// Trechos iguais aos da árvore anterior (consumido pelo próximo layout).
+    pub(crate) kept: Vec<memo::Kept>,
+    /// Nós que a última reconstrução trouxe prontos (`cx.memo`).
+    pub(crate) reused: u32,
+    /// Memória dos nós da árvore anterior.
+    spare: Vec<Node<V>>,
+    /// Nós com movimento, em pré-ordem.
+    pub(crate) movers: Vec<u32>,
+    /// Memória da lista de nós que um passo de movimento redimensionou.
+    resized: Vec<u32>,
 }
 
 impl<V> Default for Tree<V> {
@@ -93,9 +111,9 @@ impl<V> Default for Tree<V> {
             offsets: ScrollOffsets::default(),
             offsets_x: ScrollOffsets::default(),
             scrollbar_drag: None,
-            field_scroll: HashMap::new(),
-            code_scroll: HashMap::new(),
-            code_anim: HashMap::new(),
+            field_scroll: FastMap::default(),
+            code_scroll: FastMap::default(),
+            code_anim: FastMap::default(),
             viewport: Size::default(),
             mouse: None,
             hovered: None,
@@ -113,6 +131,13 @@ impl<V> Default for Tree<V> {
             overlay_focus: Vec::new(),
             focus_moved: false,
             scroll_rerender: false,
+            motion: Default::default(),
+            memos: Default::default(),
+            kept: Vec::new(),
+            reused: 0,
+            spare: Vec::new(),
+            movers: Vec::new(),
+            resized: Vec::new(),
         }
     }
 }
@@ -125,10 +150,16 @@ impl<V> Tree<V> {
     /// Troca a árvore de elementos e refaz o layout inteiro.
     pub fn rebuild(&mut self, root: Element<V>, base: &TextStyle, viewport: Size, measurer: &mut dyn TextMeasurer) {
         let selections = self.take_selections();
-        let previous = self.take_previous();
-        node::flatten(root, base, &mut self.nodes, &mut self.overlays);
-        self.keep_leaving(previous);
+        let mut pass = memo::MemoPass::new(std::mem::replace(&mut self.nodes, std::mem::take(&mut self.spare)), std::mem::take(&mut self.memos));
+        pass.panels = exit::panels(&self.overlays, &pass.old);
+        node::flatten(root, base, &mut self.nodes, &mut self.overlays, &mut pass);
+        let memo::MemoPass { old, table, kept, .. } = pass;
+        self.spare = old.finish();
+        self.memos = std::rc::Rc::new(table);
+        self.reused = kept.iter().map(|k| k.len).sum();
+        self.kept = kept;
         self.restore_selections(selections);
+        self.index_motion();
         self.pressed = self.pressed.filter(|&p| (p as usize) < self.nodes.len());
         self.barrier = self.overlays.iter().rev().find(|o| o.spec.modal).map_or(0, |o| o.root as usize);
         self.sync_overlay_focus();
@@ -138,6 +169,9 @@ impl<V> Tree<V> {
     /// Esquece medidas de texto (mudou DPI ou fonte).
     pub fn clear_measure_cache(&mut self) {
         self.engine.invalidate();
+        for n in &mut self.nodes {
+            n.shown_w = f32::NAN;
+        }
     }
 
     pub fn len(&self) -> usize {

@@ -13,7 +13,7 @@ mod state;
 pub use gpu::RenderPath;
 pub use player::Player;
 mod options;
-pub use options::{PlayerOptions, DEFAULT_OPTIONS};
+pub use options::{LogFn, PlayerOptions, DEFAULT_OPTIONS};
 pub use state::{Chapter, PlayerState, Status, Track};
 
 #[cfg(test)]

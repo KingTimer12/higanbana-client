@@ -8,6 +8,7 @@ mod gpu;
 pub(crate) mod gradient;
 mod images;
 mod painter;
+mod round_clip;
 mod shaders;
 pub(crate) mod shape;
 

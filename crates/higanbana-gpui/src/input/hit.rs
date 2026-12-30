@@ -29,7 +29,7 @@ impl<V> Tree<V> {
 
     /// Elemento com estilo de hover mais profundo que contém o nó sob o mouse.
     pub(crate) fn hover_owner(&self, hovered: Option<u32>) -> Option<usize> {
-        hovered.and_then(|h| self.nearest(h as usize, |n| n.hover.is_some() && !n.disabled))
+        hovered.and_then(|h| self.nearest(h as usize, |n| (n.hover.is_some() || n.hover_group) && !n.disabled))
     }
 
     /// O nó `i` está sob o mouse (ele ou um descendente)?

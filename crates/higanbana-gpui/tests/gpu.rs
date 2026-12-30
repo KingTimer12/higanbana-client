@@ -96,3 +96,28 @@ fn janela_tem_handle_nativo_e_aceita_minimo() {
     let win = higanbana_gpui::Window::new(&ctx, &opts).expect("janela");
     assert_ne!(win.native_handle(), 0, "HWND no Windows");
 }
+
+/// O recorte do núcleo é retangular: quem encosta no canto de um contêiner redondo recebe o canto.
+/// Como no banner da home: imagem mais larga que o card, dentro de um recorte sem canto próprio.
+#[test]
+fn filho_nao_vaza_no_canto_redondo_do_pai() {
+    let ctx = setup();
+    let win = window(&ctx);
+    // Uma por caso: os pixels saem da memória depois do primeiro envio à GPU.
+    let green = || ImageData::from_rgba8(4, 4, [0u8, 255, 0, 255].repeat(16));
+    let full = |e: Element<V>| e.absolute().top(0.0).left(0.0).size_full();
+    let slide = |e: Element<V>| div().size_full().relative().overflow_hidden().child(div().absolute().top(0.0).bottom(0.0).left(-6.0).w(pct(125.0)).child(e));
+    let kids: Vec<(&str, Element<V>, u32)> = vec![
+        ("imagem cover", slide(img(green()).size_full().object_fit(higanbana_gpui::ObjectFit::Cover)), GREEN),
+        ("imagem esticada", full(img(green())), GREEN),
+        ("fundo", slide(div().size_full().bg(rgb(RED))), RED),
+        ("degradê", full(div().bg_gradient(higanbana_gpui::style::LinearGradient::new(higanbana_gpui::style::GradientDir::Down, vec![(0.0, rgb(RED)), (1.0, rgb(RED))]))), RED),
+    ];
+    for (name, kid, color) in kids {
+        let card = div().relative().w(80.0).h(60.0).rounded(20.0).overflow_hidden().child(kid);
+        let root = div().bg(rgb(BLUE)).p(10.0).items_start().child(card);
+        // Os quatro cantos, o meio e o meio de dois lados.
+        let px = render(&ctx, &win, root, &[(12.0, 12.0), (87.0, 12.0), (12.0, 67.0), (87.0, 67.0), (50.0, 40.0), (12.0, 40.0), (50.0, 67.0)]);
+        assert_eq!(px, [BLUE, BLUE, BLUE, BLUE, color, color, color], "{name}");
+    }
+}
