@@ -17,7 +17,8 @@ use std::time::Instant;
 
 const SCROLLBAR_W: f32 = 4.0;
 
-/// Grade já escalada e a janela visível dela.
+/// Grade já escalada e a janela visível dela. "Linha" aqui é a de tela: com quebra, um pedaço
+/// da linha do texto.
 struct Grid {
     /// x da coluna 0 e y do topo da linha 0 (com a rolagem).
     x0: f32,
@@ -64,23 +65,24 @@ impl Fonts {
     }
 }
 
-/// Retângulos (linha, coluna inicial, coluna final, continua na próxima) de `r`
+/// Retângulos (linha, coluna inicial, coluna final, inclui a quebra do texto) de `r`
 /// restritos às linhas visíveis.
 fn spans<'a>(c: &'a CodeNode, r: Range<usize>, lines: Range<usize>) -> impl Iterator<Item = (usize, usize, usize, bool)> + 'a {
     let (l0, c0) = line_col(c, r.start);
     let (l1, c1) = line_col(c, r.end);
-    let snap = &c.data.snap;
+    let rows = c.rows();
     let tab = c.data.tab;
     (l0.max(lines.start)..(l1 + 1).min(lines.end)).map(move |line| {
         let a = if line == l0 { c0 } else { 0 };
-        let b = if line == l1 { c1 } else { crate::code::lines::line_cols(snap.line(line), tab) };
-        (line, a, b, line < l1)
+        let b = if line == l1 { c1 } else { crate::code::lines::line_cols(rows.text(line), tab) };
+        (line, a, b, line < l1 && rows.is_last(line))
     })
 }
 
 pub(super) fn paint_code<V>(out: &mut Layered<'_>, n: &Node<V>, c: &CodeNode, focused: bool, now: Instant, opacity: f32, text: &TextStyle) {
     let d = &c.data;
     let snap = &d.snap;
+    let rows = c.rows();
     let k = n.paint_scale;
     let content = n.content;
     let vis = content.intersect(&n.clip);
@@ -94,7 +96,7 @@ pub(super) fn paint_code<V>(out: &mut Layered<'_>, n: &Node<V>, c: &CodeNode, fo
     let x0 = text_left + pad - scroll.0 * k;
     let y0 = content.origin.y + pad - scroll.1 * k;
     let first = ((vis.origin.y - y0) / lh).floor().max(0.0) as usize;
-    let last = (((vis.bottom() - y0) / lh).ceil().max(0.0) as usize).min(snap.line_count());
+    let last = (((vis.bottom() - y0) / lh).ceil().max(0.0) as usize).min(rows.len());
     let col_first = ((vis.origin.x.max(text_left) - x0) / cw).floor().max(0.0) as usize;
     let col_last = ((vis.right() - x0) / cw).ceil().max(0.0) as usize + 1;
     let g = Grid { x0, y0, cw, lh, dy: (lh - c.text_h * k) / 2.0, text_h: c.text_h * k, lines: first..last, cols: col_first..col_last };
@@ -170,21 +172,23 @@ pub(super) fn paint_code<V>(out: &mut Layered<'_>, n: &Node<V>, c: &CodeNode, fo
             out.quad(&Quad { rect: gutter, fill: fade(d.colors.gutter), ..Quad::default() });
         }
         let marks = &d.line_markers;
-        for line in g.lines.clone() {
+        for (line, src) in g.lines.clone().map(|r| (r, rows.line_of(r))) {
             // Última marca da linha (o componente põe a mais grave por último).
-            let end = marks.partition_point(|m| m.0 <= line);
-            let Some(&(_, color)) = end.checked_sub(1).map(|i| &marks[i]).filter(|m| m.0 == line) else { continue };
+            let end = marks.partition_point(|m| m.0 <= src);
+            let Some(&(_, color)) = end.checked_sub(1).map(|i| &marks[i]).filter(|m| m.0 == src) else { continue };
             let h = lh * 0.7;
             let r = Rect::new(content.origin.x + cw * 0.3, g.line_top(line) + (lh - h) / 2.0, (3.0 * k).max(2.0), h);
             out.quad(&Quad { rect: r, fill: fade(color), radius: Corners::all(1.5 * k), ..Quad::default() });
         }
         let mut num = String::with_capacity(8);
-        for line in g.lines.clone() {
+        let caret_src = rows.line_of(caret_line);
+        // O número só aparece no primeiro pedaço de uma linha quebrada.
+        for (line, src) in g.lines.clone().filter(|r| rows.is_first(*r)).map(|r| (r, rows.line_of(r))) {
             num.clear();
-            let _ = write!(num, "{}", line + 1);
+            let _ = write!(num, "{}", src + 1);
             let x = content.origin.x + gw - cw - num.len() as f32 * cw;
             let r = Rect::new(x, g.line_top(line) + g.dy, num.len() as f32 * cw, g.text_h);
-            let color = if line == caret_line { d.colors.line_number_active } else { d.colors.line_number };
+            let color = if src == caret_src { d.colors.line_number_active } else { d.colors.line_number };
             out.text(&num, &fonts.0[0], r, None, fade(color));
         }
         out.pop_clip();
@@ -230,7 +234,9 @@ fn indent_guides(out: &mut Layered<'_>, c: &CodeNode, g: &Grid, color: Color, k:
     let tab = c.data.tab.max(1);
     // (até que linha vale, indentação) da última procura adiante.
     let mut ahead: Option<(usize, usize)> = None;
-    for line in g.lines.clone() {
+    let rows = c.rows();
+    // Só o primeiro pedaço de uma linha quebrada tem indentação.
+    for (row, line) in g.lines.clone().filter(|r| rows.is_first(*r)).map(|r| (r, rows.line_of(r))) {
         let indent = match indent_of(snap.line(line), tab) {
             Some(n) => n,
             None => match ahead.filter(|a| a.0 > line) {
@@ -247,7 +253,7 @@ fn indent_guides(out: &mut Layered<'_>, c: &CodeNode, g: &Grid, color: Color, k:
         let mut col = 0;
         while col < indent {
             if g.cols.contains(&col) {
-                let r = Rect::new(g.x(col), g.line_top(line), k.max(1.0), g.lh);
+                let r = Rect::new(g.x(col), g.line_top(row), k.max(1.0), g.lh);
                 out.quad(&Quad { rect: r, fill: color, ..Quad::default() });
             }
             col += tab;
@@ -257,13 +263,13 @@ fn indent_guides(out: &mut Layered<'_>, c: &CodeNode, g: &Grid, color: Color, k:
 
 /// Espaços viram pontos e tabs, um traço com ponta, no meio da célula.
 fn whitespace(out: &mut Layered<'_>, c: &CodeNode, g: &Grid, color: Color, k: f32) {
-    let snap = &c.data.snap;
+    let rows = c.rows();
     let tab = c.data.tab;
     let dot = (2.0 * k).max(1.5);
     for line in g.lines.clone() {
         let mid = g.line_top(line) + g.lh / 2.0;
         let mut col = 0;
-        for ch in snap.line(line).chars() {
+        for ch in rows.text(line).chars() {
             if col >= g.cols.end {
                 break;
             }
@@ -292,7 +298,7 @@ fn whitespace(out: &mut Layered<'_>, c: &CodeNode, g: &Grid, color: Color, k: f3
 fn draw_line(out: &mut Layered<'_>, c: &CodeNode, g: &Grid, fonts: &Fonts, line: usize, opacity: f32) {
     let d = &c.data;
     let snap = &d.snap;
-    let r = snap.line_range(line);
+    let r = c.rows().range(line);
     if r.is_empty() {
         return;
     }

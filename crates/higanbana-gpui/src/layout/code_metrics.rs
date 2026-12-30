@@ -1,5 +1,6 @@
 //! Grade do editor de código: largura da célula, altura da linha e do gutter.
 use super::measure::{MeasureCache, TextMeasurer};
+use crate::code::wrap::MIN_COLS;
 use crate::element::CodeData;
 use crate::style::TextStyle;
 
@@ -28,9 +29,18 @@ pub(crate) fn code_metrics(cache: &mut MeasureCache, m: &mut dyn TextMeasurer, d
     CodeMetrics { cell_w, line_h, text_h, gutter_w }
 }
 
-/// Tamanho natural (texto inteiro sem rolar).
-pub(crate) fn code_content_size(d: &CodeData, k: &CodeMetrics) -> (f32, f32) {
+/// Colunas da quebra de linha num editor de `width` px (0 = sem quebra).
+pub(crate) fn code_wrap_cols(d: &CodeData, k: &CodeMetrics, width: f32) -> usize {
+    if !d.wrap {
+        return 0;
+    }
+    (((width - k.gutter_w - 2.0 * d.padding) / k.cell_w).floor().max(0.0) as usize).max(MIN_COLS)
+}
+
+/// Tamanho natural (texto inteiro sem rolar). Com quebra, a altura depende da largura dada.
+pub(crate) fn code_content_size(d: &CodeData, k: &CodeMetrics, width: Option<f32>) -> (f32, f32) {
     let w = k.gutter_w + d.snap.max_cols as f32 * k.cell_w + 2.0 * d.padding + k.cell_w;
-    let h = d.snap.line_count() as f32 * k.line_h + 2.0 * d.padding;
+    let map = width.filter(|_| d.wrap).map(|w| d.snap.wrap(code_wrap_cols(d, k, w)));
+    let h = d.snap.rows(map.as_deref()).len() as f32 * k.line_h + 2.0 * d.padding;
     (w, h)
 }

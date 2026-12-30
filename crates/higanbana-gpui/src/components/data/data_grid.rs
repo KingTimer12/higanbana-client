@@ -16,7 +16,7 @@ use super::columns::{self, Align, GridColumn};
 use super::edit::{editor, CellText, EditHooks, Editable, Lens, OnEdit};
 use super::grid_state::{DataGridState, GridKey, SortDir};
 use super::row_order::RowOrder;
-use super::pointer::{GridTarget, Menu};
+use super::pointer::GridTarget;
 use super::selection::{grid_clipboard, CellPos, Mode, Selection};
 use crate::anim::Transition;
 use crate::color::Color;

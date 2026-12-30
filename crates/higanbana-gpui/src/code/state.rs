@@ -5,6 +5,7 @@ use super::extras::ExtrasState;
 use super::find::FindState;
 use super::highlight::{Highlighter, PlainText};
 use super::lines::{col_of, Snapshot};
+use super::wrap::{WrapCols, WrapMap};
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::fmt;
@@ -217,6 +218,8 @@ pub struct CodeEditorState {
     pub(crate) signature: Option<Signature>,
     pub(crate) find: FindState,
     pub(crate) extras: ExtrasState,
+    /// Largura da quebra de linha no último layout.
+    pub(crate) wrap_cols: WrapCols,
 }
 
 impl fmt::Debug for CodeEditorState {
@@ -260,6 +263,7 @@ impl CodeEditorState {
             signature: None,
             find: FindState::default(),
             extras: ExtrasState::default(),
+            wrap_cols: WrapCols::default(),
         }
     }
 
@@ -443,6 +447,17 @@ impl CodeEditorState {
         let s = Rc::new(Snapshot::new(&self.text, &*self.language, self.config.tab_size, self.version));
         *cache = Some(s.clone());
         s
+    }
+
+    /// Linhas de tela, se o editor quebra linhas.
+    pub(crate) fn wrap_map(&self) -> Option<Rc<WrapMap>> {
+        let cols = self.wrap_cols.get();
+        (cols > 0).then(|| self.snapshot().wrap(cols))
+    }
+
+    /// (linha de tela, coluna) do cursor, as mesmas do pintor.
+    pub(crate) fn caret_cell(&self) -> (usize, usize) {
+        self.snapshot().rows(self.wrap_map().as_deref()).cell_of(self.caret)
     }
 
     pub fn highlighter(&self) -> &dyn Highlighter {

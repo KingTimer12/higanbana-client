@@ -1,7 +1,10 @@
 //! Linhas e colunas: início de cada linha, coluna visual numa grade monoespaçada
 //! (tab até a próxima parada, CJK/emoji ocupam duas) e o retrato pintado do buffer.
 use super::highlight::{Highlighter, Token};
+use super::wrap::{Rows, WrapMap};
+use std::cell::RefCell;
 use std::ops::Range;
+use std::rc::Rc;
 
 /// Colunas que `c` ocupa na grade: 0 para marcas combinantes e seletores,
 /// 2 para ideogramas, hangul, kana de largura cheia e emoji; 1 para o resto.
@@ -81,6 +84,10 @@ pub struct Snapshot {
     /// Colunas da linha mais larga (rolagem horizontal).
     pub(crate) max_cols: usize,
     pub(crate) version: u64,
+    /// Colunas por tab.
+    pub(crate) tab: usize,
+    /// Última quebra calculada: (colunas, linhas de tela).
+    wrap: RefCell<Option<(usize, Rc<WrapMap>)>>,
 }
 
 impl Snapshot {
@@ -92,9 +99,25 @@ impl Snapshot {
         // Ordem e limites garantidos para o pintor poder fazer busca binária.
         tokens.retain(|t| t.start < t.end && (t.end as usize) <= text.len());
         tokens.sort_by_key(|t| t.start);
-        let mut s = Self { text: text.to_owned(), starts, tokens, max_cols: 0, version };
+        let mut s = Self { text: text.to_owned(), starts, tokens, max_cols: 0, version, tab, wrap: RefCell::new(None) };
         s.max_cols = (0..s.line_count()).map(|i| line_cols(s.line(i), tab)).max().unwrap_or(0);
         s
+    }
+
+    /// Linhas de tela na largura `cols`; refeitas só quando ela muda.
+    pub(crate) fn wrap(&self, cols: usize) -> Rc<WrapMap> {
+        let mut cache = self.wrap.borrow_mut();
+        if let Some((_, m)) = cache.as_ref().filter(|(c, _)| *c == cols) {
+            return m.clone();
+        }
+        let m = Rc::new(WrapMap::new(self, cols));
+        *cache = Some((cols, m.clone()));
+        m
+    }
+
+    /// As linhas do texto, sem quebra.
+    pub(crate) fn rows<'a>(&'a self, map: Option<&'a WrapMap>) -> Rows<'a> {
+        Rows { snap: self, map }
     }
 
     pub fn text(&self) -> &str {

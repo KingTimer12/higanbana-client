@@ -31,6 +31,14 @@ pub(crate) struct CodeNode {
     pub max: (f32, f32),
     /// Rolagem suave em curso (`smooth`): o pintor usa `anim.at(now)` no lugar de `scroll`.
     pub anim: Option<crate::code::ScrollAnim>,
+    /// Linhas de tela, com a quebra de linha ligada.
+    pub map: Option<std::rc::Rc<crate::code::wrap::WrapMap>>,
+}
+
+impl CodeNode {
+    pub fn rows(&self) -> crate::code::wrap::Rows<'_> {
+        self.data.snap.rows(self.map.as_deref())
+    }
 }
 
 /// Texto fluido (text area / editor rico) já montado: layout e rolagem vertical.
@@ -168,7 +176,7 @@ fn push<V>(e: Element<V>, parent: u32, inherited: &TextStyle, disabled: bool, ou
         Kind::Polygon(points, color) => NodeKind::Polygon(points, color, None),
         Kind::TextField(data) => NodeKind::TextField(Box::new(FieldNode { data: *data, carets: Vec::new(), scroll: 0.0, line_h: 0.0 })),
         Kind::Flow(data) => NodeKind::Flow(Box::new(FlowNode { data: *data, layout: None, scroll: 0.0, max: 0.0 })),
-        Kind::Code(data) => NodeKind::Code(Box::new(CodeNode { data: *data, cell_w: 0.0, line_h: 0.0, text_h: 0.0, gutter_w: 0.0, scroll: (0.0, 0.0), max: (0.0, 0.0), anim: None })),
+        Kind::Code(data) => NodeKind::Code(Box::new(CodeNode { data: *data, cell_w: 0.0, line_h: 0.0, text_h: 0.0, gutter_w: 0.0, scroll: (0.0, 0.0), max: (0.0, 0.0), anim: None, map: None })),
     };
     let index = out.len() as u32;
     let text = inherited.refined(&e.style.text);
