@@ -44,9 +44,14 @@ impl Context {
     /// Cria o contexto preferindo `kind`; o core cai para outro backend se faltar.
     pub fn new(kind: BackendKind) -> Result<Self> {
         install_rust_backends();
-        let mut raw = std::ptr::null_mut();
-        check(unsafe { sys::hg_context_create(kind.to_raw(), &mut raw) })?;
-        let raw = NonNull::new(raw).ok_or_else(|| crate::Error::invalid("hg_context_create devolveu nulo"))?;
+        let raw = match super::preload::take(kind) {
+            Some(ready) => ready,
+            None => {
+                let mut raw = std::ptr::null_mut();
+                check(unsafe { sys::hg_context_create(kind.to_raw(), &mut raw) })?;
+                NonNull::new(raw).ok_or_else(|| crate::Error::invalid("hg_context_create devolveu nulo"))?
+            }
+        };
         CURRENT.with(|c| c.set(raw.as_ptr()));
         Ok(Self { raw, fonts: RefCell::new(FontCache::default()), _not_send: PhantomData })
     }

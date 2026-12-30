@@ -32,8 +32,10 @@ Windows: D3D11 | D3D12 | OpenGL | Vulkan | WGPU      macOS: Metal | WGPU
 - **Paint cost:** each frame is compared with the one on screen. An identical frame is neither drawn
   nor presented; on D3D11 a small change redraws only the rectangles that changed (up to 4). The
   other backends redraw the whole window. Shaped text is cached between frames (2 MB cap on Windows).
-- **Rebuild cost:** a rebuild keeps the taffy tree when the element tree has the same shape and
-  only marks nodes whose style or measured content changed, so taffy's cache skips the rest.
+- **Rebuild cost:** when the element tree keeps its shape, only nodes whose style or measured
+  content changed are laid out again. Each node remembers what its parent asked and what it
+  answered; a change moves up only while some answer is different, so a bar growing inside a
+  fixed-size box never reaches the root. Values bound to signals skip even the comparison.
   Parts wrapped in `cx.memo` skip the rebuild altogether. `examples/frame_bench.rs` measures each
   phase of a frame and `examples/motion_bench.rs` compares the ways to animate.
 
@@ -134,6 +136,7 @@ The rules behind that snippet:
 | `.system_theme(light, dark)` | Follows the OS light/dark setting: opens with the matching theme and cross-fades every token (`Theme::lerp`, 250 ms through the `Animator`, instant with reduced motion, no frames at rest) when the user switches. Opt-in; without it the theme is fixed. |
 | `.fonts_dir(path)` | Folder of `.ttf`/`.otf` files loaded without installing them. Can be called more than once. |
 | `.icons(IconSet)` | Adds the app's SVG icons to the built-in Lucide set. |
+| `preload_gpu()` | Free function, not a builder: starts the GPU driver on another thread. Call it first in `main` if the app has work to do before `run` (Windows, default backend; about 50 ms saved). |
 | `.mailbox::<V>()` | Returns a `Mailbox<V>` other threads use to send work to the view. Call before `run`. |
 | `.on_window(f)` | Called once with the native window handle as `usize` (HWND on Windows, `NSView*` on macOS). |
 | `.show_stats(bool)` | Draws backend, memory and the cost of the last frame in a corner (`cx.last_frame()` returns the same `FrameReport`: work done, time per phase, nodes, share of the window redrawn, counters). `HIGANBANA_FRAMES=1` prints one line per frame to stderr. |

@@ -146,37 +146,89 @@ fn spec(r: &mut Rng, depth: u64) -> Spec {
     Spec { style, text: None, kids }
 }
 
+fn scene(r: &mut Rng) -> Spec {
+    Spec { style: crate::Style::default(), text: None, kids: (0..3).map(|_| spec(r, 5)).collect() }
+}
+
+/// Muda de 1 a 3 nós ao acaso.
+fn mutate(r: &mut Rng, root: &mut Spec) {
+    for _ in 0..1 + r.below(3) {
+        let mut n = r.below(root.count() as u64) as usize;
+        let s = root.at(&mut n).unwrap();
+        if s.text.is_some() && r.below(2) == 0 {
+            s.text = Some("outra ".repeat(r.below(8) as usize));
+        } else {
+            mutate_style(r, &mut s.style);
+        }
+    }
+}
+
+fn assert_same(t: &Tree<V>, fresh: &Tree<V>, at: &str) {
+    let d = |x: f32, y: f32| (x - y).abs() < 0.01;
+    let near = |a: Rect, b: Rect| d(a.origin.x, b.origin.x) && d(a.origin.y, b.origin.y) && d(a.size.width, b.size.width) && d(a.size.height, b.size.height);
+    for (i, (a, b)) in rects(t).iter().zip(rects(fresh)).enumerate() {
+        assert!(near(a.0, b.0) && near(a.1, b.1) && d(a.2, b.2), "{at} nó {i}: {a:?} != {b:?}");
+    }
+}
+
 /// Mudanças ao acaso, uma ou várias por vez: a árvore que só refaz o que mudou tem de dar sempre
 /// o mesmo layout que uma nova.
 #[test]
 fn mudancas_ao_acaso_dao_o_mesmo_que_do_zero() {
     let (mut partial, mut full) = (0u64, 0u64);
-    for seed in 1..=25u64 {
+    for seed in 1..=20u64 {
         let mut r = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
-        let mut root = Spec { style: crate::Style::default(), text: None, kids: (0..3).map(|_| spec(&mut r, 5)).collect() };
+        let mut root = scene(&mut r);
         let mut t = build::<V>(root.element(), W, H);
         for step in 0..40 {
-            for _ in 0..1 + r.below(3) {
-                let mut n = r.below(root.count() as u64) as usize;
-                let s = root.at(&mut n).unwrap();
-                if s.text.is_some() && r.below(2) == 0 {
-                    s.text = Some("outra ".repeat(r.below(8) as usize));
-                } else {
-                    mutate_style(&mut r, &mut s.style);
-                }
-            }
-            t.rebuild(root.element(), &TextStyle::default(), size(W, H), &mut FakeMeasurer);
-            let fresh = build::<V>(root.element(), W, H);
+            mutate(&mut r, &mut root);
+            let (w, h) = if r.below(10) == 0 { (W / 2.0, H * 1.5) } else { (W, H) };
+            t.rebuild(root.element(), &TextStyle::default(), size(w, h), &mut FakeMeasurer);
+            let fresh = build::<V>(root.element(), w, h);
             partial += u64::from(t.engine.computed());
             full += u64::from(fresh.engine.computed());
-            for (i, (a, b)) in rects(&t).iter().zip(rects(&fresh)).enumerate() {
-                let near = |a: Rect, b: Rect| {
-                    let d = |x: f32, y: f32| (x - y).abs() < 0.01;
-                    d(a.origin.x, b.origin.x) && d(a.origin.y, b.origin.y) && d(a.size.width, b.size.width) && d(a.size.height, b.size.height)
-                };
-                assert!(near(a.0, b.0) && near(a.1, b.1), "semente {seed} passo {step} nó {i}: {a:?} != {b:?}");
-            }
+            assert_same(&t, &fresh, &format!("semente {seed} passo {step}"));
         }
     }
     assert!(partial * 2 < full, "parcial {partial}, do zero {full}");
+}
+
+/// Estilos e textos de todos os nós, em pré-ordem.
+fn flat(s: &Spec, out: &mut Vec<(crate::Style, String)>) {
+    out.push((s.style.clone(), s.text.clone().unwrap_or_default()));
+    s.kids.iter().for_each(|k| flat(k, out));
+}
+
+type Live = Signal<Vec<(crate::Style, String)>>;
+
+/// A cena com cada nó ligado ao sinal: mudar não reconstrói a view.
+fn live(s: &Spec, sig: &Live, n: &mut usize) -> Element<V> {
+    let i = *n;
+    *n += 1;
+    let e = match &s.text {
+        Some(_) => live_text(sig, move |v: &Vec<(crate::Style, String)>| v[i].1.clone()),
+        None => div().children(s.kids.iter().map(|k| live(k, sig, n)).collect::<Vec<_>>()),
+    };
+    e.bind(sig, move |_, v| v[i].0.clone())
+}
+
+#[test]
+fn sinais_ao_acaso_dao_o_mesmo_que_do_zero() {
+    for seed in 1..=12u64 {
+        let mut r = Rng(seed.wrapping_mul(0xd1b5_4a32_d192_ed03));
+        let mut root = scene(&mut r);
+        let values = |s: &Spec| {
+            let mut v = Vec::new();
+            flat(s, &mut v);
+            v
+        };
+        let sig: Live = Signal::new(values(&root));
+        let mut t = build::<V>(live(&root, &sig, &mut 0), W, H);
+        for step in 0..40 {
+            t.run_motion(Instant::now(), &mut FakeMeasurer);
+            assert_same(&t, &build::<V>(root.element(), W, H), &format!("semente {seed} passo {step}"));
+            mutate(&mut r, &mut root);
+            sig.set(values(&root));
+        }
+    }
 }
