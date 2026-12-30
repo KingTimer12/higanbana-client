@@ -12,9 +12,14 @@ const FIELD_MARGIN: f32 = 2.0;
 impl<V> Tree<V> {
     /// Refaz o layout dos mesmos nós (ex.: redimensionamento).
     pub fn relayout(&mut self, viewport: Size, measurer: &mut dyn TextMeasurer) {
+        self.relayout_only(viewport, None, measurer);
+    }
+
+    /// Como `relayout`, sabendo que só os nós `only` mudaram desde o último.
+    pub(crate) fn relayout_only(&mut self, viewport: Size, only: Option<&[u32]>, measurer: &mut dyn TextMeasurer) {
         self.viewport = viewport;
         let kept = std::mem::take(&mut self.kept);
-        self.engine.compute(&self.nodes, viewport, &kept, measurer);
+        self.engine.compute(&self.nodes, viewport, &kept, only, measurer);
         self.measure_fields(measurer);
         self.measure_code(measurer);
         self.layout_flows(measurer);
@@ -24,7 +29,7 @@ impl<V> Tree<V> {
         for k in 0..self.overlays.len() {
             let root = self.overlays[k].root as usize;
             let min_width = if self.overlays[k].spec.match_width { self.anchor_rect(k).map(|r| r.size.width) } else { None };
-            self.engine.compute_overlay(&self.nodes, root, min_width, measurer);
+            self.engine.compute_overlay(&self.nodes, root, viewport, min_width, measurer);
             self.place(k);
         }
         self.clamp_texts(measurer);

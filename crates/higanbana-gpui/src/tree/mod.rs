@@ -97,6 +97,8 @@ pub struct Tree<V> {
     spare: Vec<Node<V>>,
     /// Nós com movimento, em pré-ordem.
     pub(crate) movers: Vec<u32>,
+    /// Memória da lista de nós que um passo de movimento redimensionou.
+    resized: Vec<u32>,
 }
 
 impl<V> Default for Tree<V> {
@@ -134,6 +136,7 @@ impl<V> Default for Tree<V> {
             reused: 0,
             spare: Vec::new(),
             movers: Vec::new(),
+            resized: Vec::new(),
         }
     }
 }

@@ -84,16 +84,20 @@ impl<V> Tree<V> {
 
     /// Avança todos os movimentos até `now` e refaz o layout ou as posições se preciso.
     pub(crate) fn run_motion(&mut self, now: Instant, measurer: &mut dyn TextMeasurer) -> Step {
-        let step = self.step_motion(now);
+        let mut resized = std::mem::take(&mut self.resized);
+        resized.clear();
+        let step = self.step_motion(now, &mut resized);
         match step.moved {
-            Moved::Layout => self.relayout(self.viewport, measurer),
+            Moved::Layout => self.relayout_only(self.viewport, Some(&resized), measurer),
             Moved::Position => self.reposition(),
             Moved::Paint => {}
         }
+        self.resized = resized;
         step
     }
 
-    fn step_motion(&mut self, now: Instant) -> Step {
+    /// `resized` recebe os nós que mudaram o layout.
+    fn step_motion(&mut self, now: Instant, resized: &mut Vec<u32>) -> Step {
         let mut out = Step { moved: Moved::Paint, next: None };
         if self.movers.is_empty() && self.motion.is_empty() {
             return out;
@@ -110,6 +114,9 @@ impl<V> Tree<V> {
             let (moved, next) = self.step_node(i, &mut m, id, over, now);
             self.nodes[i].motion = Some(m);
             out.moved = out.moved.max(moved);
+            if moved == Moved::Layout {
+                resized.push(i as u32);
+            }
             // Fora da área visível o relógio anda, mas ninguém precisa de quadros.
             if next.is_some() && self.may_show(i) {
                 out.next = [out.next, next].into_iter().flatten().min();

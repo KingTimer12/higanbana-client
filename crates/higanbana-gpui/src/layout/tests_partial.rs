@@ -1,0 +1,182 @@
+//! Layout parcial: calcula pouco e chega ao mesmo lugar que calcular tudo.
+use super::tests::build;
+use super::FakeMeasurer;
+use crate::prelude::*;
+use crate::{size, Rect, TextStyle, Tree};
+use std::time::Instant;
+
+struct V;
+
+const W: f32 = 600.0;
+const H: f32 = 400.0;
+
+fn rects(t: &Tree<V>) -> Vec<(Rect, Rect, f32)> {
+    t.nodes.iter().map(|n| (n.rect, n.clip, n.scroll_max)).collect()
+}
+
+/// Cadeia funda com `leaves` barras em caixas de tamanho fixo e um texto cada.
+fn deep(leaves: usize, bar: impl Fn(usize) -> Element<V>, label: impl Fn(usize) -> Element<V>) -> Element<V> {
+    let mut root = div().size_full();
+    for i in 0..leaves {
+        let mut e = div().flex_col().flex_1().child(label(i)).child(div().w_full().h(3.0).child(bar(i)));
+        for d in 0..8 {
+            e = div().p(1.0).flex_1().with(|s| if d % 2 == 0 { s.direction = crate::style::Direction::Column }).child(e);
+        }
+        root = root.child(e);
+    }
+    root
+}
+
+#[test]
+fn barra_em_caixa_fixa_nao_recalcula_a_janela() {
+    let s = Signal::new(10.0f32);
+    let bar = |_| div().h_full().w(pct(10.0)).bind(&s, |mut st, v: &f32| {
+        st.width = pct(*v);
+        st
+    });
+    let mut t = build::<V>(deep(20, bar, |i| text(format!("L{i:03}"))), W, H);
+    let now = Instant::now();
+    t.run_motion(now, &mut FakeMeasurer);
+    s.set(50.0);
+    t.run_motion(now, &mut FakeMeasurer);
+    // Cada barra: ela e a caixa em volta, uma vez por pergunta do pai.
+    let n = t.engine.computed();
+    assert!(n > 0);
+    let fresh = build::<V>(deep(20, |_| div().h_full().w(pct(50.0)), |i| text(format!("L{i:03}"))), W, H);
+    assert_eq!(rects(&t), rects(&fresh));
+    assert!(n * 3 < fresh.engine.computed(), "{n} cálculos, do zero {}", fresh.engine.computed());
+}
+
+#[test]
+fn texto_que_muda_de_largura_sobe_ate_onde_importa() {
+    let s = Signal::new(String::from("a"));
+    let label = |i: usize| if i == 3 { live_text(&s, |v: &String| v.clone()) } else { text("fixo") };
+    let mut t = build::<V>(deep(12, |_| div(), label), W, H);
+    for v in ["texto bem mais comprido que antes", "b", "", "duas palavras"] {
+        s.set(v.into());
+        t.run_motion(Instant::now(), &mut FakeMeasurer);
+        let fresh = build::<V>(deep(12, |_| div(), |i| text(if i == 3 { v } else { "fixo" })), W, H);
+        assert_eq!(rects(&t), rects(&fresh), "{v:?}");
+    }
+}
+
+/// Gerador simples e repetível.
+struct Rng(u64);
+
+impl Rng {
+    fn below(&mut self, n: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % n
+    }
+}
+
+/// Descrição de um nó: dá para mudar um campo e montar o elemento de novo.
+#[derive(Clone)]
+struct Spec {
+    style: crate::Style,
+    text: Option<String>,
+    kids: Vec<Spec>,
+}
+
+impl Spec {
+    fn element(&self) -> Element<V> {
+        match &self.text {
+            Some(t) => text(t.clone()).with(|s| *s = self.style.clone()),
+            None => div().with(|s| *s = self.style.clone()).children(self.kids.iter().map(Spec::element)),
+        }
+    }
+
+    fn count(&self) -> usize {
+        1 + self.kids.iter().map(Spec::count).sum::<usize>()
+    }
+
+    /// Nó `n` em pré-ordem.
+    fn at(&mut self, n: &mut usize) -> Option<&mut Spec> {
+        if *n == 0 {
+            return Some(self);
+        }
+        *n -= 1;
+        self.kids.iter_mut().find_map(|k| k.at(n))
+    }
+}
+
+fn length(r: &mut Rng) -> crate::Length {
+    match r.below(4) {
+        0 => px(r.below(120) as f32),
+        1 => pct(r.below(120) as f32),
+        _ => auto(),
+    }
+}
+
+fn mutate_style(r: &mut Rng, s: &mut crate::Style) {
+    use crate::style::{Align, Direction, Display, Justify, Overflow, Position};
+    match r.below(18) {
+        0 => s.width = length(r),
+        1 => s.height = length(r),
+        2 => s.flex_grow = r.below(3) as f32,
+        3 => s.flex_shrink = r.below(2) as f32,
+        4 => s.flex_basis = length(r),
+        5 => s.direction = if r.below(2) == 0 { Direction::Row } else { Direction::Column },
+        6 => s.wrap = r.below(2) == 0,
+        7 => (s.gap_x, s.gap_y) = (r.below(9) as f32, r.below(9) as f32),
+        8 => s.padding.left = r.below(12) as f32,
+        9 => s.align_items = [None, Some(Align::Start), Some(Align::Center), Some(Align::Baseline), Some(Align::Stretch)][r.below(5) as usize],
+        10 => s.justify = [None, Some(Justify::Center), Some(Justify::SpaceBetween)][r.below(3) as usize],
+        11 => s.overflow = [Overflow::Visible, Overflow::Hidden, Overflow::Scroll, Overflow::ScrollXY][r.below(4) as usize],
+        12 => s.position = if r.below(3) == 0 { Position::Absolute } else { Position::Relative },
+        13 => s.inset.top = length(r),
+        14 => s.max_width = length(r),
+        15 => s.min_height = length(r),
+        16 => s.display = if r.below(4) == 0 { Display::None } else { Display::Flex },
+        _ => s.margin.left = px(r.below(10) as f32),
+    }
+}
+
+fn spec(r: &mut Rng, depth: u64) -> Spec {
+    let mut style = crate::Style::default();
+    for _ in 0..r.below(5) {
+        mutate_style(r, &mut style);
+    }
+    if depth == 0 || r.below(6) == 0 {
+        return Spec { style, text: Some("palavra ".repeat(1 + r.below(6) as usize)), kids: Vec::new() };
+    }
+    let kids = (0..1 + r.below(4)).map(|_| spec(r, depth - 1)).collect();
+    Spec { style, text: None, kids }
+}
+
+/// Mudanças ao acaso, uma ou várias por vez: a árvore que só refaz o que mudou tem de dar sempre
+/// o mesmo layout que uma nova.
+#[test]
+fn mudancas_ao_acaso_dao_o_mesmo_que_do_zero() {
+    let (mut partial, mut full) = (0u64, 0u64);
+    for seed in 1..=25u64 {
+        let mut r = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let mut root = Spec { style: crate::Style::default(), text: None, kids: (0..3).map(|_| spec(&mut r, 5)).collect() };
+        let mut t = build::<V>(root.element(), W, H);
+        for step in 0..40 {
+            for _ in 0..1 + r.below(3) {
+                let mut n = r.below(root.count() as u64) as usize;
+                let s = root.at(&mut n).unwrap();
+                if s.text.is_some() && r.below(2) == 0 {
+                    s.text = Some("outra ".repeat(r.below(8) as usize));
+                } else {
+                    mutate_style(&mut r, &mut s.style);
+                }
+            }
+            t.rebuild(root.element(), &TextStyle::default(), size(W, H), &mut FakeMeasurer);
+            let fresh = build::<V>(root.element(), W, H);
+            partial += u64::from(t.engine.computed());
+            full += u64::from(fresh.engine.computed());
+            for (i, (a, b)) in rects(&t).iter().zip(rects(&fresh)).enumerate() {
+                let near = |a: Rect, b: Rect| {
+                    let d = |x: f32, y: f32| (x - y).abs() < 0.01;
+                    d(a.origin.x, b.origin.x) && d(a.origin.y, b.origin.y) && d(a.size.width, b.size.width) && d(a.size.height, b.size.height)
+                };
+                assert!(near(a.0, b.0) && near(a.1, b.1), "semente {seed} passo {step} nó {i}: {a:?} != {b:?}");
+            }
+        }
+    }
+    assert!(partial * 2 < full, "parcial {partial}, do zero {full}");
+}
