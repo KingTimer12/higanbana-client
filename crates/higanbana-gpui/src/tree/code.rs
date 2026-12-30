@@ -76,14 +76,13 @@ impl<V> Tree<V> {
             (c.cell_w, c.line_h, c.text_h, c.gutter_w) = (k.cell_w, k.line_h, k.text_h, k.gutter_w);
             let cols = code_wrap_cols(&c.data, &k, inner);
             let before = c.data.wrap_cols.replace(cols);
-            if before != cols
-                && let Some(id) = n.id
-                && let Some(s) = self.code_scroll.get_mut(&id)
-            {
-                s.1 = keep_top(c, before, cols, s.1);
-                self.code_anim.remove(&id);
+            if before != cols {
                 // A célula animada é da quebra anterior.
                 c.data.smooth_caret = None;
+                if let Some((id, s)) = n.id.and_then(|id| Some((id, self.code_scroll.get_mut(&id)?))) {
+                    s.1 = keep_top(c, before, cols, s.1);
+                    self.code_anim.remove(&id);
+                }
             }
             c.map = (cols > 0).then(|| c.data.snap.wrap(cols));
         }

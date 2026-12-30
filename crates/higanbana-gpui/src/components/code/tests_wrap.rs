@@ -163,3 +163,17 @@ fn mudar_a_largura_mantem_o_texto_do_topo() {
     app.update(&mut v, |_, cx| cx.notify());
     assert_eq!(top(&app), before);
 }
+
+#[test]
+fn cursor_suave_ja_nasce_na_linha_de_tela_certa() {
+    let mut v = view("um dois tres quatro\nfim", 9, Some(8.0 * LINE));
+    v.smooth = true;
+    v.s.set_caret("um dois tres qua".len(), false);
+    let mut app = app();
+    // O render ainda não sabe a largura: a quebra só existe depois do layout.
+    app.tree.focus("ed");
+    app.settle(&mut v);
+    let want = app.tree.text_char_rect("ed".into(), v.s.caret()).unwrap();
+    let caret = |app: &Headless<V>| paint(&app.tree).quads.iter().any(|(r, _)| r.size.width <= 2.0 && (r.origin.x - want.origin.x).abs() < 2.0 && want.contains(point(want.origin.x + 1.0, r.origin.y + r.size.height / 2.0)));
+    assert!(caret(&app), "{want:?}: {:?}", paint(&app.tree).quads);
+}
