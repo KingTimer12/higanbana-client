@@ -1,11 +1,9 @@
-/* d3d11_readback.c — leitura de pixel do backbuffer (usada por testes). */
+/* d3d11_readback.c — leitura do backbuffer (testes e captura do quadro). */
 #include "d3d11_internal.h"
 #include "error.h"
 #include <string.h>
 
-typedef struct region { UINT x, y, w, h; } region;
-
-static hg_result read_region(d3d11_device* d, d3d11_surface* s, region at, uint32_t* out) {
+hg_result d3d11_surface_read(d3d11_device* d, d3d11_surface* s, hg_region at, uint32_t* out) {
     ID3D11Texture2D* back = NULL;
     ID3D11Texture2D* staging = NULL;
     D3D11_TEXTURE2D_DESC desc;
@@ -29,13 +27,4 @@ static hg_result read_region(d3d11_device* d, d3d11_surface* s, region at, uint3
     D3D11_RELEASE(staging);
     D3D11_RELEASE(back);
     return r;
-}
-
-hg_result d3d11_surface_read_pixel(d3d11_device* d, d3d11_surface* s, UINT x, UINT y, uint32_t* out) {
-    return read_region(d, s, (region){ x, y, 1, 1 }, out);
-}
-
-hg_result d3d11_surface_read(d3d11_device* d, d3d11_surface* s, uint32_t* out, size_t pixels) {
-    if (pixels != (size_t)s->width * s->height) return hg__fail(HG_ERR_INVALID, "d3d11: tamanho da leitura");
-    return read_region(d, s, (region){ 0, 0, s->width, s->height }, out);
 }

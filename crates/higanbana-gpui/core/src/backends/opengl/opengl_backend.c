@@ -78,8 +78,8 @@ static hg_result opengl_end_frame(hg_window* win, int vsync) {
     return gl_surface_present(device_of(win->ctx), surface_of(win), vsync);
 }
 
-static hg_result opengl_read_pixel(hg_window* win, uint32_t x, uint32_t y, uint32_t* out) {
-    return gl_surface_read_pixel(device_of(win->ctx), surface_of(win), x, y, out);
+static hg_result opengl_read_region(hg_window* win, hg_region at, uint32_t* out) {
+    return gl_surface_read(device_of(win->ctx), surface_of(win), at, out);
 }
 
 static hg_result opengl_tex_create(hg_context* ctx, struct hg_image* img) {
@@ -118,7 +118,7 @@ const hg_backend_vtbl hg__opengl_backend = {
     .texture_create = opengl_tex_create,
     .texture_update = opengl_tex_update,
     .texture_destroy = opengl_tex_destroy,
-    .read_pixel = opengl_read_pixel,
+    .read_region = opengl_read_region,
     .shader_prepare = opengl_shader_prepare,
     .shader_release = opengl_shader_release,
 };

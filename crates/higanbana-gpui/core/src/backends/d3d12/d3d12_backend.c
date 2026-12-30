@@ -90,8 +90,8 @@ static hg_result d3d12_end_frame(hg_window* win, int vsync) {
     return r;
 }
 
-static hg_result d3d12_read_pixel(hg_window* win, uint32_t x, uint32_t y, uint32_t* out) {
-    return d3d12_surface_read_pixel(device_of(win->ctx), surface_of(win), x, y, out);
+static hg_result d3d12_read_region(hg_window* win, hg_region at, uint32_t* out) {
+    return d3d12_surface_read(device_of(win->ctx), surface_of(win), at, out);
 }
 
 static hg_result d3d12_tex_create(hg_context* ctx, struct hg_image* img) {
@@ -125,7 +125,7 @@ const hg_backend_vtbl hg__d3d12_backend = {
     .end_frame = d3d12_end_frame,
     .texture_create = d3d12_tex_create,
     .texture_destroy = d3d12_tex_destroy,
-    .read_pixel = d3d12_read_pixel,
+    .read_region = d3d12_read_region,
     .shader_prepare = d3d12_shader_prepare,
     .shader_release = d3d12_shader_release,
 };

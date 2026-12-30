@@ -96,6 +96,8 @@ pub struct Headless<V> {
     timers: Timers,
     tasks: Tasks,
     scrolls: Vec<ScrollRequest>,
+    drag_repeat: crate::input::DragRepeat,
+    captures: crate::app::Captures,
     now: Instant,
     /// Quando o app pediu para ser reconstruído sem evento.
     wake: Option<Instant>,
@@ -127,6 +129,8 @@ impl<V: 'static> Headless<V> {
             timers: Timers::default(),
             tasks: Tasks::default(),
             scrolls: Vec::new(),
+            drag_repeat: Default::default(),
+            captures: Default::default(),
             now: Instant::now(),
             wake: None,
             dirty: true,
@@ -232,6 +236,10 @@ impl<V: 'static> Headless<V> {
             self.wake_at(self.now + d.max(FRAME));
         }
         self.dirty |= self.tree.take_scroll_rerender() | self.tree.take_focus_moved();
+        if self.captures.due(true) {
+            let cx = self.captures.deliver(view, &Err(crate::error::Error::invalid("o Headless não pinta")));
+            self.apply(cx);
+        }
         let visible = self.tree.take_visible();
         if let Some(cx) = run_after_layout(view, visible, deferred) {
             self.apply(cx);
@@ -254,11 +262,15 @@ impl<V: 'static> Headless<V> {
     pub fn advance(&mut self, view: &mut V, by: Duration) {
         let end = self.now + by;
         self.settle(view);
-        while let Some(at) = [self.timers.next_deadline(), self.wake].into_iter().flatten().min().filter(|t| *t <= end) {
+        self.drag_repeat.poll(&self.tree, self.now);
+        while let Some(at) = [self.timers.next_deadline(), self.wake, self.drag_repeat.deadline()].into_iter().flatten().min().filter(|t| *t <= end) {
             self.now = self.now.max(at);
             let _s = install(self.services.clone());
             if let Some(cx) = self.timers.fire_due(self.now, view) {
                 self.apply(cx);
+            }
+            if let Some(p) = self.drag_repeat.poll(&self.tree, self.now) {
+                self.dispatch(view, |t, v, cx| t.pointer_move(p, Modifiers::default(), v, cx));
             }
             self.settle(view);
         }
@@ -365,6 +377,7 @@ impl<V: 'static> Headless<V> {
         self.tasks.absorb(&mut cx, &Waker::noop());
         self.dirty |= !cx.scroll_requests.is_empty() | cx.notified | crate::live::take_pending();
         self.scrolls.append(&mut cx.scroll_requests);
+        self.dirty |= self.captures.absorb(&mut cx);
         if cx.animation_frame {
             self.wake_at(self.now + FRAME);
         }

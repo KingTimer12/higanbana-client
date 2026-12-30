@@ -218,7 +218,7 @@ void      vk_frames_release(vk_device* d, vk_surface* s);
 
 /* vk_render.c / vk_readback.c */
 hg_result vk_render_draw_list(vk_device* d, hg_context* ctx, vk_surface* s, const hg_draw_list* dl);
-hg_result vk_surface_read_pixel(vk_device* d, vk_surface* s, uint32_t x, uint32_t y, uint32_t* out);
+hg_result vk_surface_read(vk_device* d, vk_surface* s, hg_region at, uint32_t* out);
 
 #define VK_DESTROY(d, fn, h) do { if (h) { (d)->api.fn((d)->dev, (h), NULL); (h) = 0; } } while (0)
 #endif

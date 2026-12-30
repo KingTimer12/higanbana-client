@@ -3,6 +3,7 @@
 mod dismiss;
 mod dispatch;
 mod drag;
+mod drag_repeat;
 mod file_drop;
 mod focus;
 mod hit;
@@ -29,6 +30,7 @@ mod tests_file_drop;
 
 pub use dispatch::SCROLL_STEP;
 pub(crate) use drag::DragSession;
+pub(crate) use drag_repeat::DragRepeat;
 pub use drag::{DragEndHandler, DragInfo, DragPayload, DragStartHandler, DropAccept, DropEvent, DropHandler, DRAG_THRESHOLD};
 pub use file_drop::{FileDragInfo, FileDropEvent, FileDropHandler};
 pub use key::{Key, KeyEvent};

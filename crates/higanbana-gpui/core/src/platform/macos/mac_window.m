@@ -861,12 +861,6 @@ void hg__window_request_close(hg_window* win) {
     push(win, &ev);
 }
 
-hg_result hg__window_read_pixel(hg_window* win, uint32_t x, uint32_t y, uint32_t* out_bgra) {
-    if (!win || !out_bgra || x >= win->width || y >= win->height)
-        return hg__fail(HG_ERR_INVALID, "read_pixel: fora da janela");
-    return win->ctx->backend->read_pixel(win, x, y, out_bgra);
-}
-
 hg_result hg_window_set_min_size(hg_window* win, float width, float height) {
     if (!win || !(width >= 0) || !(height >= 0)) return hg__fail(HG_ERR_INVALID, "hg_window_set_min_size: argumento inválido");
     win->min_w = width;
@@ -877,18 +871,18 @@ hg_result hg_window_set_min_size(hg_window* win, float width, float height) {
 
 /* ---- API: decorations e comandos ----------------------------------------- */
 
-hg_result hg_window_set_decorations(hg_window* win, int custom) {
+hg_result hg_window_set_decorations(hg_window* win, hg_decorations mode) {
     if (!win) return hg__fail(HG_ERR_INVALID, "set_decorations: janela nula");
-    win->custom = custom != 0;
+    win->custom = mode != HG_DECOR_NATIVE;
     NSWindow* w = ns_window(win);
-    /* Barra própria: conteúdo até o topo, barra nativa transparente e sem os botões
-     * (o app desenha os dele); bordas, sombra, cantos e tela cheia continuam do sistema. */
+    /* Barra própria: conteúdo até o topo e barra nativa transparente, com os botões do sistema
+     * ou sem eles (o app desenha os dele); bordas, sombra, cantos e tela cheia continuam do sistema. */
     if (win->custom) w.styleMask |= NSWindowStyleMaskFullSizeContentView;
     else w.styleMask &= ~NSWindowStyleMaskFullSizeContentView;
     w.titlebarAppearsTransparent = win->custom;
     w.titleVisibility = win->custom ? NSWindowTitleHidden : NSWindowTitleVisible;
     NSWindowButton buttons[] = { NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton };
-    for (int i = 0; i < 3; i++) [w standardWindowButton:buttons[i]].hidden = win->custom;
+    for (int i = 0; i < 3; i++) [w standardWindowButton:buttons[i]].hidden = mode == HG_DECOR_CUSTOM;
     return HG_OK;
 }
 

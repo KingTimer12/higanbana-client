@@ -14,6 +14,10 @@ pub const TITLE_BAR_HEIGHT: f32 = 40.0;
 pub const KIT_TITLE_BAR_HEIGHT: f32 = 34.0;
 /// Largura dos botões de legenda do Windows.
 pub const CAPTION_BUTTON_WIDTH: f32 = 46.0;
+/// Espaço dos três botões do macOS no canto esquerdo (`TitleBar::native_buttons`).
+pub const MAC_BUTTONS_WIDTH: f32 = 78.0;
+/// Margem antes do conteúdo da barra.
+const LEAD: f32 = 12.0;
 /// Glifos da fonte Segoe MDL2 Assets (Windows 10 e 11).
 pub const GLYPH_MINIMIZE: &str = "\u{E921}";
 pub const GLYPH_MAXIMIZE: &str = "\u{E922}";
@@ -32,11 +36,13 @@ pub struct TitleBar<V> {
     content: Option<Element<V>>,
     trailing: Option<Element<V>>,
     kit: bool,
+    /// Os botões são os do sistema: a barra só deixa o lugar deles.
+    pub(crate) system_buttons: bool,
 }
 
 impl<V> TitleBar<V> {
     pub fn new(title: impl Into<Cow<'static, str>>) -> Self {
-        Self { title: title.into(), leading: None, content: None, trailing: None, kit: false }
+        Self { title: title.into(), leading: None, content: None, trailing: None, kit: false, system_buttons: false }
     }
 
     /// Visual do gpui-kit: 34 px, borda embaixo, fundo `title_bar` misturado ao
@@ -44,6 +50,17 @@ impl<V> TitleBar<V> {
     pub fn kit(mut self) -> Self {
         self.kit = true;
         self
+    }
+
+    /// Para `Decorations::CustomWithButtons`: no macOS a barra não desenha os botões da janela e
+    /// deixa livre o canto esquerdo, onde ficam os do sistema. No Windows não muda nada.
+    pub fn native_buttons(mut self) -> Self {
+        self.system_buttons = cfg!(target_os = "macos");
+        self
+    }
+
+    fn lead(&self) -> f32 {
+        if self.system_buttons { MAC_BUTTONS_WIDTH } else { LEAD }
     }
 
     /// À esquerda do título (logo/ícone).
@@ -132,7 +149,8 @@ impl<V: 'static> TitleBar<V> {
             .child(command(kit_button("window-minimize", fg, hb, hf), WindowCommand::Minimize))
             .child(command(kit_button(max_icon, fg, hb, hf), WindowCommand::ToggleMaximize).window_control(HitKind::Maximize))
             .child(command(kit_button("window-close", fg, t.destructive, t.destructive_foreground), WindowCommand::Close));
-        let mut bar = div().flex_1().min_w(0.0).h_full().items_center().pl(12.0).children(self.leading);
+        let buttons = (!self.system_buttons).then_some(buttons);
+        let mut bar = div().flex_1().min_w(0.0).h_full().items_center().pl(self.lead()).children(self.leading);
         if !self.title.is_empty() {
             bar = bar.child(text(self.title).text_size(t.typography.sm).font_weight(500).whitespace_nowrap());
         }
@@ -145,7 +163,7 @@ impl<V: 'static> TitleBar<V> {
             .bg(mix(t.title_bar, t.background, 0.55))
             .text_color(fg)
             .window_drag()
-            .child(div().w_full().flex_1().min_h(0.0).items_center().child(bar).child(buttons))
+            .child(div().w_full().flex_1().min_h(0.0).items_center().child(bar).children(buttons))
             .child(div().w_full().h(1.0).flex_shrink_0().bg(t.title_bar_border))
     }
 }
@@ -169,6 +187,7 @@ impl<V: 'static> Component<V> for TitleBar<V> {
             .child(command(caption_button(GLYPH_MINIMIZE, hover, fg), WindowCommand::Minimize))
             .child(command(caption_button(max_glyph, hover, fg), WindowCommand::ToggleMaximize).window_control(HitKind::Maximize))
             .child(command(caption_button(GLYPH_CLOSE, CLOSE_HOVER, rgb(0xFFFFFF)), WindowCommand::Close));
+        let (buttons, lead) = ((!self.system_buttons).then_some(buttons), self.lead());
         div()
             .w_full()
             .h(TITLE_BAR_HEIGHT)
@@ -184,12 +203,12 @@ impl<V: 'static> Component<V> for TitleBar<V> {
                     .h(TITLE_BAR_HEIGHT)
                     .items_center()
                     .gap(10.0)
-                    .pl(12.0)
+                    .pl(lead)
                     .children(self.leading)
                     .child(text(self.title).text_size(theme.typography.sm).font_weight(500).whitespace_nowrap())
                     .child(div().flex_1().min_w(0.0).h(TITLE_BAR_HEIGHT).items_center().justify_center().children(self.content))
                     .children(self.trailing.map(|t| div().items_center().pr(8.0).child(t))),
             )
-            .child(buttons)
+            .children(buttons)
     }
 }

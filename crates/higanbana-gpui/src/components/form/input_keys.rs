@@ -4,7 +4,8 @@ use super::password::unmask;
 use crate::cx::EventCx;
 use crate::element::Element;
 use crate::input::Key;
-use crate::text_input::{InputOutcome, SystemClipboard, TextInputState};
+use crate::cx::services::AppClipboard;
+use crate::text_input::{InputOutcome, TextInputState};
 use std::rc::Rc;
 
 /// Callback que recebe o texto atual.
@@ -67,7 +68,7 @@ where
                 cx.stop_propagation();
                 return;
             }
-            let out = l1(v).handle_key(ev, &mut SystemClipboard);
+            let out = l1(v).handle_key(ev, &mut AppClipboard);
             finish(v, &l1, out, &change, cx);
         })
         .on_char(move |v, c, cx| {

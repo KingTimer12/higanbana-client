@@ -10,7 +10,9 @@ fn doc(v: &Gallery, id: u64) -> DocTab {
     let icons = ["code", "code", "settings-2", "book-open", "square-code", "palette", "layout-list", "scroll-text"];
     let k = (id as usize) % names.len();
     let title = v.doc_titles.get(&id).cloned().unwrap_or_else(|| format!("{}{}", id, names[k]));
-    DocTab::new(id, title).icon(icons[k]).unsaved(id % 4 == 2).loading(id % 7 == 3)
+    // Uma cor por conexão: produção em vermelho, homologação em amarelo.
+    let color = [None, Some(rgb(0xef4444)), Some(rgb(0xeab308))][(id as usize) % 3];
+    DocTab::new(id, title).icon(icons[k]).unsaved(id % 4 == 2).loading(id % 7 == 3).color(color)
 }
 
 fn frame(cx: &RenderCx<'_, Gallery>, body: Element<Gallery>) -> Element<Gallery> {

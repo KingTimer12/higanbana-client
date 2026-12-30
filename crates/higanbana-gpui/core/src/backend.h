@@ -5,6 +5,11 @@
 
 struct hg_window;
 
+/* Retângulo em pixels físicos, dentro da superfície. */
+typedef struct hg_region {
+    uint32_t x, y, w, h;
+} hg_region;
+
 typedef struct hg_backend_vtbl {
     hg_backend_kind kind;
     const char*     name;
@@ -27,8 +32,9 @@ typedef struct hg_backend_vtbl {
      * create preenche img->gpu a partir de img->pixels; destroy zera img->gpu. */
     hg_result (*texture_create)(hg_context* ctx, struct hg_image* img);
     void      (*texture_destroy)(hg_context* ctx, struct hg_image* img);
-    /* Testes: lê um pixel BGRA8 do backbuffer. */
-    hg_result (*read_pixel)(struct hg_window* win, uint32_t x, uint32_t y, uint32_t* out);
+    /* Lê um retângulo do backbuffer entre submit e end: BGRA8, linhas contíguas de `at.w` pixels.
+     * Quem chama garante que ele cabe na superfície. */
+    hg_result (*read_region)(struct hg_window* win, hg_region at, uint32_t* out);
     /* Opcional: reenvia img->pixels para a textura existente (NULL = destroy + create lazy). */
     hg_result (*texture_update)(hg_context* ctx, struct hg_image* img);
     /* Shaders do usuário (opcionais: NULL = lote de shader pulado). prepare cria sh->gpu;

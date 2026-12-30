@@ -9,7 +9,7 @@ use crate::input::{Key, KeyEvent};
 use crate::rich::layout::FlowSettings;
 use crate::rich::RichTextState;
 use crate::style::Styled;
-use crate::text_input::SystemClipboard;
+use crate::cx::services::AppClipboard;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -83,7 +83,7 @@ fn selection_key(s: &mut RichTextState, ev: &KeyEvent, cx: &mut EventCx) -> bool
         return true;
     }
     let nav = matches!(ev.key, Key::Left | Key::Right | Key::Up | Key::Down | Key::Home | Key::End);
-    nav && ev.mods.shift && s.has_selection() && s.handle_key(ev, &mut SystemClipboard, false).handled()
+    nav && ev.mods.shift && s.has_selection() && s.handle_key(ev, &mut AppClipboard, false).handled()
 }
 
 impl FlowData {

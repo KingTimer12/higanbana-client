@@ -6,18 +6,19 @@ use higanbana_gpui::code::{CodeEditorState, Language};
 use higanbana_gpui::components::*;
 use higanbana_gpui::prelude::*;
 
-const SQL: &str = "SELECT id, nome, preco\nFROM itens\nWHERE preco > 10\n\tAND estoque > 0\nORDER BY preco DESC\nLIMIT 100;\n";
+const SQL: &str = "SELECT id, nome, preco\nFROM itens\nWHERE preco > 10\n\tAND estoque > 0\nORDER BY preco DESC\nLIMIT 100; -- uma linha longa o bastante para passar da largura do editor e mostrar a quebra de linha\n";
 
 /// Estado das demos da seção.
 pub struct PolishDemo {
     pub code: CodeEditorState,
     pub smooth: bool,
+    pub wrap: bool,
     pub cmd: CommandState,
 }
 
 impl Default for PolishDemo {
     fn default() -> Self {
-        Self { code: CodeEditorState::with_text(SQL.repeat(12)).language(Language::sql()), smooth: true, cmd: CommandState::default() }
+        Self { code: CodeEditorState::with_text(SQL.repeat(12)).language(Language::sql()), smooth: true, wrap: true, cmd: CommandState::default() }
     }
 }
 
@@ -29,9 +30,16 @@ pub fn polimento(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gal
             cx.notify();
         })
         .render(cx);
+    let wrap = Switch::new("pol-wrap", d.wrap)
+        .on_change(|v: &mut Gallery, on, cx| {
+            v.polish.wrap = on;
+            cx.notify();
+        })
+        .render(cx);
     let t = cx.theme();
+    let wrap_label = text("Quebra de linha").text_size(t.typography.sm).text_color(t.muted_foreground);
     let label = text("Suave (cursor desliza, rolagem com easing; reduce_motion vai direto)").text_size(t.typography.sm).text_color(t.muted_foreground);
-    let editor = CodeEditor::new("pol-code", &d.code, |v: &mut Gallery| &mut v.polish.code).smooth(d.smooth).render(cx).w(520.0).h(220.0);
+    let editor = CodeEditor::new("pol-code", &d.code, |v: &mut Gallery| &mut v.polish.code).smooth(d.smooth).wrap(d.wrap).render(cx).w(520.0).h(220.0);
     let welcome = Welcome::new("pol-welcome", "Bem-vindo")
         .subtitle("Fundo com manchas que vagueiam (parado com reduce_motion).")
         .gradient(true)
@@ -44,7 +52,7 @@ pub fn polimento(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gal
     let runs = div().gap(16.0).items_center().child(run).child(run_icon).child(run_off);
     let vidro = frost_stage(v, cx);
     vec![
-        preview(cx, "CodeEditor .smooth(true)", div().flex_col().gap(12.0).child(div().gap(8.0).items_center().child(sw).child(label)).child(editor)),
+        preview(cx, "CodeEditor .smooth(true) e .wrap(true)", div().flex_col().gap(12.0).child(div().gap(8.0).items_center().child(sw).child(label)).child(div().gap(8.0).items_center().child(wrap).child(wrap_label)).child(editor)),
         preview(cx, "Welcome .gradient(true)", welcome),
         preview(cx, "Command .backdrop_blur(true) sobre um fundo colorido (o Dialog \"Editar perfil\" também desfoca)", vidro),
         preview(cx, "Button e IconButton .glow(true) (o terceiro está desabilitado)", runs),

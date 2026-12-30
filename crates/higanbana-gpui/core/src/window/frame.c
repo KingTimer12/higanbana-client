@@ -45,6 +45,22 @@ void hg__window_on_submit(hg_window* win, void (*fn)(void* user, hg_window* win)
     win->on_submit_user = user;
 }
 
+static hg_result read_region(hg_window* win, hg_region at, uint32_t* out) {
+    if (!win || !out || !at.w || !at.h || at.x >= win->width || at.y >= win->height || at.w > win->width - at.x || at.h > win->height - at.y)
+        return hg__fail(HG_ERR_INVALID, "leitura do quadro: fora da janela");
+    if (win->skip_frame) return hg__fail(HG_ERR_UNAVAILABLE, "leitura do quadro: janela minimizada");
+    return win->ctx->backend->read_region(win, at, out);
+}
+
+hg_result hg__window_read_pixel(hg_window* win, uint32_t x, uint32_t y, uint32_t* out_bgra) {
+    return read_region(win, (hg_region){ x, y, 1, 1 }, out_bgra);
+}
+
+hg_result hg__window_read_all(hg_window* win, uint32_t* out_bgra, size_t pixels) {
+    if (!win || pixels != (size_t)win->width * win->height) return hg__fail(HG_ERR_INVALID, "leitura do quadro: tamanho não bate");
+    return read_region(win, (hg_region){ 0, 0, win->width, win->height }, out_bgra);
+}
+
 /* Desenha e apresenta; ctx->damage já diz se é parcial. */
 static hg_result present(hg_window* win, hg_color clear, const hg_draw_list* dl, int vsync) {
     hg_result r = begin(win, clear);

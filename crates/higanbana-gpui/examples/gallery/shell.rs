@@ -8,11 +8,11 @@ use higanbana_gpui::prelude::*;
 /// botão de tema e os botões da janela.
 pub fn header(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Element<Gallery> {
     let kinds: Vec<BackendKind> = cx.backends().iter().map(|b| b.kind).collect();
-    let mut state = v.backend_select;
-    state.selected = kinds.iter().position(|k| *k == cx.backend());
+    let current = kinds.iter().position(|k| *k == cx.backend());
     let labels: Vec<String> = kinds.iter().map(|k| k.label().to_string()).collect();
-    let select = Select::new("backend", &state, |v: &mut Gallery| &mut v.backend_select)
+    let select = Select::new("backend", &v.backend_select, |v: &mut Gallery| &mut v.backend_select)
         .items(labels)
+        .selected(current)
         .width(140.0)
         .on_change(move |_, i, cx| {
             if let Some(k) = kinds.get(i) {
@@ -82,4 +82,16 @@ pub fn footer(cx: &RenderCx<'_, Gallery>) -> Element<Gallery> {
         .child(item(format!("GPU {:.1} MB", s.gpu_bytes as f64 / 1_048_576.0)))
         .child(item(format!("{} draws", s.draw_calls)))
         .child(item(if adapter.is_empty() { cx.backend().label().to_string() } else { format!("{} · {}", cx.backend().label(), adapter) }))
+}
+
+/// Espera as animações de entrada, grava a janela em `path` e encerra.
+pub fn shoot(path: std::path::PathBuf, cx: &mut EventCx) {
+    cx.spawn_timer(std::time::Duration::from_millis(1200), move |_: &mut Gallery, cx| {
+        cx.capture_frame(move |_: &mut Gallery, img, cx| {
+            if let Err(e) = img.and_then(|i| i.save_png(&path)) {
+                eprintln!("captura: {e}");
+            }
+            cx.quit();
+        });
+    });
 }

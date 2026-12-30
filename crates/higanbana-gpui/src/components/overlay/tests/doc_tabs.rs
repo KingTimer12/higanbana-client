@@ -252,3 +252,27 @@ fn empty_state_renders() {
     frame(&mut h, &mut t, &v);
     assert!(t.find(DocumentTabs::<V>::scroll_id(ID)).is_none());
 }
+
+#[test]
+fn faixa_de_cor_so_na_aba_que_tem() {
+    let (mut h, mut t, v) = (Harness::new(), Tree::new(), v(2));
+    let red = crate::rgb(0xff0000);
+    h.frame(&mut t, |cx| {
+        let tabs = DocumentTabs::new(ID, &v.s, |v: &mut V| &mut v.s).tab(DocTab::new(1, "a").color(red)).tab(DocTab::new(2, "b").color(None));
+        div().size_full().flex_col().child(tabs.render(cx))
+    });
+    let strip = t.rect(t.find(DocumentTabs::<V>::color_id(ID, 1)).expect("faixa"));
+    let tab = t.rect(t.find(DocumentTabs::<V>::tab_id(ID, 1)).unwrap());
+    assert_eq!((strip.origin, strip.size.width), (tab.origin, tab.size.width));
+    assert!(t.find(DocumentTabs::<V>::color_id(ID, 2)).is_none());
+}
+
+#[test]
+fn alfinete_nao_come_o_titulo() {
+    let (mut h, mut t, mut v) = (Harness::new(), Tree::new(), v(2));
+    v.s.set_pinned(1, true);
+    settle(&mut h, &mut t, &v);
+    let w = |t: &Tree<V>, id: u64| t.rect(t.find(DocumentTabs::<V>::tab_id(ID, id)).unwrap()).size.width;
+    // Mesmo tamanho de título; a fixada tem o alfinete a mais.
+    assert_eq!(w(&t, 1), w(&t, 2) + 18.0);
+}

@@ -3,6 +3,7 @@
 use super::highlight::TokenKind;
 use super::lines::byte_at_col;
 use super::state::CodeEditorState;
+use super::wrap::WrapMap;
 use crate::text_input::nav::{next_grapheme, next_word, prev_grapheme, prev_word};
 
 impl CodeEditorState {
@@ -36,6 +37,9 @@ impl CodeEditorState {
             let edge = if lines < 0 { self.selection().start } else { self.selection().end };
             self.set_caret(edge, false);
         }
+        if let Some(map) = self.wrap_map() {
+            return self.move_rows(&map, lines, extend);
+        }
         let goal = self.goal_col.unwrap_or_else(|| self.visual_col(self.caret));
         let mut start = self.line_start(self.caret);
         let mut to = None;
@@ -59,6 +63,24 @@ impl CodeEditorState {
             let end = self.line_end(start);
             start + byte_at_col(&self.text[start..end], goal as f32, self.config.tab_size)
         });
+        self.set_caret_keeping(goal, to, extend);
+    }
+
+    /// `move_lines` por linhas de tela (com quebra).
+    fn move_rows(&mut self, map: &WrapMap, by: isize, extend: bool) {
+        let snap = self.snapshot();
+        let rows = snap.rows(Some(map));
+        let (row, col) = rows.cell_of(self.caret);
+        let goal = self.goal_col.unwrap_or(col);
+        let to = match row.checked_add_signed(by) {
+            None => 0,
+            Some(r) if r >= rows.len() => self.text.len(),
+            Some(r) => rows.index_at(r, goal as f32),
+        };
+        self.set_caret_keeping(goal, to, extend);
+    }
+
+    fn set_caret_keeping(&mut self, goal: usize, to: usize, extend: bool) {
         self.caret = to;
         if !extend {
             self.anchor = to;
@@ -67,8 +89,23 @@ impl CodeEditorState {
         self.touch();
     }
 
-    /// Home: primeiro caractere não branco; de novo, coluna 0.
+    /// Começo e fim da linha de tela do cursor, se ela é só um pedaço da linha do texto.
+    fn wrapped_row(&self) -> Option<(usize, usize, bool)> {
+        let map = self.wrap_map()?;
+        let snap = self.snapshot();
+        let rows = snap.rows(Some(&map));
+        let row = rows.row_of(self.caret);
+        Some((rows.range(row).start, rows.end(row), rows.is_first(row)))
+    }
+
+    /// Home: primeiro caractere não branco; de novo, coluna 0. Num pedaço de linha quebrada, o
+    /// começo dele; de novo, o da linha.
     pub fn move_home(&mut self, extend: bool) {
+        if let Some((start, _, false)) = self.wrapped_row()
+            && start != self.caret
+        {
+            return self.set_caret(start, extend);
+        }
         let start = self.line_start(self.caret);
         let end = self.line_end(start);
         let indent = start + self.text[start..end].len() - self.text[start..end].trim_start().len();
@@ -76,8 +113,12 @@ impl CodeEditorState {
         self.set_caret(to, extend);
     }
 
+    /// End: fim da linha. Numa linha quebrada, o fim do pedaço; de novo, o da linha.
     pub fn move_end(&mut self, extend: bool) {
-        let end = self.line_end(self.caret);
+        let end = match self.wrapped_row() {
+            Some((_, end, _)) if end != self.caret => end,
+            _ => self.line_end(self.caret),
+        };
         self.set_caret(end, extend);
     }
 

@@ -11,6 +11,19 @@ pub enum Decorations {
     /// Sem barra nativa: o app marca a área de arrastar e os botões
     /// (`.window_drag()`, `.window_control(..)`). Snap, sombra e animações continuam.
     Custom,
+    /// Como `Custom`, mas no macOS os três botões do sistema continuam à mostra, sobre o conteúdo
+    /// (use `TitleBar::native_buttons`, que deixa o lugar deles). No Windows é igual a `Custom`.
+    CustomWithButtons,
+}
+
+impl Decorations {
+    pub(crate) fn raw(self) -> sys::hg_decorations {
+        match self {
+            Decorations::Native => sys::hg_decorations_HG_DECOR_NATIVE,
+            Decorations::Custom => sys::hg_decorations_HG_DECOR_CUSTOM,
+            Decorations::CustomWithButtons => sys::hg_decorations_HG_DECOR_CUSTOM_BUTTONS,
+        }
+    }
 }
 
 /// O que uma região da janela faz para o sistema.

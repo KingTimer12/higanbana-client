@@ -54,6 +54,10 @@ pub(super) struct Runner<'c, V> {
     pub blink: Option<Instant>,
     /// Próximo quadro de shader animado (só repinta: o `time` sai na pintura).
     pub repaint: Option<Instant>,
+    /// Pedidos de `cx.capture_frame`.
+    pub captures: super::Captures,
+    /// Arraste de seleção parado fora do editor.
+    pub drag_repeat: crate::input::DragRepeat,
     /// Maximizada/fullscreen/foco (para a `TitleBar`).
     pub window_state: WindowState,
     /// Últimas regiões publicadas (só republica se mudarem).
@@ -125,6 +129,8 @@ pub(super) fn run<V: View>(mut app: App, options: WindowOptions, view: V) -> Res
         wake: None,
         blink: None,
         repaint: None,
+        captures: Default::default(),
+        drag_repeat: Default::default(),
         window_state: WindowState::default(),
         regions: Vec::new(),
         text_secret: false,
@@ -311,10 +317,15 @@ impl<V: View> Runner<'_, V> {
             (canvas.animated, canvas.missed)
         };
         self.phases.report.paint = self.phases.lap();
-        let drawn = self.win.draw(self.theme.background, &list, self.vsync).unwrap_or_else(|e| {
-            eprintln!("higanbana-gpui: present: {e}");
-            0.0
-        });
+        let settled = self.dirty == Dirty::Clean && missed.is_empty();
+        let shot = self.captures.due(settled).then(|| self.win.present_and_capture(self.theme.background, &list, self.vsync));
+        let drawn = match &shot {
+            Some(_) => 1.0,
+            None => self.win.draw(self.theme.background, &list, self.vsync).unwrap_or_else(|e| {
+                eprintln!("higanbana-gpui: present: {e}");
+                0.0
+            }),
+        };
         self.occluded = self.win.occluded();
         self.paced = self.vsync && drawn > 0.0;
         self.phases.report.present = self.phases.lap();
@@ -323,6 +334,13 @@ impl<V: View> Runner<'_, V> {
         self.pool = Some(list.recycle());
         self.after_shaders(animated, missed, now);
         self.schedule_motion(step.next, now);
+        if let Some(img) = shot {
+            let cx = self.captures.deliver(&mut self.view, &img);
+            if !self.apply(cx) {
+                return false;
+            }
+        }
+        self.schedule_dirty(now);
         crate::paint::cache::end_frame();
         true
     }

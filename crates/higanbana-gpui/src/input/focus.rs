@@ -82,11 +82,12 @@ impl<V> Tree<V> {
 
     /// Clique: foca o ancestral focável mais próximo, ou tira o foco.
     pub(crate) fn focus_from_click(&mut self, hit: Option<usize>) {
-        match hit.and_then(|i| self.nearest(i, |n| n.interact.as_ref().is_some_and(|x| x.focusable))) {
+        match hit.and_then(|i| self.nearest(i, |n| n.interact.as_ref().is_some_and(|x| x.focusable || x.keep_focus))) {
             Some(i) if self.can_focus(i) => {
                 self.focused = self.nodes[i].id;
                 self.focus_visible = false;
             }
+            // Focável desabilitado ou escondido, ou `keep_focus`.
             Some(_) => {}
             None => self.blur(),
         }

@@ -20,6 +20,8 @@ pub struct Select<V> {
     width: f32,
     max_height: f32,
     on_change: Option<OnChange<V, usize>>,
+    /// O valor é do app (`selected`), não do estado.
+    controlled: bool,
 }
 
 impl<V: 'static> Select<V> {
@@ -34,6 +36,7 @@ impl<V: 'static> Select<V> {
             width: 180.0,
             max_height: 240.0,
             on_change: None,
+            controlled: false,
         }
     }
 
@@ -44,6 +47,14 @@ impl<V: 'static> Select<V> {
 
     pub fn items<S: Into<Cow<'static, str>>>(mut self, labels: impl IntoIterator<Item = S>) -> Self {
         self.items.extend(labels.into_iter().map(Into::into));
+        self
+    }
+
+    /// O valor é do app: mostra sempre `i`, e não o último item escolhido na lista. Uma escolha
+    /// só aparece se o app a aceitar em `on_change` e passar o novo valor aqui.
+    pub fn selected(mut self, i: Option<usize>) -> Self {
+        self.state.selected = i;
+        self.controlled = true;
         self
     }
 
@@ -83,8 +94,20 @@ impl<V: 'static> Component<V> for Select<V> {
         let label = st.selected.and_then(|i| self.items.get(i)).cloned();
         let has_value = label.is_some();
         let labels: Rc<[Cow<'static, str>]> = self.items.into();
-        let (lens, change) = (self.lens.clone(), self.on_change.clone());
-        let (lens_c, lens_t) = (self.lens.clone(), self.lens.clone());
+        // Os handlers partem do valor do app: a lista abre com o destaque nele.
+        let lens: Lens<V, SelectState> = match self.controlled {
+            true => {
+                let l = self.lens.clone();
+                Rc::new(move |v: &mut V| {
+                    let s = l(v);
+                    s.selected = st.selected;
+                    s
+                })
+            }
+            false => self.lens.clone(),
+        };
+        let change = self.on_change.clone();
+        let (lens_c, lens_t) = (lens.clone(), lens.clone());
         let typed = labels.clone();
         let trigger = div()
             .track_focus(id)

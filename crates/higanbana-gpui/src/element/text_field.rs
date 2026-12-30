@@ -4,7 +4,8 @@ use super::{element, Element, ElementId, Kind};
 use crate::color::{rgba, Color};
 use crate::gfx::CursorStyle;
 use crate::style::{Overflow, Styled};
-use crate::text_input::{SystemClipboard, TextInputState};
+use crate::cx::services::AppClipboard;
+use crate::text_input::TextInputState;
 use std::borrow::Cow;
 use std::time::Instant;
 
@@ -62,7 +63,7 @@ pub fn text_field<V: 'static>(
     e.track_focus(id)
         .cursor(CursorStyle::Text)
         .on_key_down(move |v, ev, cx| {
-            if l1(v).handle_key(ev, &mut SystemClipboard).handled() {
+            if l1(v).handle_key(ev, &mut AppClipboard).handled() {
                 cx.stop_propagation();
                 cx.notify();
             }

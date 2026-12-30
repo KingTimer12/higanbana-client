@@ -163,8 +163,8 @@ impl<'c> Window<'c> {
         let raw = NonNull::new(raw).ok_or_else(|| Error::invalid("hg_window_create devolveu nulo"))?;
         let (waker, wake_target) = super::waker::Waker::new(raw.as_ptr());
         let win = Self { raw, ctx, waker, wake_target };
-        if options.decorations == Decorations::Custom {
-            check(unsafe { sys::hg_window_set_decorations(win.raw.as_ptr(), 1) })?;
+        if options.decorations != Decorations::Native {
+            check(unsafe { sys::hg_window_set_decorations(win.raw.as_ptr(), options.decorations.raw()) })?;
         }
         if let Some(m) = options.min_size {
             check(unsafe { sys::hg_window_set_min_size(win.raw.as_ptr(), m.width, m.height) })?;
@@ -338,6 +338,14 @@ impl<'c> Window<'c> {
     /// Alguém chamou `Waker::wake` desde a última consulta (e não só uma fila com mensagens)?
     pub(crate) fn take_wake(&self) -> bool {
         self.wake_target.take()
+    }
+
+    /// Como `present`, devolvendo os pixels do quadro.
+    pub fn present_and_capture(&self, clear: Color, list: &DrawList<'_>, vsync: bool) -> Result<super::FrameImage> {
+        let (w, h) = self.physical_size();
+        let mut px = vec![0u32; w as usize * h as usize];
+        self.present_with(clear, list, vsync, |win| check(unsafe { sys::hg__window_read_all(win, px.as_mut_ptr(), px.len()) }))?;
+        Ok(super::FrameImage::from_bgra(w, h, &px))
     }
 
     /// Desenha um frame inteiro: limpa com `clear`, envia `list` e apresenta.

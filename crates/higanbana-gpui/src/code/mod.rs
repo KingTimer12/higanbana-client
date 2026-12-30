@@ -11,6 +11,7 @@ pub(crate) mod lines;
 mod nav;
 mod smooth;
 mod state;
+pub(crate) mod wrap;
 
 #[cfg(test)]
 mod tests;

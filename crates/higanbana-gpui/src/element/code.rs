@@ -6,7 +6,7 @@ use crate::code::{CodeEditorState, Snapshot, SyntaxTheme};
 use crate::color::Color;
 use crate::gfx::CursorStyle;
 use crate::style::{Overflow, Styled};
-use crate::text_input::SystemClipboard;
+use crate::cx::services::AppClipboard;
 use crate::theme::Theme;
 use std::borrow::Cow;
 use std::cell::Cell;
@@ -120,6 +120,10 @@ pub(crate) struct CodeData {
     pub smooth: bool,
     /// Posição animada do cursor `(coluna, linha)` em células; `None` = no lugar exato.
     pub smooth_caret: Option<(f32, f32)>,
+    /// Quebra as linhas na largura do editor.
+    pub wrap: bool,
+    /// Colunas da quebra, escritas pela árvore a cada layout (ver `WrapCols`).
+    pub wrap_cols: Rc<Cell<usize>>,
 }
 
 /// Editor de código ligado a `state` (lido agora) e a `lens` (onde achar o estado
@@ -154,6 +158,8 @@ pub fn code_view<V: 'static>(
         gutter_edge: Rc::new(Cell::new(f32::NEG_INFINITY)),
         smooth: false,
         smooth_caret: None,
+        wrap: false,
+        wrap_cols: state.wrap_cols.share(),
     };
     let edge = data.gutter_edge.clone();
     let mut e = element(Kind::Code(Box::new(data)), Default::default());
@@ -165,7 +171,7 @@ pub fn code_view<V: 'static>(
     e.track_focus(id)
         .cursor(CursorStyle::Text)
         .on_key_down(move |v, ev, cx| {
-            if l1(v).handle_key(ev, &mut SystemClipboard, DEFAULT_PAGE).handled() {
+            if l1(v).handle_key(ev, &mut AppClipboard, DEFAULT_PAGE).handled() {
                 cx.stop_propagation();
                 cx.notify();
             }
@@ -297,6 +303,15 @@ impl<V> Element<V> {
     pub fn smooth_caret(mut self, pos: Option<(f32, f32)>) -> Self {
         if let Some(d) = self.code() {
             d.smooth_caret = pos;
+        }
+        self
+    }
+
+    /// Quebra as linhas longas na largura de um `code_view`, em vez de rolar para o lado
+    /// (padrão: não).
+    pub fn wrap_lines(mut self, on: bool) -> Self {
+        if let Some(d) = self.code() {
+            d.wrap = on;
         }
         self
     }

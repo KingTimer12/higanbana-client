@@ -504,3 +504,13 @@ fn cartao_do_mouse_junta_problemas_e_dica() {
     assert_eq!(HoverCard::at(30, &diags, None).unwrap().problems.len(), 1, "problema vazio");
     assert_eq!(HoverCard::at(25, &diags, info(24..26, "só dica")).unwrap().range, 24..26);
 }
+
+#[test]
+fn realce_com_letra_de_mais_de_um_byte() {
+    // Cada início de ficha passa pelo teste de parâmetro (`$1`, `:nome`), que olha o caractere seguinte.
+    for t in ["ção", "select ação from t", "é", "→ $1", "😀:x", "'á' — é", "a.é"] {
+        let mut out = Vec::new();
+        Language::sql().highlight(t, &mut out);
+        assert!(out.iter().all(|k| t.is_char_boundary(k.start as usize) && t.is_char_boundary(k.end as usize)), "{t}");
+    }
+}

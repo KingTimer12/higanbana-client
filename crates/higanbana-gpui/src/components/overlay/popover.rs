@@ -1,16 +1,27 @@
 //! Popover: painel flutuante preso a um gatilho. Abre/fecha no clique do gatilho,
-//! fecha com Esc ou clique fora, entra/sai com fade + leve deslize (como o kit).
+//! fecha com Esc ou clique fora, entra/sai com fade + leve deslize (como o kit). Com `hover`,
+//! abre com o mouse parado no gatilho e fecha quando ele sai do gatilho e do painel.
 use super::common::{sub, Lens, PRESENCE};
 use crate::components::basic::Component;
-use crate::cx::RenderCx;
+use crate::cx::{EventCx, RenderCx, TimerId};
 use crate::element::{div, overlay, Anchor, AnchorAlign, Element, ElementId, Side};
 use crate::style::Styled;
 use std::rc::Rc;
+use std::time::Duration;
 
 /// Estado na view: `open` pode ser mudado direto (`state.open = false`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PopoverState {
     pub open: bool,
+    /// Abertura ou fechamento pendente (modo `hover`).
+    pub(crate) timer: Option<TimerId>,
+}
+
+impl PopoverState {
+    /// Estado inicial aberto ou fechado.
+    pub fn new(open: bool) -> Self {
+        Self { open, timer: None }
+    }
 }
 
 /// Canto do gatilho onde o painel se prende. `Bottom*` = painel acima do gatilho
@@ -36,11 +47,32 @@ pub struct Popover<V> {
     width: Option<f32>,
     padding: f32,
     content: Option<ContentFn<V>>,
+    hover: Option<Duration>,
 }
 
 /// Deslize da entrada (px) e distância do gatilho.
 const SLIDE: f32 = 4.0;
 const GAP: f32 = 4.0;
+/// Tempo para o mouse atravessar do gatilho ao painel antes de ele fechar.
+const LEAVE: Duration = Duration::from_millis(200);
+
+/// Mouse entrou ou saiu do gatilho ou do painel: agenda a abertura ou o fechamento.
+fn hovered<V: 'static>(lens: &Lens<V, PopoverState>, delay: Duration, v: &mut V, on: bool, cx: &mut EventCx) {
+    let s = lens(v);
+    if let Some(old) = s.timer.take() {
+        cx.cancel_timer(old);
+    }
+    if s.open == on {
+        return;
+    }
+    let l = lens.clone();
+    s.timer = Some(cx.spawn_timer(if on { delay } else { LEAVE }, move |v: &mut V, cx| {
+        let s = l(v);
+        s.timer = None;
+        s.open = on;
+        cx.notify();
+    }));
+}
 
 impl<V: 'static> Popover<V> {
     pub fn new(
@@ -49,7 +81,7 @@ impl<V: 'static> Popover<V> {
         lens: impl Fn(&mut V) -> &mut PopoverState + 'static,
         trigger: impl Into<Element<V>>,
     ) -> Self {
-        Popover { id: id.into(), state: *state, lens: Rc::new(lens), trigger: trigger.into(), anchor: PopoverAnchor::default(), width: None, padding: 12.0, content: None }
+        Popover { id: id.into(), state: *state, lens: Rc::new(lens), trigger: trigger.into(), anchor: PopoverAnchor::default(), width: None, padding: 12.0, content: None, hover: None }
     }
 
     pub fn anchor(mut self, a: PopoverAnchor) -> Self {
@@ -69,6 +101,14 @@ impl<V: 'static> Popover<V> {
         self
     }
 
+    /// Abre com o mouse parado `delay` sobre o gatilho e fecha pouco depois de ele sair do gatilho
+    /// e do painel (dá para levar o mouse até o painel e clicar nele). O clique no gatilho abre na
+    /// hora e não fecha. Um overlay aberto de dentro do painel (lista de um `Select`) conta como fora.
+    pub fn hover(mut self, delay: Duration) -> Self {
+        self.hover = Some(delay);
+        self
+    }
+
     /// Conteúdo do painel; só é construído enquanto visível.
     pub fn content(mut self, f: impl FnOnce(&mut RenderCx<'_, V>) -> Element<V> + 'static) -> Self {
         self.content = Some(Box::new(f));
@@ -84,12 +124,22 @@ impl<V: 'static> Popover<V> {
 impl<V: 'static> Component<V> for Popover<V> {
     fn render(self, cx: &mut RenderCx<'_, V>) -> Element<V> {
         let id = self.id;
-        let toggle = self.lens.clone();
+        let (toggle, hover) = (self.lens.clone(), self.hover);
         let trigger = div().track_focus(id).cursor_pointer().child(self.trigger).on_click(move |v: &mut V, _, cx| {
             let s = toggle(v);
-            s.open = !s.open;
+            s.open = !s.open || hover.is_some();
+            if let Some(t) = s.timer.take() {
+                cx.cancel_timer(t);
+            }
             cx.notify();
         });
+        let trigger = match hover {
+            Some(delay) => {
+                let l = self.lens.clone();
+                trigger.on_hover(move |v: &mut V, on, cx| hovered(&l, delay, v, on, cx))
+            }
+            None => trigger,
+        };
         // `None` só depois que a saída termina: até lá o painel continua na árvore.
         let Some(p) = cx.presence(sub(id, "presenca"), self.state.open, PRESENCE) else { return trigger };
         let Some(content) = self.content else { return trigger };
@@ -114,6 +164,13 @@ impl<V: 'static> Component<V> for Popover<V> {
             .translate_y(dy * (1.0 - p))
             .when_some(self.width, |e, w| e.w(w))
             .child(content(cx));
+        let panel = match hover {
+            Some(delay) => {
+                let l = self.lens.clone();
+                panel.on_hover(move |v: &mut V, on, cx| hovered(&l, delay, v, on, cx))
+            }
+            None => panel,
+        };
         let lens = self.lens;
         let anchor = Anchor::Element { id, side, align };
         let menu = overlay(anchor, panel).gap(GAP).on_dismiss(move |v: &mut V, cx| {

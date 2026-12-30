@@ -3,7 +3,7 @@
 //! par de parênteses, busca/substituição e atalhos. Tudo configurável.
 //!
 //! Além do teclado do `code_view`: Ctrl+Espaço (lista), Ctrl+F / Ctrl+H (busca),
-//! F3 / Shift+F3 (próxima/anterior), Ctrl+G (ir para linha), Ctrl+D (seleciona a
+//! F3 / Shift+F3 ou, no campo, Enter / Shift+Enter (próxima/anterior), Ctrl+G (ir para linha), Ctrl+D (seleciona a
 //! palavra, depois a próxima ocorrência), Shift+Alt+F (`formatter`), Ctrl+= / Ctrl+- /
 //! Ctrl+0 (zoom). Clique no gutter seleciona a linha; arrastar nele, várias.
 //!
@@ -23,6 +23,10 @@ mod popup;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_input;
+#[cfg(test)]
+mod tests_wrap;
 
 pub use popup::default_kind_style;
 
@@ -134,6 +138,7 @@ pub struct CodeEditor<'a, V, L> {
     kind_style: Option<KindStyleFn>,
     popup_width: f32,
     smooth: bool,
+    wrap: bool,
     hooks: Hooks<V>,
 }
 
@@ -167,6 +172,7 @@ where
             kind_style: None,
             popup_width: 420.0,
             smooth: false,
+            wrap: false,
             hooks: Hooks::default(),
         }
     }
@@ -175,6 +181,13 @@ where
     /// rolagem até ele usa easing. Padrão: desligado. Com `reduce_motion` vai direto, sem animar.
     pub fn smooth(mut self, on: bool) -> Self {
         self.smooth = on;
+        self
+    }
+
+    /// Quebra as linhas longas na largura do editor, em vez de rolar para o lado (padrão: não).
+    /// ↑/↓, Home e End andam pelas linhas da tela; o número fica no primeiro pedaço.
+    pub fn wrap(mut self, on: bool) -> Self {
+        self.wrap = on;
         self
     }
 
@@ -390,15 +403,6 @@ fn decorations(st: &CodeEditorState, c: &CodeEditorColors, diags: &[Diagnostic],
 /// Tempo do cursor deslizando até a nova célula.
 const CARET_GLIDE_MS: u64 = 90;
 
-/// `(linha, coluna visual)` do cursor (tabs expandidos), as mesmas do pintor.
-fn caret_cell(st: &CodeEditorState) -> (usize, usize) {
-    let snap = st.snapshot();
-    let i = st.caret().min(snap.text().len());
-    let line = snap.line_of(i);
-    let r = snap.line_range(line);
-    (line, crate::code::lines::col_of(&snap.text()[r.clone()], i - r.start, st.editor_config().tab_size))
-}
-
 fn severity_color(c: &CodeEditorColors, s: Severity) -> Color {
     match s {
         Severity::Error => c.error,
@@ -473,11 +477,19 @@ where
             .indent_guides(self.indent_guides)
             .show_whitespace(self.whitespace)
             .rulers(self.rulers)
+            .wrap_lines(self.wrap)
             .line_height(self.line_height)
             .code_padding(self.padding);
+        let focused = cx.is_focused(self.id);
+        // Sem o foco a lista não recebe teclas: fecha junto com ele.
+        let lost_focus = st.had_focus.replace(focused) && !focused;
+        if lost_focus && st.completion_open() {
+            let lens = sh.lens.clone();
+            cx.defer(move |v: &mut V, _| lens(v).close_completion());
+        }
         let smooth = self.smooth && !cx.reduce_motion();
         let view = if smooth {
-            let (line, col) = caret_cell(st);
+            let (line, col) = st.caret_cell();
             let to = crate::point(col as f32, line as f32);
             let p = cx.animate_value(("code-caret", self.id.0 as usize), to, crate::anim::Transition::ms(CARET_GLIDE_MS));
             view.smooth_scroll(true).smooth_caret(Some((p.x, p.y)))
@@ -485,7 +497,6 @@ where
             view
         };
         let view = attach(view, sh.clone());
-        let focused = cx.is_focused(self.id);
         let ring = t.ring;
         let mut root = div()
             .flex_col()
@@ -502,7 +513,8 @@ where
             root = root.child(goto_bar::goto_bar(cx, st, &sh));
         }
         root = root.child(view);
-        if let Some(list) = popup::completion_list(cx, st, &sh, &colors, &self.kind_style, self.popup_width) {
+        if !lost_focus
+            && let Some(list) = popup::completion_list(cx, st, &sh, &colors, &self.kind_style, self.popup_width) {
             root = root.child(list);
         }
         if let Some(card) = popup::hover_card(cx, st, self.id) {
@@ -538,7 +550,7 @@ mod tests_smooth {
         let mut st = CodeEditorState::with_text("a\n\tb");
         st.set_caret(4, false);
         let tab = st.editor_config().tab_size;
-        assert_eq!(caret_cell(&st), (1, tab + 1));
+        assert_eq!(st.caret_cell(), (1, tab + 1));
     }
 
     #[test]

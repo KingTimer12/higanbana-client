@@ -411,7 +411,7 @@ impl Highlighter for Language {
                 continue;
             }
             if self.params {
-                let next = rest[1..].chars().next();
+                let next = rest[c.len_utf8()..].chars().next();
                 let param_end = match c {
                     '$' if next.is_some_and(|d| d.is_ascii_digit()) => Some(i + 1 + digits(&b[i + 1..])),
                     ':' | '@' if next.is_some_and(|d| d.is_alphabetic() || d == '_') => {

@@ -85,6 +85,9 @@ impl<V: View> Runner<'_, V> {
             self.scrolls.append(&mut cx.scroll_requests);
             self.mark(Dirty::Repaint);
         }
+        if self.captures.absorb(&mut cx) {
+            self.mark(Dirty::Repaint);
+        }
         if cx.animation_frame {
             self.request_frame(now);
         }
@@ -104,9 +107,22 @@ impl<V: View> Runner<'_, V> {
         self.wake = Some(self.wake.map_or(at, |w| w.min(at)));
     }
 
+    /// O próprio quadro sujou a tela (`cx.notify()` num `cx.defer`, foco movido por um overlay,
+    /// shader recém-criado): agenda o seguinte, senão ele esperaria um evento da janela.
+    pub(super) fn schedule_dirty(&mut self, now: Instant) {
+        match self.dirty {
+            Dirty::Clean => {}
+            Dirty::Repaint => {
+                let at = now + next_frame_delay(self.paced, self.occluded);
+                self.repaint = Some(self.repaint.map_or(at, |r| r.min(at)));
+            }
+            _ => self.request_frame(now),
+        }
+    }
+
     /// Próximo instante em que o laço precisa acordar sem evento (`None` = dormir).
     pub(super) fn deadline(&self) -> Option<Instant> {
-        [self.timers.next_deadline(), self.wake, self.blink, self.repaint].into_iter().flatten().min()
+        [self.timers.next_deadline(), self.wake, self.blink, self.repaint, self.drag_repeat.deadline()].into_iter().flatten().min()
     }
 
     /// Próximo quadro dos movimentos resolvidos na pintura (só repinta).
@@ -143,6 +159,15 @@ impl<V: View> Runner<'_, V> {
             && !self.apply(cx) {
                 return false;
             }
+        if let Some(p) = self.drag_repeat.poll(&self.tree, now) {
+            let mut cx = EventCx::default();
+            if self.tree.pointer_move(p, Default::default(), &mut self.view, &mut cx) {
+                self.mark(Dirty::Repaint);
+            }
+            if !self.apply(cx) {
+                return false;
+            }
+        }
         if self.wake.is_some_and(|w| w <= now) {
             self.wake = None;
             self.mark(Dirty::Rebuild);

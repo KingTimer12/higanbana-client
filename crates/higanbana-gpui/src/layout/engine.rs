@@ -112,6 +112,7 @@ fn leaf_key<V>(node: &Node<V>) -> u64 {
             (std::rc::Rc::as_ptr(&c.data.snap) as usize).hash(&mut h);
             c.data.snap.version().hash(&mut h);
             c.data.gutter.hash(&mut h);
+            c.data.wrap.hash(&mut h);
             c.data.line_height.to_bits().hash(&mut h);
             c.data.padding.to_bits().hash(&mut h);
             text(&mut h);
@@ -286,7 +287,13 @@ pub(super) fn measure_leaf<V>(
         }
         NodeKind::Code(c) => {
             let k = super::code_metrics(cache, measurer, &c.data, &node.text);
-            let (w, h) = super::code_content_size(&c.data, &k);
+            let width = known.width.or(match avail.width {
+                AvailableSpace::Definite(w) => Some(w),
+                _ => None,
+            });
+            let (w, h) = super::code_content_size(&c.data, &k, width);
+            // Com quebra o editor cabe no espaço que houver.
+            let w = width.filter(|_| c.data.wrap).map_or(w, |max| w.min(max));
             taffy::Size { width: known.width.unwrap_or(w), height: known.height.unwrap_or(h) }
         }
         NodeKind::Flow(f) if f.data.selectable.is_some() => {

@@ -26,6 +26,7 @@ impl<V> Tree<V> {
         let end = self.main_end();
         position(&self.engine, &mut self.nodes, 0..end, point(0.0, 0.0), viewport, &mut self.offsets, &mut self.offsets_x);
         self.apply_transforms(0..end);
+        self.scroll_editors(0..end);
         for k in 0..self.overlays.len() {
             let root = self.overlays[k].root as usize;
             let min_width = if self.overlays[k].spec.match_width { self.anchor_rect(k).map(|r| r.size.width) } else { None };
@@ -56,6 +57,7 @@ impl<V> Tree<V> {
         let end = self.main_end();
         position(&self.engine, &mut self.nodes, 0..end, point(0.0, 0.0), self.viewport, &mut self.offsets, &mut self.offsets_x);
         self.apply_transforms(0..end);
+        self.scroll_editors(0..end);
         for k in 0..self.overlays.len() {
             self.place(k);
         }
@@ -64,9 +66,14 @@ impl<V> Tree<V> {
 
     fn after_position(&mut self) {
         self.scroll_fields();
-        self.scroll_code();
-        self.scroll_flows();
         self.hovered = self.mouse.and_then(|p| self.hit_test(p)).map(|i| i as u32);
+    }
+
+    /// Rolagem dos editores já posicionados em `range`. Roda antes de colocar os overlays
+    /// seguintes, que podem estar presos a um caractere deles (`Anchor::Text`).
+    fn scroll_editors(&mut self, range: std::ops::Range<usize>) {
+        self.scroll_code(range.clone());
+        self.scroll_flows(range);
     }
 
     /// Caixa do elemento âncora do overlay `k`, se houver.
@@ -94,6 +101,7 @@ impl<V> Tree<V> {
         );
         position(&self.engine, &mut self.nodes, root..end, origin, self.viewport, &mut self.offsets, &mut self.offsets_x);
         self.apply_transforms(root..end);
+        self.scroll_editors(root..end);
         // Âncora rolada para fora do recorte: o overlay some (sem pintura nem clique).
         if self.anchor_clipped(k) {
             for n in &mut self.nodes[root..end] {

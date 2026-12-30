@@ -7,7 +7,7 @@ use crate::geometry::Size;
 use crate::gfx::FontSpec;
 use crate::layout::TextMeasurer;
 use crate::style::TextStyle;
-use crate::text_input::{Clipboard, SystemClipboard};
+use crate::text_input::{Clipboard, ClipboardItem, SystemClipboard};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -78,6 +78,28 @@ pub(crate) fn with_clipboard<R>(f: impl FnOnce(&mut dyn Clipboard) -> R) -> R {
         Some(mut c) => f(&mut **c),
         None => f(&mut SystemClipboard),
     })
+}
+
+/// A área de transferência dos serviços, para as teclas dos campos de texto (o `Headless` põe a
+/// dele, na memória).
+pub(crate) struct AppClipboard;
+
+impl Clipboard for AppClipboard {
+    fn set_text(&mut self, text: &str) {
+        with_clipboard(|c| c.set_text(text));
+    }
+
+    fn get_text(&mut self) -> Option<String> {
+        with_clipboard(|c| c.get_text())
+    }
+
+    fn write(&mut self, item: &ClipboardItem) {
+        with_clipboard(|c| c.write(item));
+    }
+
+    fn read(&mut self) -> Option<ClipboardItem> {
+        with_clipboard(|c| c.read())
+    }
 }
 
 /// Posição da janela do app (`None` fora do laço).

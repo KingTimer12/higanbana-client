@@ -125,7 +125,7 @@ hg_result gl_surface_create(gl_device* d, HWND hwnd, uint32_t w, uint32_t h, gl_
 void      gl_surface_release(gl_device* d, gl_surface* s);
 hg_result gl_surface_begin(gl_device* d, gl_surface* s, uint32_t w, uint32_t h, hg_color clear);
 hg_result gl_surface_present(gl_device* d, gl_surface* s, int vsync);
-hg_result gl_surface_read_pixel(gl_device* d, gl_surface* s, uint32_t x, uint32_t y, uint32_t* out);
+hg_result gl_surface_read(gl_device* d, gl_surface* s, hg_region at, uint32_t* out);
 
 /* Desenha as imagens do lote a partir da instância `start`; devolve nº de draws. */
 uint32_t gl_images_draw(gl_device* d, const gl_surface* s, const struct hg_batch* b, uint32_t start);

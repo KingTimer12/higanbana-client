@@ -48,6 +48,8 @@ pub enum GridKey {
     Moved(CellPos),
     SelectAll,
     Copy,
+    /// Ctrl/⌘+Shift+C.
+    CopyAdvanced,
     /// Abrir a edição nesta célula (Enter ou F2).
     Edit(CellPos),
 }
@@ -221,7 +223,7 @@ impl DataGridState {
             return GridKey::SelectAll;
         }
         if ev.command('c') {
-            return GridKey::Copy;
+            return if ev.mods.shift { GridKey::CopyAdvanced } else { GridKey::Copy };
         }
         let cmd = ev.mods.command();
         let nav = match ev.key {

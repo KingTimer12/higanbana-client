@@ -17,7 +17,7 @@ mod tests_task;
 pub use mailbox::{Inbox, Mailbox};
 pub(crate) use mailbox::inbox;
 
-pub(crate) use event::FocusRequest;
+pub(crate) use event::{CaptureFn, FocusRequest};
 pub use memo::memo_key;
 pub(crate) use memo::{Read, Recording};
 pub use event::{EventCx, ScrollRequest};

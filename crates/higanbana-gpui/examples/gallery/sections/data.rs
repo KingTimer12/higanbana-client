@@ -11,9 +11,9 @@ const NAMES: [&str; 6] = ["Frieren", "Himmel", "Fern", "Stark", "Heiter", "Eisen
 
 fn columns() -> Vec<GridColumn> {
     vec![
-        GridColumn::new("id").numeric().width(80.0),
-        GridColumn::new("nome"),
-        GridColumn::new("idade").numeric(),
+        GridColumn::new("id").numeric().width(104.0).detail("int4").icon("key-round"),
+        GridColumn::new("nome").detail("text"),
+        GridColumn::new("idade").numeric().detail("int2"),
         GridColumn::new("ativo"),
         GridColumn::new("perfil"),
         GridColumn::new("observação").width(260.0),
@@ -32,6 +32,7 @@ fn raw(v: &Gallery, (r, c): (usize, usize)) -> Option<String> {
         3 => (r % 3 != 0).to_string(),
         4 => format!("/perfil/{}", r + 1),
         _ if r % 9 == 0 => return None,
+        _ if r % 9 == 1 => format!("duas linhas\nna observação {r}"),
         _ => format!("Uma observação longa o bastante para ser cortada, linha {r}"),
     })
 }
@@ -74,7 +75,9 @@ pub fn data_grid(v: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gal
             v.grid_note = format!("Copiou {} células", sel.len());
         })
         .on_follow(|v: &mut Gallery, cell, _| v.grid_note = format!("Seguiu o link de {cell:?}"))
-        .on_context_menu(|v: &mut Gallery, sel, p, _| v.grid_note = format!("Menu em ({:.0}, {:.0}) com {} células", p.x, p.y, sel.len()))
+        .on_copy_advanced(|v: &mut Gallery, sel, _| v.grid_note = format!("Cópia avançada de {} células", sel.len()))
+        .cell_tooltip(|r, c| (c == 3).then(|| format!("linha {} está {}", r + 1, if r % 3 != 0 { "ativa" } else { "inativa" }).into()))
+        .on_menu(|v: &mut Gallery, at, sel, _, _| v.grid_note = format!("Menu em {at:?} com {} células escolhidas", sel.len()))
         .render(cx);
     let note = if v.grid_note.is_empty() { "Duplo clique, Enter ou F2 editam nome, idade e observação. ⌘/Ctrl+clique segue o link.".to_owned() } else { v.grid_note.clone() };
     let empty = DataGrid::new("dg-vazia", &v.grid_empty, |v: &mut Gallery| &mut v.grid_empty, columns(), 0, |_, _| CellContent::Null).render(cx);

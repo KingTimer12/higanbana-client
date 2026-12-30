@@ -1,4 +1,5 @@
 //! App: janela + view + laço de eventos "retido leve".
+mod capture;
 mod events;
 mod fonts;
 mod measurer;
@@ -10,6 +11,7 @@ mod theme_fade;
 
 pub use measurer::GpuMeasurer;
 pub use report::{FrameReport, FrameWork};
+pub(crate) use capture::Captures;
 pub(crate) use run::run_after_layout;
 
 use crate::cx::RenderCx;

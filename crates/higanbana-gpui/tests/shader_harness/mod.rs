@@ -371,7 +371,46 @@ pub const ALL_CASES: &[(&str, CaseFn)] = &[
     ("borda_e_resize", case_edge_and_resize),
     ("sobreposicao", case_overlap),
     ("backdrop_conta_gpu_bytes", case_backdrop_gpu_bytes),
+    ("captura", case_capture),
 ];
+
+/// Quadro inteiro lido de uma vez: cada pixel no lugar certo (linhas na ordem, sem a sobra do
+/// alinhamento de 256 bytes por linha), com largura ímpar, e o quadro seguinte sai normal.
+pub fn case_capture(kind: Backend) {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(ctx) = Context::new(kind).ok().filter(|c| c.backend() == kind) else {
+        eprintln!("{kind:?}: indisponível, captura não testada");
+        return;
+    };
+    let win = test_window(&ctx);
+    let (w, h) = (301, 203);
+    resize_native(&win, w, h);
+    win.inject_resize(w, h);
+    let mut list = DrawList::new();
+    let mut put = |x: f32, y: f32, c: u32| list.quad(&Quad { rect: Rect::new(x, y, 20.0, 10.0), fill: rgb(c), ..Default::default() }).expect("quad");
+    put(0.0, 0.0, RED);
+    put(281.0, 0.0, CYAN);
+    put(0.0, 193.0, BLUE);
+    put(281.0, 193.0, YELLOW);
+    for _ in 0..2 {
+        let img = win.present_and_capture(Color::BLACK, &list, false).expect("captura");
+        assert_eq!((img.width(), img.height()), (w, h), "{kind:?}");
+        for y in 0..h {
+            for x in 0..w {
+                let want = match (x < 20, x >= 281, y < 10, y >= 193) {
+                    (true, _, true, _) => RED,
+                    (_, true, true, _) => CYAN,
+                    (true, _, _, true) => BLUE,
+                    (_, true, _, true) => YELLOW,
+                    _ => BLACK,
+                };
+                let [r, g, b, a] = img.pixel(x, y).unwrap();
+                assert_eq!((u32::from_be_bytes([0, r, g, b]), a), (want, 255), "{kind:?} em ({x}, {y})");
+            }
+        }
+        assert_eq!(win.present_and_read(Color::BLACK, &list, &[(5, 5), (290, 200)]).expect("quadro"), [RED, YELLOW], "{kind:?}");
+    }
+}
 
 #[macro_export]
 macro_rules! backend_tests {
@@ -390,6 +429,7 @@ macro_rules! backend_tests {
             #[test] fn borda_e_resize() { case_edge_and_resize($kind) }
             #[test] fn sobreposicao() { case_overlap($kind) }
             #[test] fn backdrop_conta_gpu_bytes() { case_backdrop_gpu_bytes($kind) }
+            #[test] fn captura() { case_capture($kind) }
         }
     )*};
 }
