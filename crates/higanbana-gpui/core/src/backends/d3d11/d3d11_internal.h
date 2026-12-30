@@ -143,8 +143,7 @@ hg_result d3d11_surface_resize(d3d11_device* d, d3d11_surface* s, UINT w, UINT h
 hg_result d3d11_surface_present(d3d11_surface* s, const struct hg_damage* changed, int vsync, int* occluded);
 void      d3d11_surface_release(d3d11_surface* s);
 /* Backbuffer inteiro (testes): `pixels` = largura * altura. */
-hg_result d3d11_surface_read(d3d11_device* d, d3d11_surface* s, uint32_t* out, size_t pixels);
-hg_result d3d11_surface_read_pixel(d3d11_device* d, d3d11_surface* s, UINT x, UINT y, uint32_t* out);
+hg_result d3d11_surface_read(d3d11_device* d, d3d11_surface* s, hg_region at, uint32_t* out);
 
 /* Margem copiada em volta do retângulo (backdrop_blur do prelúdio limita o raio a 64 px). */
 #define D3D11_BACKDROP_MARGIN 64.0f

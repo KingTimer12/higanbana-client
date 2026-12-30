@@ -1,6 +1,7 @@
 //! Partida do `App` de verdade (janela real).
 #![cfg(windows)] // macOS: janelas só na thread principal
 use higanbana_gpui::prelude::*;
+use higanbana_gpui::{size, FrameImage};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -65,4 +66,39 @@ impl View for Deferred {
 fn o_que_o_render_adia_aparece_sem_evento() {
     App::new().run(WindowOptions { title: "app_defer".into(), ..Default::default() }, Deferred::default()).expect("app");
     assert!(SEEN.load(Ordering::SeqCst), "a tela ficou velha até o próximo evento");
+}
+
+static SHOT: std::sync::Mutex<Option<FrameImage>> = std::sync::Mutex::new(None);
+
+#[derive(Default)]
+struct Shot {
+    started: bool,
+    red: bool,
+}
+
+impl View for Shot {
+    fn render(&mut self, cx: &mut RenderCx<'_, Self>) -> Element<Self> {
+        if !std::mem::replace(&mut self.started, true) {
+            cx.defer(|_, cx| {
+                cx.spawn_timer(Duration::from_millis(200), |v: &mut Self, cx| {
+                    v.red = true;
+                    cx.notify();
+                    cx.capture_frame(|_: &mut Self, img, cx| {
+                        *SHOT.lock().unwrap() = Some(img.expect("pixels"));
+                        cx.quit();
+                    });
+                });
+            });
+        }
+        div().size_full().bg(if self.red { rgb(0xff0000) } else { rgb(0x0000ff) })
+    }
+}
+
+/// A captura já traz o que o handler mudou, do tamanho da janela, e vale o quadro inteiro.
+#[test]
+fn captura_o_quadro_com_a_mudanca_do_handler() {
+    App::new().run(WindowOptions { title: "app_shot".into(), size: size(320.0, 200.0), ..Default::default() }, Shot::default()).expect("app");
+    let img = SHOT.lock().unwrap().take().expect("a captura não chegou");
+    assert!(img.width() >= 320 && img.height() >= 200, "{img:?}");
+    assert!(img.rgba().chunks(4).all(|p| p == [255, 0, 0, 255]));
 }

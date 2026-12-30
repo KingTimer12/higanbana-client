@@ -97,6 +97,7 @@ pub struct Headless<V> {
     tasks: Tasks,
     scrolls: Vec<ScrollRequest>,
     drag_repeat: crate::input::DragRepeat,
+    captures: crate::app::Captures,
     now: Instant,
     /// Quando o app pediu para ser reconstruído sem evento.
     wake: Option<Instant>,
@@ -129,6 +130,7 @@ impl<V: 'static> Headless<V> {
             tasks: Tasks::default(),
             scrolls: Vec::new(),
             drag_repeat: Default::default(),
+            captures: Default::default(),
             now: Instant::now(),
             wake: None,
             dirty: true,
@@ -234,6 +236,10 @@ impl<V: 'static> Headless<V> {
             self.wake_at(self.now + d.max(FRAME));
         }
         self.dirty |= self.tree.take_scroll_rerender() | self.tree.take_focus_moved();
+        if self.captures.due(true) {
+            let cx = self.captures.deliver(view, &Err(crate::error::Error::invalid("o Headless não pinta")));
+            self.apply(cx);
+        }
         let visible = self.tree.take_visible();
         if let Some(cx) = run_after_layout(view, visible, deferred) {
             self.apply(cx);
@@ -371,6 +377,7 @@ impl<V: 'static> Headless<V> {
         self.tasks.absorb(&mut cx, &Waker::noop());
         self.dirty |= !cx.scroll_requests.is_empty() | cx.notified | crate::live::take_pending();
         self.scrolls.append(&mut cx.scroll_requests);
+        self.dirty |= self.captures.absorb(&mut cx);
         if cx.animation_frame {
             self.wake_at(self.now + FRAME);
         }

@@ -145,12 +145,12 @@ pub unsafe extern "C" fn texture_destroy(ctx: *mut hg_context, img: *mut hg_imag
     });
 }
 
-pub unsafe extern "C" fn read_pixel(win: *mut hg_window, x: u32, y: u32, out: *mut u32) -> hg_result {
+pub unsafe extern "C" fn read_region(win: *mut hg_window, at: hg_region, out: *mut u32) -> hg_result {
     guard(|| {
         let (gpu, surface) = unsafe { window_of(win)? };
-        let px = readback::pixel(gpu, surface, x, y)?;
-        unsafe { *out = px };
-        Ok(())
+        // SAFETY: o core pede `at.w * at.h` pixels e garante o espaço em `out`.
+        let out = unsafe { std::slice::from_raw_parts_mut(out, at.w as usize * at.h as usize) };
+        readback::region(gpu, surface, at, out)
     })
 }
 

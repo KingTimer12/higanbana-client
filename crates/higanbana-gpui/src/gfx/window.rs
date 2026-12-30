@@ -340,6 +340,14 @@ impl<'c> Window<'c> {
         self.wake_target.take()
     }
 
+    /// Como `present`, devolvendo os pixels do quadro.
+    pub fn present_and_capture(&self, clear: Color, list: &DrawList<'_>, vsync: bool) -> Result<super::FrameImage> {
+        let (w, h) = self.physical_size();
+        let mut px = vec![0u32; w as usize * h as usize];
+        self.present_with(clear, list, vsync, |win| check(unsafe { sys::hg__window_read_all(win, px.as_mut_ptr(), px.len()) }))?;
+        Ok(super::FrameImage::from_bgra(w, h, &px))
+    }
+
     /// Desenha um frame inteiro: limpa com `clear`, envia `list` e apresenta.
     pub fn present(&self, clear: Color, list: &DrawList<'_>, vsync: bool) -> Result<()> {
         self.present_with(clear, list, vsync, |_| Ok(()))

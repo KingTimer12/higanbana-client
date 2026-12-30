@@ -1,5 +1,6 @@
 //! Camada segura sobre o core C: contexto, janela, eventos, fontes, imagens e draw list.
 pub mod backend;
+mod capture;
 pub mod clipboard;
 pub mod context;
 pub mod cursor;
@@ -18,6 +19,7 @@ pub mod waker;
 pub mod window;
 
 pub use backend::{enumerate, BackendInfo, BackendKind};
+pub use capture::FrameImage;
 pub use context::{Context, Stats};
 pub use cursor::CursorStyle;
 pub use decor::{Decorations, HitKind, HitRegion, WindowCommand, WindowState};

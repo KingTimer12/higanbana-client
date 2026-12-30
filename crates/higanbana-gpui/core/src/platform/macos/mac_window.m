@@ -861,12 +861,6 @@ void hg__window_request_close(hg_window* win) {
     push(win, &ev);
 }
 
-hg_result hg__window_read_pixel(hg_window* win, uint32_t x, uint32_t y, uint32_t* out_bgra) {
-    if (!win || !out_bgra || x >= win->width || y >= win->height)
-        return hg__fail(HG_ERR_INVALID, "read_pixel: fora da janela");
-    return win->ctx->backend->read_pixel(win, x, y, out_bgra);
-}
-
 hg_result hg_window_set_min_size(hg_window* win, float width, float height) {
     if (!win || !(width >= 0) || !(height >= 0)) return hg__fail(HG_ERR_INVALID, "hg_window_set_min_size: argumento inválido");
     win->min_w = width;

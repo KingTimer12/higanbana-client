@@ -63,7 +63,7 @@ static VTBL: SyncVtbl = SyncVtbl(hg_backend_vtbl {
     end_frame: Some(ffi::end_frame),
     texture_create: Some(ffi::texture_create),
     texture_destroy: Some(ffi::texture_destroy),
-    read_pixel: Some(ffi::read_pixel),
+    read_region: Some(ffi::read_region),
     texture_update: Some(ffi::texture_update),
     shader_prepare: Some(ffi::shader_prepare),
     shader_release: Some(ffi::shader_release),

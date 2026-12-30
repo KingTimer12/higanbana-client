@@ -1,16 +1,20 @@
-/* gl_readback.c — leitura de pixel do back buffer antes do swap (usada por testes). */
+/* gl_readback.c — leitura do back buffer antes do swap (testes e captura do quadro). */
 #include "gl_internal.h"
 #include "error.h"
 
-hg_result gl_surface_read_pixel(gl_device* d, gl_surface* s, uint32_t x, uint32_t y, uint32_t* out) {
+hg_result gl_surface_read(gl_device* d, gl_surface* s, hg_region at, uint32_t* out) {
     hg_result r = gl_context_bind(&d->ctx, s->dc);
     if (r != HG_OK) return r;
-    if (y >= s->height) return hg__fail(HG_ERR_INVALID, "opengl: pixel fora da superfície");
+    if (at.y + at.h > s->height) return hg__fail(HG_ERR_INVALID, "opengl: leitura fora da superfície");
     const gl_api* gl = &d->ctx.gl;
-    uint8_t bgra[4] = { 0 };
     gl->PixelStorei(GL_PACK_ALIGNMENT, 1);
-    /* GL tem origem embaixo-esquerda: inverte Y. BGRA em memória = B no byte baixo. */
-    gl->ReadPixels((GLint)x, (GLint)(s->height - 1 - y), 1, 1, GL_BGRA, GL_UNSIGNED_BYTE, bgra);
-    *out = (uint32_t)bgra[0] | (uint32_t)bgra[1] << 8 | (uint32_t)bgra[2] << 16 | (uint32_t)bgra[3] << 24;
+    /* BGRA em memória = B no byte baixo. O GL tem origem embaixo: as linhas chegam ao contrário. */
+    gl->ReadPixels((GLint)at.x, (GLint)(s->height - at.y - at.h), (GLsizei)at.w, (GLsizei)at.h, GL_BGRA, GL_UNSIGNED_BYTE, out);
+    for (uint32_t top = 0, bottom = at.h - 1; top < bottom; top++, bottom--)
+        for (uint32_t x = 0; x < at.w; x++) {
+            uint32_t *a = &out[(size_t)top * at.w + x], *b = &out[(size_t)bottom * at.w + x], t = *a;
+            *a = *b;
+            *b = t;
+        }
     return HG_OK;
 }

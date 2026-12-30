@@ -25,6 +25,9 @@ pub enum ScrollRequest {
     IntoView(ElementId, ElementId),
 }
 
+/// Quem pediu o quadro, com o tipo da view apagado.
+pub(crate) type CaptureFn = Box<dyn FnOnce(&mut dyn Any, crate::error::Result<crate::gfx::FrameImage>, &mut EventCx)>;
+
 /// Contexto entregue a todo handler (`on_click`, `on_key_down`, timers...).
 #[derive(Default)]
 pub struct EventCx {
@@ -45,6 +48,7 @@ pub struct EventCx {
     pub(crate) scroll_requests: Vec<ScrollRequest>,
     pub(crate) reduce_motion: Option<bool>,
     pub(crate) keymap_ops: Vec<crate::input::KeymapOp>,
+    pub(crate) captures: Vec<CaptureFn>,
     /// Enter num campo de texto de uma linha sem `on_submit` próprio: o `Form` envia.
     pub(crate) field_enter: bool,
 }
@@ -224,6 +228,25 @@ impl EventCx {
         });
         self.timers.push((delay, id, erased));
         id
+    }
+
+    /// Fotografa a janela: `done` recebe os pixels do próximo quadro, já com o que este handler
+    /// mudou. Serve para testes visuais e relatos de erro; só a área do app, sem a barra nativa.
+    /// Erro com a janela minimizada e no `Headless`, que não pinta.
+    ///
+    /// ```ignore
+    /// cx.capture_frame(|_: &mut App, img, cx| {
+    ///     if let Ok(img) = img {
+    ///         cx.spawn(move || img.save_png("tela.png"), |_: &mut App, r, _| r.unwrap_or_else(|e| eprintln!("{e}")));
+    ///     }
+    /// });
+    /// ```
+    pub fn capture_frame<V: 'static>(&mut self, done: impl FnOnce(&mut V, crate::error::Result<crate::gfx::FrameImage>, &mut EventCx) + 'static) {
+        self.captures.push(Box::new(move |v, img, cx| {
+            if let Some(v) = v.downcast_mut::<V>() {
+                done(v, img, cx);
+            }
+        }));
     }
 
     /// Cancela um timer ainda pendente (sem efeito se já rodou).

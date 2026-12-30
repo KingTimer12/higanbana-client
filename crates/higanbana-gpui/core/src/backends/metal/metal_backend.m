@@ -320,25 +320,27 @@ static hg_result metal_end_frame(hg_window* win, int vsync) {
     return HG_OK;
 }
 
-/* Testes: lê um pixel BGRA8 do drawable atual (entre submit e end). */
-static hg_result metal_read_pixel(hg_window* win, uint32_t x, uint32_t y, uint32_t* out) {
+/* Lê um retângulo BGRA8 do drawable atual (entre submit e end). */
+static hg_result metal_read_region(hg_window* win, hg_region at, uint32_t* out) {
     @autoreleasepool {
         HGMtlSurface* s = surface_of(win);
         if (!s.target) return hg__fail(HG_ERR_DEVICE, "metal: sem quadro para ler");
         id<MTLTexture> tex = s.target;
-        if (x >= tex.width || y >= tex.height) return hg__fail(HG_ERR_INVALID, "metal: pixel fora do quadro");
+        if (at.x + at.w > tex.width || at.y + at.h > tex.height) return hg__fail(HG_ERR_INVALID, "metal: leitura fora do quadro");
         HGMtlDevice* d = device_of(win->ctx);
-        id<MTLBuffer> buf = [d.device newBufferWithLength:4 options:MTLResourceStorageModeShared];
+        NSUInteger pitch = (NSUInteger)at.w * 4, bytes = pitch * at.h;
+        id<MTLBuffer> buf = [d.device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+        if (!buf) return hg__fail(HG_ERR_OOM, "metal: buffer de leitura falhou");
         id<MTLCommandBuffer> cb = [d.queue commandBuffer];
         ensure_cleared(s, cb);
         id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
-        [blit copyFromTexture:tex sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(x, y, 0)
-                   sourceSize:MTLSizeMake(1, 1, 1) toBuffer:buf destinationOffset:0
-          destinationBytesPerRow:4 destinationBytesPerImage:4];
+        [blit copyFromTexture:tex sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(at.x, at.y, 0)
+                   sourceSize:MTLSizeMake(at.w, at.h, 1) toBuffer:buf destinationOffset:0
+          destinationBytesPerRow:pitch destinationBytesPerImage:bytes];
         [blit endEncoding];
         [cb commit];
         [cb waitUntilCompleted];
-        memcpy(out, buf.contents, 4);
+        memcpy(out, buf.contents, bytes);
     }
     return HG_OK;
 }
@@ -723,7 +725,7 @@ const hg_backend_vtbl hg__metal_backend = {
     .end_frame = metal_end_frame,
     .texture_create = metal_tex_create,
     .texture_destroy = metal_tex_destroy,
-    .read_pixel = metal_read_pixel,
+    .read_region = metal_read_region,
     .texture_update = metal_tex_update,
     .shader_prepare = metal_shader_prepare,
     .shader_release = metal_shader_release,

@@ -186,7 +186,7 @@ hg_result d3d12_surface_resize(d3d12_device* d, d3d12_surface* s, UINT w, UINT h
 void      d3d12_surface_release(d3d12_device* d, d3d12_surface* s);
 ID3D12Resource* d3d12_surface_current(d3d12_surface* s);
 D3D12_CPU_DESCRIPTOR_HANDLE d3d12_surface_rtv(d3d12_surface* s);
-hg_result d3d12_surface_read_pixel(d3d12_device* d, d3d12_surface* s, UINT x, UINT y, uint32_t* out);
+hg_result d3d12_surface_read(d3d12_device* d, d3d12_surface* s, hg_region at, uint32_t* out);
 
 /* ---- frame: começo/fim (barreiras, clear, present) -------------------- */
 hg_result d3d12_frame_begin(d3d12_device* d, d3d12_surface* s, hg_color clear);

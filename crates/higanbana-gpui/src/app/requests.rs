@@ -85,6 +85,9 @@ impl<V: View> Runner<'_, V> {
             self.scrolls.append(&mut cx.scroll_requests);
             self.mark(Dirty::Repaint);
         }
+        if self.captures.absorb(&mut cx) {
+            self.mark(Dirty::Repaint);
+        }
         if cx.animation_frame {
             self.request_frame(now);
         }
