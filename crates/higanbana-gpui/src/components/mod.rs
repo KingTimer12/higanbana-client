@@ -7,6 +7,7 @@
 //! - `overlay`: Dialog, Tabs, Select, Tooltip, Toast.
 //! - `list`: VirtualList.
 //! - `data`: DataGrid.
+//! - `effects`: granulado, sombra interna, BorderBeam, Spotlight (camadas por shader).
 //! - `layout`: Splitter.
 //! - `nav`: Sidebar.
 //! - `window`: TitleBar (barra customizada).
@@ -17,6 +18,7 @@ pub mod chat;
 pub mod carousel;
 pub mod code;
 pub mod data;
+pub mod effects;
 pub mod form;
 pub mod layout;
 pub mod list;
@@ -38,6 +40,7 @@ pub use chat::{ChatMessage, ChatPanel, ChatPart, ChatRole, ChatState};
 pub use chart::{BarChart, Sparkline, SparklineState, StatTile, StatTileState, StatTrend};
 pub use carousel::{Carousel, CarouselState};
 pub use data::*;
+pub use effects::{grain, inner_shadow, BorderBeam, Spotlight, SpotlightState};
 pub use code::{CodeEditor, CodeEditorColors, KindColors};
 pub use form::*;
 pub use layout::{Panel, PanelSize, Splitter, SplitterState};

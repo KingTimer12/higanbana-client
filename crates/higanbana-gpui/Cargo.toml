@@ -33,6 +33,10 @@ naga = { version = "=30.0.1", optional = true, default-features = false, feature
 rfd = "0.17"
 
 [[test]]
+name = "effects"
+required-features = ["shaders"]
+
+[[test]]
 name = "shader_backends"
 required-features = ["shaders"]
 
