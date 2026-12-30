@@ -432,6 +432,9 @@ Every method takes and returns `self`. Lengths accept `f32` (pixels), `px(v)`, `
 | Window | `window_drag()`, `window_control(HitKind)` |
 | Tracking | `track_bounds()` (enables `cx.bounds(id)`), `rerender_on_scroll()` |
 
+`overflow_hidden` on a rounded container also rounds the backgrounds, gradients and images that reach
+its corners. Text, icons, shaders and boxes with a border or shadow that get cut follow the plain rectangle.
+
 `scale` only applies in the base style. To animate it, use `cx.animate`. `CursorStyle` is one of
 `Arrow`, `Pointer`, `Text`, `Crosshair`, `NotAllowed`, `ResizeHorizontal`, `ResizeVertical`,
 `Move`, `Wait` or `None`.

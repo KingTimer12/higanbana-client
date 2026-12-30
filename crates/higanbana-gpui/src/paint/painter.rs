@@ -1,6 +1,8 @@
 //! Percorre a árvore posicionada e emite primitivas no `Canvas`.
 use super::canvas::{Canvas, Layered};
+use super::round_clip::{whole_image, RoundClip};
 use crate::color::{rgb, rgba, Color};
+use crate::element::ImageSource;
 use crate::geometry::{Corners, Rect};
 use crate::gfx::{Quad, ShaderFill};
 use crate::layout::padding_box;
@@ -25,7 +27,7 @@ impl<V> Tree<V> {
     pub fn paint_at(&self, canvas: &mut dyn Canvas, now: Instant) -> u32 {
         let mut out = Layered::new(canvas);
         if !self.nodes.is_empty() {
-            self.paint_node(&mut out, 0, 1.0, None, now);
+            self.paint_node(&mut out, 0, 1.0, None, None, now);
         }
         for o in &self.overlays {
             out.new_layer();
@@ -33,7 +35,7 @@ impl<V> Tree<V> {
                 let rect = Rect::new(0.0, 0.0, self.viewport.width, self.viewport.height);
                 out.quad(&Quad { rect, fill: c, ..Quad::default() });
             }
-            self.paint_node(&mut out, o.root as usize, 1.0, None, now);
+            self.paint_node(&mut out, o.root as usize, 1.0, None, None, now);
         }
         out.layers
     }
@@ -60,7 +62,7 @@ impl<V> Tree<V> {
         s
     }
 
-    fn paint_node(&self, out: &mut Layered<'_>, i: usize, opacity: f32, text_color: Option<Color>, now: Instant) {
+    fn paint_node(&self, out: &mut Layered<'_>, i: usize, opacity: f32, text_color: Option<Color>, round: Option<RoundClip>, now: Instant) {
         let n = &self.nodes[i];
         if n.style.display == Display::None {
             return;
@@ -86,11 +88,11 @@ impl<V> Tree<V> {
                 paint_shader_box(out, style, fill, n.rect, opacity, k);
             }
         } else if visible && style.has_box() {
-            let q = box_quad(style, n.rect, opacity);
-            paint_box(out, style, q, n.rect, k);
+            let q = scaled(box_quad(style, n.rect, opacity), k);
+            paint_box(out, style, round.map_or(q, |c| c.quad(q)), n.rect);
         }
         if let Some(g) = style.gradient.as_ref().filter(|_| visible && style.shader.is_none()) {
-            out.image(&super::gradient::ramp(g), n.rect, style.radius.map(|r| r * k), Color::WHITE.fade(opacity));
+            paint_image(out, &super::gradient::ramp(g), n.rect, style.radius.map(|r| r * k), round, opacity);
         }
         let scaled_text;
         let text_style = if k == 1.0 {
@@ -103,17 +105,19 @@ impl<V> Tree<V> {
             match &n.kind {
                 NodeKind::Image(src) => {
                     let cover = style.object_fit == ObjectFit::Cover;
-                    if cover && (style.zoom.is_some() || style.radius != Corners::default()) {
+                    if cover && (style.zoom.is_some() || style.radius != Corners::default() || round.is_some()) {
                         // Recorte por uv: os cantos arredondados ficam na própria caixa.
                         let uv = super::shape::cover_uv((n.content.size.width, n.content.size.height), src.size(), style.zoom.unwrap_or(1.0));
-                        out.image_uv(src, n.content, uv, style.radius.map(|r| r * k), Color::WHITE.fade(opacity));
+                        let own = style.radius.map(|r| r * k);
+                        let (rect, uv, radius) = round.and_then(|c| c.image(n.content, uv, own)).unwrap_or((n.content, uv, own));
+                        out.image_uv(src, rect, uv, radius, Color::WHITE.fade(opacity));
                         return;
                     }
                     let dest = fit_rect(n.content, src.size(), style.object_fit);
                     if cover {
                         out.push_clip(n.content.intersect(&n.clip));
                     }
-                    out.image(src, dest, style.radius.map(|r| r * k), Color::WHITE.fade(opacity));
+                    paint_image(out, src, dest, style.radius.map(|r| r * k), round, opacity);
                     if cover {
                         out.pop_clip();
                     }
@@ -148,11 +152,12 @@ impl<V> Tree<V> {
             return;
         }
         let clips = style.overflow != Overflow::Visible;
+        let round = if clips { RoundClip::inside(n, style, k, round) } else { round };
         if clips {
             out.push_clip(padding_box(n));
         }
         for c in children(&self.nodes, i) {
-            self.paint_node(out, c, opacity, text_color, now);
+            self.paint_node(out, c, opacity, text_color, round, now);
         }
         if clips {
             out.pop_clip();
@@ -166,15 +171,24 @@ impl<V> Tree<V> {
     }
 }
 
-/// Quad da caixa (com a borda tracejada em quads à parte, se for o caso).
-fn paint_box(out: &mut Layered<'_>, style: &Style, mut q: Quad, rect: Rect, k: f32) {
+/// Imagem inteira em `rect`, com os cantos do contêiner redondo onde encostar neles.
+fn paint_image(out: &mut Layered<'_>, src: &ImageSource, rect: Rect, own: Corners<f32>, round: Option<RoundClip>, opacity: f32) {
+    let tint = Color::WHITE.fade(opacity);
+    match whole_image(round, rect, own) {
+        Some((rect, uv, radius)) => out.image_uv(src, rect, uv, radius, tint),
+        None => out.image(src, rect, own, tint),
+    }
+}
+
+/// Quad da caixa, já na escala (com a borda tracejada em quads à parte, se for o caso).
+fn paint_box(out: &mut Layered<'_>, style: &Style, mut q: Quad, rect: Rect) {
     if style.border_dashed && q.border_width > 0.0 {
         for d in dash_quads(rect, q.border_width, q.border) {
-            out.quad(&scaled(d, k));
+            out.quad(&d);
         }
         q.border_width = 0.0;
     }
-    out.quad(&scaled(q, k));
+    out.quad(&q);
 }
 
 /// Caixa com shader no lugar do fundo: sombra (entra no backdrop) → shader → borda.
@@ -193,7 +207,7 @@ fn paint_shader_box(out: &mut Layered<'_>, style: &Style, fill: &ShaderFill, rec
     }
     if q.border_width > 0.0 && !q.border.is_transparent() {
         let border = Quad { fill: Color::TRANSPARENT, shadow: Color::TRANSPARENT, shadow_blur: 0.0, ..q };
-        paint_box(out, style, border, rect, k);
+        paint_box(out, style, scaled(border, k), rect);
     }
 }
 
