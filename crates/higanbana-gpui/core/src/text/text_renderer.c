@@ -144,7 +144,7 @@ static HRESULT STDMETHODCALLTYPE r_glyph_run(IDWriteTextRenderer* self, void* us
         if (rtl) pen -= adv;
         float ox = run->glyphOffsets ? run->glyphOffsets[i].advanceOffset : 0;
         float oy = run->glyphOffsets ? run->glyphOffsets[i].ascenderOffset : 0;
-        c->result = hg__shape_glyph(c->ts->shapes, x + pen + (rtl ? -ox : ox), y - oy, run->glyphIndices[i]);
+        c->result = hg__shape_glyph(c->ts->shapes, x + pen + (rtl ? -ox : ox), y - oy, run->glyphIndices[i], adv);
         if (!rtl) pen += adv;
     }
     return S_OK;
@@ -170,9 +170,19 @@ static hg_result shape(hg_text_system* ts, const hg_text_run* run, uint64_t fram
     return *out ? HG_OK : hg__fail(HG_ERR_OOM, "texto: sem memória");
 }
 
+static hg_result shaped(hg_text_system* ts, const hg_text_run* run, uint64_t frame, const hg_shaped** out) {
+    *out = hg__shape_find(ts->shapes, run, frame);
+    return *out ? HG_OK : shape(ts, run, frame, out);
+}
+
+void hg__text_bounds(hg_text_system* ts, const hg_text_run* run, uint64_t frame, hg_rect* box) {
+    const hg_shaped* e;
+    if (shaped(ts, run, frame, &e) == HG_OK) *box = (hg_rect){ run->x + e->ink.x, run->y + e->ink.y, e->ink.w, e->ink.h };
+}
+
 hg_result hg__text_render_run(hg_text_system* ts, const hg_text_run* run, uint64_t frame, hg_glyph_sink* sink) {
-    const hg_shaped* e = hg__shape_find(ts->shapes, run, frame);
-    hg_result r = e ? HG_OK : shape(ts, run, frame, &e);
+    const hg_shaped* e;
+    hg_result r = shaped(ts, run, frame, &e);
     draw_ctx c = { ts, run, frame, sink };
     for (uint32_t i = 0; r == HG_OK && i < e->glyph_count; i++) {
         const hg_shape_glyph* g = &e->glyphs[i];

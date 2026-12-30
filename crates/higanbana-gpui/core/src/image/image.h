@@ -10,6 +10,8 @@ struct hg_image {
     void*            gpu;        /* dono: backend->texture_create/destroy */
     int              external;   /* textura vem de fora (alvo de vídeo): sem pixels */
     int              dynamic;    /* já recebeu hg_image_update: mantém a cópia */
+    uint64_t         serial;     /* identidade que não se repete (o ponteiro pode ser reusado) */
+    uint64_t         version;    /* cresce quando os pixels mudam */
     struct hg_image* prev;       /* lista do contexto */
     struct hg_image* next;
 };

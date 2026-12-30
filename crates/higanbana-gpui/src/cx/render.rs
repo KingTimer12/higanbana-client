@@ -57,12 +57,13 @@ pub struct RenderCx<'a, V: ?Sized> {
     pub(crate) recordings: std::cell::RefCell<Vec<super::Recording>>,
     /// Muda a cada troca de tema (ou passo do cross-fade).
     pub(crate) theme_rev: u64,
+    pub(crate) report: crate::app::FrameReport,
     pub(crate) _view: PhantomData<fn(&mut V)>,
 }
 
 impl<'a, V: ?Sized> RenderCx<'a, V> {
     pub fn new(theme: &'a Theme, backend: BackendKind, backends: &'a [BackendInfo], stats: Stats, animator: &'a mut Animator) -> Self {
-        Self { theme, backend, backends, stats, focus: FocusInfo::default(), now: Instant::now(), system_dark: false, animator, wake: None, window: WindowState::default(), viewport: crate::geometry::Size::default(), scale: 1.0, waker: Waker::noop(), tasks: Vec::new(), scroll_view: Vec::new(), scroll_xy: Vec::new(), bounds: Vec::new(), hovered: Vec::new(), drag: None, file_drag: None, scroll_requests: Vec::new(), scroll: Vec::new(), memos: Default::default(), memo_used: Vec::new(), recordings: Default::default(), theme_rev: 0, _view: PhantomData }
+        Self { theme, backend, backends, stats, focus: FocusInfo::default(), now: Instant::now(), system_dark: false, animator, wake: None, window: WindowState::default(), viewport: crate::geometry::Size::default(), scale: 1.0, waker: Waker::noop(), tasks: Vec::new(), scroll_view: Vec::new(), scroll_xy: Vec::new(), bounds: Vec::new(), hovered: Vec::new(), drag: None, file_drag: None, scroll_requests: Vec::new(), scroll: Vec::new(), memos: Default::default(), memo_used: Vec::new(), recordings: Default::default(), theme_rev: 0, report: Default::default(), _view: PhantomData }
     }
 
     pub(crate) fn with_focus(mut self, focus: FocusInfo) -> Self {
@@ -261,6 +262,12 @@ impl<'a, V: ?Sized> RenderCx<'a, V> {
     pub fn stats(&self) -> Stats {
         self.volatile();
         self.stats
+    }
+
+    /// O que o quadro anterior custou e por que aconteceu.
+    pub fn last_frame(&self) -> crate::app::FrameReport {
+        self.volatile();
+        self.report
     }
 
     /// Instante deste render (o mesmo para todas as animações do frame).

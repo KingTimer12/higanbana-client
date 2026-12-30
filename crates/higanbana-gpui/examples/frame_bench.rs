@@ -122,7 +122,7 @@ fn grid_bench(rows: usize, cols: usize, frames: usize) {
             assert!(canvas.error.is_none(), "{:?}", canvas.error);
         }
         let t2 = Instant::now();
-        win.present(theme.background, &list, false).expect("present");
+        win.draw(theme.background, &list, false).expect("draw");
         let t3 = Instant::now();
         pool = Some(list.recycle());
         while t0.elapsed() < Duration::from_micros(16_700) {
@@ -225,7 +225,7 @@ fn tree_bench(nodes: usize, frames: usize) {
             assert!(canvas.error.is_none(), "{:?}", canvas.error);
         }
         let t2 = Instant::now();
-        win.present(theme.background, &list, false).expect("present");
+        win.draw(theme.background, &list, false).expect("draw");
         let t3 = Instant::now();
         pool = Some(list.recycle());
         while t0.elapsed() < Duration::from_micros(16_700) {
@@ -308,7 +308,7 @@ fn main() {
             assert!(canvas.error.is_none(), "{:?}", canvas.error);
         }
         let t2 = Instant::now();
-        win.present(theme.background, &list, false).expect("present");
+        win.draw(theme.background, &list, false).expect("draw");
         let t3 = Instant::now();
         pool = Some(list.recycle());
         while t0.elapsed() < Duration::from_micros(16_700) {

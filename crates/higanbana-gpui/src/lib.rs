@@ -27,7 +27,7 @@ pub mod tree;
 #[cfg(feature = "video")]
 pub mod video;
 
-pub use app::{App, View};
+pub use app::{App, FrameReport, FrameWork, View};
 pub use color::{premultiply_rgba8, rgb, rgba, Color};
 pub use anim::{Easing, Transition};
 pub use cx::{memo_key, EventCx, FocusInfo, RenderCx, TimerId};

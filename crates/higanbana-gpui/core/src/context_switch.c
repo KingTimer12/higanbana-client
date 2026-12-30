@@ -6,10 +6,14 @@
 #include "image.h"
 #include "shader.h"
 #include "window.h"
+#include "hgui_internal.h"
 #include <string.h>
 
 static void detach_all(hg_context* ctx) {
-    for (hg_window* w = ctx->windows; w; w = w->next) ctx->backend->detach(ctx, w);
+    for (hg_window* w = ctx->windows; w; w = w->next) {
+        hg__window_invalidate(w);
+        ctx->backend->detach(ctx, w);
+    }
 }
 
 static hg_result attach_all(hg_context* ctx) {

@@ -33,6 +33,7 @@ typedef struct hg_shaped {
     hg_shape_seg*   segs;
     hg_shape_glyph* glyphs;
     WCHAR*          text;
+    hg_rect         ink; /* área que os glyphs podem pintar, relativa à origem (com folga) */
 } hg_shaped;
 
 typedef struct hg_shape_cache hg_shape_cache;
@@ -46,8 +47,10 @@ void            hg__shape_cache_enable(hg_shape_cache* c, int on);
 /* Rascunho do texto que está sendo moldado. */
 void      hg__shape_begin(hg_shape_cache* c);
 hg_result hg__shape_seg(hg_shape_cache* c, const hg_shape_seg* seg);
-hg_result hg__shape_glyph(hg_shape_cache* c, float x, float y, uint16_t index);
+hg_result hg__shape_glyph(hg_shape_cache* c, float x, float y, uint16_t index, float advance);
 
+/* Chave de `run` (fonte, tamanho, largura e texto). */
+uint64_t hg__shape_hash(const hg_text_run* run);
 /* Texto já moldado; NULL = precisa moldar. */
 const hg_shaped* hg__shape_find(hg_shape_cache* c, const hg_text_run* run, uint64_t frame);
 /* Fecha o rascunho e o guarda. O ponteiro vale até a próxima chamada; NULL = sem memória. */

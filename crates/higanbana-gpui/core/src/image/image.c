@@ -15,6 +15,7 @@ hg_result hg_image_create(hg_context* ctx, uint32_t width, uint32_t height, cons
     if (!px) { free(img); return hg__fail(HG_ERR_OOM, "hg_image_create: sem memória"); }
     for (uint32_t y = 0; y < height; y++) memcpy(px + (size_t)y * width * 4, rgba + (size_t)y * stride, width * 4);
     img->ctx = ctx;
+    img->serial = ++ctx->serials;
     img->width = width;
     img->height = height;
     img->pixels = px;
@@ -30,6 +31,7 @@ hg_result hg__image_create_external(hg_context* ctx, hg_image** out) {
     hg_image* img = calloc(1, sizeof *img);
     if (!img) return hg__fail(HG_ERR_OOM, "imagem externa: sem memória");
     img->ctx = ctx;
+    img->serial = ++ctx->serials;
     img->external = 1;
     img->next = ctx->images;
     if (ctx->images) ctx->images->prev = img;
@@ -52,6 +54,7 @@ void hg_image_destroy(hg_image* img) {
 hg_result hg_image_update(hg_image* img, const uint8_t* rgba, uint32_t stride) {
     if (!img || !rgba || img->external || stride < img->width * 4) return hg__fail(HG_ERR_INVALID, "hg_image_update: argumento inválido");
     img->dynamic = 1;
+    img->version++;
     if (!img->pixels) {
         img->pixels = malloc((size_t)img->width * img->height * 4);
         if (!img->pixels) return hg__fail(HG_ERR_OOM, "hg_image_update: sem memória");

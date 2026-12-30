@@ -104,7 +104,7 @@ impl Tasks {
             let out = work();
             // Janela fechada: o receptor sumiu e o resultado é descartado.
             if tx.send((id, out)).is_ok() {
-                waker.wake();
+                waker.wake_queue();
             }
         });
         if let Ok(p) = pool().lock() {

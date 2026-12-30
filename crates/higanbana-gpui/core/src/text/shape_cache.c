@@ -20,6 +20,7 @@ struct hg_shape_cache {
     uint32_t        seg_count, seg_cap;
     hg_shape_glyph* glyphs;
     uint32_t        glyph_count, glyph_cap;
+    float           x0, y0, x1, y1; /* área pintável do rascunho */
 };
 
 hg_shape_cache* hg__shape_cache_create(void) { return calloc(1, sizeof(hg_shape_cache)); }
@@ -38,7 +39,10 @@ void     hg__shape_cache_enable(hg_shape_cache* c, int on) { c->off = !on; }
 
 /* ---- rascunho ------------------------------------------------------------- */
 
-void hg__shape_begin(hg_shape_cache* c) { c->seg_count = c->glyph_count = 0; }
+void hg__shape_begin(hg_shape_cache* c) {
+    c->seg_count = c->glyph_count = 0;
+    c->x0 = c->y0 = c->x1 = c->y1 = 0;
+}
 
 hg_result hg__shape_seg(hg_shape_cache* c, const hg_shape_seg* seg) {
     if (c->seg_count == UINT16_MAX) return hg__fail(HG_ERR_OOM, "texto: trechos demais");
@@ -53,7 +57,7 @@ hg_result hg__shape_seg(hg_shape_cache* c, const hg_shape_seg* seg) {
     return HG_OK;
 }
 
-hg_result hg__shape_glyph(hg_shape_cache* c, float x, float y, uint16_t index) {
+hg_result hg__shape_glyph(hg_shape_cache* c, float x, float y, uint16_t index, float advance) {
     if (c->glyph_count == c->glyph_cap) {
         uint32_t cap = c->glyph_cap ? c->glyph_cap * 2 : 256;
         hg_shape_glyph* grown = realloc(c->glyphs, sizeof *grown * cap);
@@ -61,6 +65,14 @@ hg_result hg__shape_glyph(hg_shape_cache* c, float x, float y, uint16_t index) {
         c->glyphs = grown;
         c->glyph_cap = cap;
     }
+    /* Folga: um em para os lados, dois acima da linha de base e um abaixo cobrem acentos
+     * empilhados, itálico e fontes de reserva mais altas. */
+    float em = c->segs[c->seg_count - 1].em;
+    int first = c->glyph_count == 0;
+    if (first || x - em < c->x0) c->x0 = x - em;
+    if (first || x + advance + em > c->x1) c->x1 = x + advance + em;
+    if (first || y - 2 * em < c->y0) c->y0 = y - 2 * em;
+    if (first || y + em > c->y1) c->y1 = y + em;
     c->glyphs[c->glyph_count++] = (hg_shape_glyph){ x, y, index, (uint16_t)(c->seg_count - 1) };
     return HG_OK;
 }
@@ -75,13 +87,15 @@ static uint64_t bits_of(float f) {
     return b;
 }
 
-static uint64_t hash_of(const hg_text_run* run) {
+uint64_t hg__shape_hash(const hg_text_run* run) {
     uint64_t h = mix(0xcbf29ce484222325ull, run->font);
     h = mix(h, bits_of(run->size));
     h = mix(h, bits_of(run->max_width));
     for (UINT32 i = 0; i < run->len; i++) h = mix(h, run->text[i]);
     return h ^ (h >> 32); /* a tabela usa só os bits baixos */
 }
+
+static uint64_t key_of(const hg_text_run* run) { return run->hash ? run->hash : hg__shape_hash(run); }
 
 static int same(const hg_shaped* e, uint64_t hash, const hg_text_run* run) {
     return e->hash == hash && e->font == run->font && e->size == run->size && e->max_width == run->max_width &&
@@ -120,7 +134,7 @@ static void sweep(hg_shape_cache* c, uint64_t frame, uint64_t age) {
 
 const hg_shaped* hg__shape_find(hg_shape_cache* c, const hg_text_run* run, uint64_t frame) {
     if (c->off) return NULL;
-    uint64_t hash = hash_of(run);
+    uint64_t hash = key_of(run);
     for (uint32_t i = (uint32_t)hash & (SLOTS - 1); c->slots[i]; i = (i + 1) & (SLOTS - 1))
         if (same(c->slots[i], hash, run)) {
             c->slots[i]->used = frame;
@@ -136,8 +150,8 @@ const hg_shaped* hg__shape_commit(hg_shape_cache* c, const hg_text_run* run, uin
     if (!e) return NULL;
     /* Alinhamento decrescente: segs (ponteiros), glyphs (floats), texto (16 bits). */
     char* p = (char*)(e + 1);
-    *e = (hg_shaped){ hash_of(run), frame, run->font, run->size, run->max_width, run->len, c->seg_count, c->glyph_count,
-                      (uint32_t)bytes, (hg_shape_seg*)p, (hg_shape_glyph*)(p + segs), (WCHAR*)(p + segs + glyphs) };
+    *e = (hg_shaped){ key_of(run), frame, run->font, run->size, run->max_width, run->len, c->seg_count, c->glyph_count,
+                      (uint32_t)bytes, (hg_shape_seg*)p, (hg_shape_glyph*)(p + segs), (WCHAR*)(p + segs + glyphs), { c->x0, c->y0, c->x1 - c->x0, c->y1 - c->y0 } };
     if (segs) memcpy(e->segs, c->segs, segs);
     if (glyphs) memcpy(e->glyphs, c->glyphs, glyphs);
     if (text) memcpy(e->text, run->text, text);

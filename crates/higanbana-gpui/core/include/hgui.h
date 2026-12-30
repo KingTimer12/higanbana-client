@@ -292,6 +292,10 @@ hg_result hg_clipboard_get(hg_clipboard_format format, char* out, size_t cap, si
 hg_result hg_frame_begin(hg_window* win, hg_color clear);
 hg_result hg_frame_submit(hg_window* win, const hg_draw_list* dl);
 hg_result hg_frame_end(hg_window* win, int vsync);
+/* begin + submit + end comparando com o quadro que está na tela. Nada mudou: não desenha nem
+ * apresenta (*drawn = 0: o vsync não freou; quem anima espera por conta própria). No D3D11, pouca
+ * mudança redesenha só os retângulos que mudaram. *drawn = fração da janela redesenhada, 0..1. */
+hg_result hg_frame_draw(hg_window* win, hg_color clear, const hg_draw_list* dl, int vsync, float* drawn);
 /* 1 = o present do último quadro não chegou à tela (tela bloqueada, monitor desligado, janela
  * toda coberta: DXGI_STATUS_OCCLUDED no D3D11/D3D12, Occluded no WGPU). Nesse caso o present
  * volta na hora mesmo com vsync: quem anima deve esperar por conta própria. Zerado em

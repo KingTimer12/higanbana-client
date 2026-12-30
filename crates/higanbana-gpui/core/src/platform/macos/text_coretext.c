@@ -498,7 +498,7 @@ hg_result hg_draw_text(hg_draw_list* dl, hg_font_id font, float size_px, float x
     if (!wide) return hg__fail(HG_ERR_OOM, "hg_draw_text: sem memória");
     hg__utf8_to_utf16(utf8, len, wide, n, &n);
 
-    *run = (hg_text_run){ NULL, font, size_px, x, y, max_width, color, wide, (UINT32)n };
+    *run = (hg_text_run){ NULL, font, size_px, x, y, max_width, color, wide, (UINT32)n, 0 };
     if (b->texts_last) b->texts_last->next = run; else b->texts_first = run;
     b->texts_last = run;
     b->text_count++;
@@ -773,6 +773,10 @@ static hg_result draw_shaped(draw_ctx* c, const ct_shaped* e) {
         r = draw_glyph(c, s->font, s->face, s->size, g->glyph, c->run->x + g->x, (c->run->y + g->base) - g->y);
     }
     return r;
+}
+
+void hg__text_bounds(hg_text_system* ts, const hg_text_run* run, uint64_t frame, hg_rect* box) {
+    (void)ts; (void)run; (void)frame; (void)box; /* o Metal sempre desenha o quadro inteiro */
 }
 
 hg_result hg__text_render_run(hg_text_system* ts, const hg_text_run* run, uint64_t frame, hg_glyph_sink* sink) {

@@ -22,6 +22,8 @@ typedef struct hg_drop_paths {
     uint32_t  count, offs_cap;
 } hg_drop_paths;
 
+/* Solta o que hg_frame_draw guarda (no destroy). */
+void      hg__window_frame_free(hg_window* win);
 /* Esvazia a lista (começo de um arrasto novo). */
 void      hg__drop_clear(hg_window* win);
 /* Acrescenta um caminho UTF-8 (`len` bytes). */
@@ -41,6 +43,9 @@ struct hg_window {
     uint32_t       width, height; /* pixels físicos da área cliente */
     float          dpi_scale;
     int            skip_frame;    /* frame atual vira no-op (minimizada) */
+    struct hg_frame_diff* diff;   /* quadro mostrado, para hg_frame_draw (frame.c) */
+    void         (*on_submit)(void* user, hg_window* win); /* testes */
+    void*          on_submit_user;
     int            occluded;      /* present do último quadro não chegou à tela (ocluído) */
     hg_cursor      cursor;        /* calloc = HG_CURSOR_ARROW */
     void*          surface;       /* dono: backend->attach/detach */
@@ -107,6 +112,9 @@ struct hg_window {
     uint32_t       width, height; /* pixels físicos da área cliente */
     float          dpi_scale;     /* backingScaleFactor */
     int            skip_frame;
+    struct hg_frame_diff* diff;   /* quadro mostrado, para hg_frame_draw (frame.c) */
+    void         (*on_submit)(void* user, hg_window* win); /* testes */
+    void*          on_submit_user;
     int            occluded;
     hg_cursor      cursor;
     void*          surface;       /* dono: backend->attach/detach */

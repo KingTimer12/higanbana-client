@@ -1,6 +1,8 @@
 /* d3d11_backend.c — vtable do backend D3D11: liga contexto/janela aos módulos. */
 #include "d3d11_internal.h"
 #include "error.h"
+#include "frame_diff.h"
+#include "hgui_internal.h"
 #include <stdlib.h>
 
 static d3d11_device* device_of(hg_context* ctx) { return ctx->backend_data; }
@@ -61,6 +63,7 @@ static hg_result d3d11_begin_frame(hg_window* win, hg_color clear) {
     if (!s->rtv) return hg__fail(HG_ERR_DEVICE, "d3d11: sem render target");
     const float c[4] = { clear.r, clear.g, clear.b, clear.a };
     ID3D11DeviceContext_OMSetRenderTargets(d->imm, 1, &s->rtv, NULL);
+    if (win->ctx->damage) return d3d11_clear_damage(d, s, win->ctx->damage, c);
     ID3D11DeviceContext_ClearRenderTargetView(d->imm, s->rtv, c);
     return HG_OK;
 }
@@ -71,9 +74,14 @@ static hg_result d3d11_submit(hg_window* win, const hg_draw_list* dl) {
 
 static hg_result d3d11_end_frame(hg_window* win, int vsync) {
     int occluded = 0;
-    hg_result r = d3d11_surface_present(surface_of(win), vsync, &occluded);
+    hg_result r = d3d11_surface_present(surface_of(win), win->ctx->changed, vsync, &occluded);
     win->occluded = occluded; /* hg_window_occluded: o Rust não conta com o vsync */
     return r;
+}
+
+hg_result hg__window_read_all(hg_window* win, uint32_t* out, size_t pixels) {
+    if (win->ctx->backend->kind != HG_BACKEND_D3D11) return hg__fail(HG_ERR_UNAVAILABLE, "hg__window_read_all: só D3D11");
+    return d3d11_surface_read(device_of(win->ctx), surface_of(win), out, pixels);
 }
 
 static hg_result d3d11_read_pixel(hg_window* win, uint32_t x, uint32_t y, uint32_t* out) {
@@ -120,4 +128,5 @@ const hg_backend_vtbl hg__d3d11_backend = {
     .texture_update = d3d11_tex_update,
     .shader_prepare = d3d11_shader_prepare,
     .shader_release = d3d11_shader_release,
+    .partial = 1,
 };

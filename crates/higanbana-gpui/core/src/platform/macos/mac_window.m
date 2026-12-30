@@ -755,6 +755,7 @@ void hg_window_destroy(hg_window* win) {
     }
     free(win->regions);
     hg__drop_free(win);
+    hg__window_frame_free(win);
     free(win);
 }
 

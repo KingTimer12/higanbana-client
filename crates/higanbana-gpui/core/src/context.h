@@ -13,6 +13,9 @@ struct hg_context {
     long long              last_frame_ticks;
     struct hg_image*       images;       /* lista p/ liberar/recriar texturas */
     struct hg_shader*      shaders;      /* lista p/ liberar o GPU na troca/destruição */
+    uint64_t               serials;      /* último serial dado a imagem ou shader */
+    const struct hg_damage* damage;      /* quadro parcial em curso (NULL = inteiro) */
+    const struct hg_damage* changed;     /* parte de `damage` que mudou neste quadro (dica ao present) */
     uint64_t               image_ram;    /* bytes em hg_image.pixels (stats) */
     struct hg_window*      windows;      /* lista intrusiva (hg_window.next) p/ troca de backend */
 };

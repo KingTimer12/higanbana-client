@@ -4,7 +4,7 @@
 #define COBJMACROS
 #include "window.h"
 #include "glyph_frame.h"
-#include <d3d11.h>
+#include <d3d11_1.h>
 #include <d3dcompiler.h>
 #include <dxgi1_2.h>
 
@@ -92,6 +92,7 @@ typedef struct d3d11_device {
     d3d11_loader         loader;
     ID3D11Device*        dev;
     ID3D11DeviceContext* imm;
+    ID3D11DeviceContext1* imm1; /* ClearView */
     IDXGIFactory2*       factory;
     d3d11_pipeline       pipeline;
     d3d11_dynamic_buffer quads;
@@ -139,8 +140,10 @@ typedef struct d3d11_surface {
 hg_result d3d11_surface_create(d3d11_device* d, HWND hwnd, UINT w, UINT h, d3d11_surface* s);
 hg_result d3d11_surface_resize(d3d11_device* d, d3d11_surface* s, UINT w, UINT h);
 /* *occluded = 1 se o Present foi descartado (DXGI_STATUS_OCCLUDED). */
-hg_result d3d11_surface_present(d3d11_surface* s, int vsync, int* occluded);
+hg_result d3d11_surface_present(d3d11_surface* s, const struct hg_damage* changed, int vsync, int* occluded);
 void      d3d11_surface_release(d3d11_surface* s);
+/* Backbuffer inteiro (testes): `pixels` = largura * altura. */
+hg_result d3d11_surface_read(d3d11_device* d, d3d11_surface* s, uint32_t* out, size_t pixels);
 hg_result d3d11_surface_read_pixel(d3d11_device* d, d3d11_surface* s, UINT x, UINT y, uint32_t* out);
 
 /* Margem copiada em volta do retângulo (backdrop_blur do prelúdio limita o raio a 64 px). */
@@ -158,6 +161,10 @@ void      d3d11_user_shader_release(struct hg_shader* sh);
 /* Desenha o lote de shader; 1 = desenhou (o estado comum precisa ser religado), 0 = pulado. */
 int       d3d11_user_shader_draw(d3d11_device* d, d3d11_surface* s, const struct hg_batch* b);
 void      d3d11_user_shaders_release(d3d11_user_shaders* u);
+
+struct hg_damage;
+/* Limpa só os retângulos do quadro parcial. */
+hg_result d3d11_clear_damage(d3d11_device* d, d3d11_surface* s, const struct hg_damage* dmg, const float color[4]);
 
 /* ---- render: envia draw list ------------------------------------------ */
 hg_result d3d11_render_draw_list(d3d11_device* d, hg_context* ctx, d3d11_surface* s, const hg_draw_list* dl);

@@ -118,7 +118,9 @@ impl<'a, 'c> Canvas for GpuCanvas<'_, 'a, 'c> {
         let d = ShaderDraw {
             rect: rect.scale(self.scale),
             radius: self.corners(radius),
-            time: fill.shader.time(),
+            // Sem `animated(true)` ninguém pede o próximo quadro: o tempo fica em 0 e o desenho não
+            // muda quando outra coisa repinta.
+            time: if fill.shader.is_animated() { fill.shader.time() } else { 0.0 },
             scale: self.scale,
             opacity,
             params: fill.params,

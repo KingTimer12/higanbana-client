@@ -16,6 +16,10 @@ pub struct Stats {
     pub arena_bytes: u64,
     pub draw_calls: u32,
     pub atlas_entries: u32,
+    /// Textos moldados no último frame (os repetidos saem do cache).
+    pub shaped_texts: u32,
+    /// Memória do cache de texto moldado (0 no macOS).
+    pub shape_bytes: u64,
 }
 
 /// Contexto de GPU. Não é `Send`: o core é de uma thread só (a da UI).
@@ -80,6 +84,8 @@ impl Context {
             arena_bytes: s.arena_bytes,
             draw_calls: s.draw_calls,
             atlas_entries: s.atlas_entries,
+            shaped_texts: s.shaped_texts,
+            shape_bytes: s.shape_bytes,
         }
     }
 

@@ -27,7 +27,7 @@ impl<V: 'static> Mailbox<V> {
         }
         // Antes da janela abrir não há waker: a mensagem roda no primeiro tick.
         if let Some(w) = self.waker.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-            w.wake();
+            w.wake_queue();
         }
         true
     }

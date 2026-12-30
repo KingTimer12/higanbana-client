@@ -1,5 +1,6 @@
 //! Pedidos dos handlers (foco, timers, frames) e o relógio do laço.
-use super::run::{Dirty, Runner};
+use super::report::FrameWork as Dirty;
+use super::run::Runner;
 use super::View;
 use crate::cx::EventCx;
 use crate::gfx::{Shader, WindowState};
@@ -93,7 +94,7 @@ impl<V: View> Runner<'_, V> {
 
     /// Reconstrói no próximo frame (com vsync o `present` já freia o ritmo).
     pub(super) fn request_frame(&mut self, now: Instant) {
-        let at = now + next_frame_delay(self.vsync, self.occluded);
+        let at = now + next_frame_delay(self.paced, self.occluded);
         self.wake = Some(self.wake.map_or(at, |w| w.min(at)));
     }
 
@@ -105,14 +106,14 @@ impl<V: View> Runner<'_, V> {
     /// Próximo quadro dos movimentos resolvidos na pintura (só repinta).
     pub(super) fn schedule_motion(&mut self, next: Option<Duration>, now: Instant) {
         let Some(d) = next.filter(|_| !self.window_state.minimized) else { return };
-        let at = now + d.max(next_frame_delay(self.vsync, self.occluded));
+        let at = now + d.max(next_frame_delay(self.paced, self.occluded));
         self.repaint = Some(self.repaint.map_or(at, |r| r.min(at)));
     }
 
     /// Depois do `present`: agenda o próximo quadro de shader animado, cria os shaders
     /// que faltaram no cache e passa adiante erros do compilador nativo (magenta).
     pub(super) fn after_shaders(&mut self, animated: bool, missed: Vec<Shader>, now: Instant) {
-        self.repaint = shader_repaint_at(animated, self.window_state, self.vsync, self.occluded, now);
+        self.repaint = shader_repaint_at(animated, self.window_state, self.paced, self.occluded, now);
         let mut fresh = false;
         for s in &missed {
             fresh |= self.shaders.add(s);
