@@ -16,7 +16,7 @@ mod tests_partial;
 
 pub use engine::LayoutEngine;
 pub use measure::{MeasureCache, TextMeasurer};
-pub(crate) use measure::{clamp_text, Fnv};
+pub(crate) use measure::clamp_text;
 pub(crate) use code_metrics::{code_content_size, code_metrics, CodeMetrics};
 pub(crate) use style_map::same_layout;
 pub(crate) use position::{padding_box, position, ScrollOffsets};

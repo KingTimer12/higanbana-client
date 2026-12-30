@@ -4,7 +4,7 @@ use super::lerp::Animatable;
 use super::repeat::{phase, Repeat};
 use super::spring::{Spring, MAX_SPRING_SECS};
 use crate::element::ElementId;
-use std::collections::HashMap;
+use crate::hash::FastMap;
 use std::time::Instant;
 
 type V4 = [f32; 4];
@@ -49,7 +49,7 @@ impl Tween {
 /// Guarda os tweens vivos. O app só agenda frames enquanto algum está ativo.
 #[derive(Default)]
 pub struct Animator {
-    tweens: HashMap<ElementId, Tween>,
+    tweens: FastMap<ElementId, Tween>,
     generation: u32,
     active: bool,
     /// Menor intervalo pedido pelos tweens ativos com `fps`.

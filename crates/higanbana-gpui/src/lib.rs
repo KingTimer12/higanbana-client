@@ -15,6 +15,7 @@ pub mod error;
 pub mod geometry;
 pub mod icon;
 pub mod gfx;
+mod hash;
 pub mod input;
 pub mod layout;
 pub mod live;

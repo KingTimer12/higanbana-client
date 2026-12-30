@@ -4,11 +4,11 @@ use crate::element::ElementId;
 use crate::geometry::{Point, Rect, Size};
 use crate::style::Overflow;
 use crate::tree::node::{children, Node, NO_PARENT};
-use std::collections::HashMap;
+use crate::hash::FastMap;
 use std::ops::Range;
 
 /// Deslocamentos de rolagem por id de elemento (sobrevivem às reconstruções).
-pub(crate) type ScrollOffsets = HashMap<ElementId, f32>;
+pub(crate) type ScrollOffsets = FastMap<ElementId, f32>;
 
 /// Preenche `rect`, `content`, `clip` e `scroll_max` dos nós em `range` (uma raiz e
 /// sua subárvore). A raiz fica em `origin`. Também prende os deslocamentos guardados.

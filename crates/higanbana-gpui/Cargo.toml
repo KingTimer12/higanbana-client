@@ -17,6 +17,8 @@ shaders = ["dep:naga"]
 higanbana-gpui-sys.workspace = true
 # Mesma versão do Cargo.lock; só os algoritmos usados (flexbox).
 taffy = { version = "=0.15.1", default-features = false, features = ["std", "taffy_tree", "flexbox", "content_size"] }
+# Hash dos textos do layout e dos mapas por id (o SipHash do std e o FNV são bem mais lentos).
+foldhash = { version = "0.2", default-features = false }
 # Movimento do cursor por grafema (emoji com ZWJ, acentos combinantes).
 unicode-segmentation = "1.13.3"
 # Rasteriza os ícones SVG (sem texto nem imagens embutidas).

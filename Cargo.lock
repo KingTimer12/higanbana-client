@@ -1317,6 +1317,7 @@ dependencies = [
 name = "higanbana-gpui"
 version = "0.1.0"
 dependencies = [
+ "foldhash",
  "higanbana-gpui-sys",
  "libloading",
  "naga",

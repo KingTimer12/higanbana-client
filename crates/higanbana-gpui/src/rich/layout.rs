@@ -3,7 +3,8 @@
 //! estilo). O layout de um parágrafo fica em cache pelo conteúdo e pela largura, então
 //! editar um parágrafo não remede os outros.
 use super::doc::{Align, Attrs, Block, BlockKind, Doc};
-use crate::layout::{Fnv, MeasureCache, TextMeasurer};
+use crate::hash::{key_hasher, KeyHasher};
+use crate::layout::{MeasureCache, TextMeasurer};
 use crate::style::TextStyle;
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
@@ -142,14 +143,14 @@ pub(crate) fn run_style(block: &TextStyle, base: &TextStyle, a: &Attrs, s: &Flow
     t
 }
 
-fn hash_attrs(a: &Attrs, h: &mut Fnv) {
+fn hash_attrs(a: &Attrs, h: &mut KeyHasher) {
     (a.bold, a.italic, a.underline, a.strike, a.code).hash(h);
     // Cores não mudam medidas; o link só pinta. Ficam fora da chave.
 }
 
 /// Chave do cache de um parágrafo.
 fn para_key(doc: &Doc, p: usize, block: Block, width: f32, base: &TextStyle, s: &FlowSettings) -> u64 {
-    let mut h = Fnv::default();
+    let mut h = key_hasher();
     0xF10Fu16.hash(&mut h);
     let r = doc.para_range(p);
     doc.text[r.clone()].hash(&mut h);

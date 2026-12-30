@@ -4,7 +4,7 @@ use crate::element::{memo_element, Element, ElementId};
 use crate::geometry::{Point, Rect, Size};
 use crate::gfx::WindowState;
 use crate::tree::memo::{MemoEntry, MemoSpec, Plan};
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::hash::{Hash, Hasher};
 
 /// Uma leitura do contexto feita dentro de um memo, com o valor visto. Se o valor de agora é
 /// outro, o memo é refeito.
@@ -35,7 +35,7 @@ pub(crate) struct Recording {
 /// Resume dependências num número: útil quando elas vêm emprestadas da mesma view que a
 /// closure de `cx.memo` usa. `let key = memo_key(&(&v.path, v.open)); cx.memo("barra", key, |cx| barra(v, cx))`.
 pub fn memo_key(deps: &impl Hash) -> u64 {
-    let mut h = DefaultHasher::new();
+    let mut h = crate::hash::key_hasher();
     deps.hash(&mut h);
     h.finish()
 }

@@ -3,9 +3,10 @@
 //! Incremental: quando a forma da árvore (pais, fins de subárvore e tipo de cada nó) é a
 //! mesma do frame anterior, só os nós que mudaram de estilo ou de conteúdo medido ficam sujos.
 //! Forma diferente recria tudo, menos as subárvores de `cx.memo`.
-use super::measure::{Fnv, MeasureCache, TextMeasurer};
+use super::measure::{MeasureCache, TextMeasurer};
 use super::style_map::to_taffy;
 use crate::geometry::Size;
+use crate::hash::{key_hasher, KeyHasher};
 use crate::tree::memo::Kept;
 use super::flat_tree::{FlatTree, Pass};
 use crate::tree::node::{Node, NodeKind, NO_PARENT};
@@ -82,8 +83,8 @@ fn node_style<V>(nodes: &[Node<V>], i: usize, viewport: Size) -> taffy::Style {
 
 /// Chave do que `measure_leaf` lê do nó: se não mudou, a medida também não.
 fn leaf_key<V>(node: &Node<V>) -> u64 {
-    let mut h = Fnv::default();
-    let text = |h: &mut Fnv| {
+    let mut h = key_hasher();
+    let text = |h: &mut KeyHasher| {
         node.text.font.hash(h);
         node.text.size.to_bits().hash(h);
         node.text.wrap.hash(h);

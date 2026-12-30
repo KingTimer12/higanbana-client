@@ -27,7 +27,7 @@ use crate::geometry::{Point, Rect, Size};
 use crate::layout::{LayoutEngine, ScrollOffsets, TextMeasurer};
 use crate::style::TextStyle;
 use node::{Node, OverlayRoot};
-use std::collections::HashMap;
+use crate::hash::FastMap;
 
 pub use overlay::place_overlay;
 
@@ -49,11 +49,11 @@ pub struct Tree<V> {
     /// Arraste do polegar de uma barra de rolagem em curso.
     pub(crate) scrollbar_drag: Option<scrollbar::Drag>,
     /// Rolagem horizontal dos campos de texto, por id.
-    pub(crate) field_scroll: HashMap<ElementId, f32>,
+    pub(crate) field_scroll: FastMap<ElementId, f32>,
     /// Rolagem (x, y) dos editores de código e o `epoch` do cursor já revelado.
-    pub(crate) code_scroll: HashMap<ElementId, (f32, f32, std::time::Instant)>,
+    pub(crate) code_scroll: FastMap<ElementId, (f32, f32, std::time::Instant)>,
     /// Rolagem suave dos editores de código (continua entre reconstruções).
-    pub(crate) code_anim: HashMap<ElementId, crate::code::ScrollAnim>,
+    pub(crate) code_anim: FastMap<ElementId, crate::code::ScrollAnim>,
     pub(crate) viewport: Size,
     /// Última posição do mouse (lógica), se dentro da janela.
     pub(crate) mouse: Option<Point>,
@@ -110,9 +110,9 @@ impl<V> Default for Tree<V> {
             offsets: ScrollOffsets::default(),
             offsets_x: ScrollOffsets::default(),
             scrollbar_drag: None,
-            field_scroll: HashMap::new(),
-            code_scroll: HashMap::new(),
-            code_anim: HashMap::new(),
+            field_scroll: FastMap::default(),
+            code_scroll: FastMap::default(),
+            code_anim: FastMap::default(),
             viewport: Size::default(),
             mouse: None,
             hovered: None,

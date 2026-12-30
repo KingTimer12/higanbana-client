@@ -3,7 +3,7 @@
 use super::node::{Node, NO_PARENT};
 use crate::cx::Read;
 use crate::element::ElementId;
-use std::collections::HashMap;
+use crate::hash::FastMap;
 use std::mem::ManuallyDrop;
 use std::ops::Range;
 use std::rc::Rc;
@@ -19,7 +19,7 @@ pub(crate) struct MemoEntry {
     pub nested: Rc<[ElementId]>,
 }
 
-pub(crate) type MemoTable = HashMap<ElementId, MemoEntry>;
+pub(crate) type MemoTable = FastMap<ElementId, MemoEntry>;
 
 /// O que `RenderCx::memo` manda para a árvore.
 pub(crate) struct MemoSpec {
@@ -119,7 +119,7 @@ pub(crate) struct MemoPass<V> {
 
 impl<V> MemoPass<V> {
     pub fn new(old: Vec<Node<V>>, old_table: Rc<MemoTable>) -> Self {
-        MemoPass { old: Salvage::new(old), old_table, table: MemoTable::new(), kept: Vec::new(), order: Vec::new() }
+        MemoPass { old: Salvage::new(old), old_table, table: MemoTable::default(), kept: Vec::new(), order: Vec::new() }
     }
 
     /// Marca para `keep`: quantos memos já entraram.
