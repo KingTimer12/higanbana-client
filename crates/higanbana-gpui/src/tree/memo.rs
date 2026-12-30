@@ -178,7 +178,8 @@ pub(crate) fn inherit<V>(nodes: &mut [Node<V>], range: Range<usize>, inherited: 
         let n = &mut nodes[i];
         n.text = text.refined(&own(n));
         n.disabled = dis || off(n);
-        n.shown_w = f32::NAN;
+        // O limite de linhas pode ter saído: o corte antigo não vale mais.
+        (n.shown, n.shown_w) = (None, f32::NAN);
     }
     true
 }

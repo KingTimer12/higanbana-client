@@ -232,3 +232,56 @@ fn sinais_ao_acaso_dao_o_mesmo_que_do_zero() {
         }
     }
 }
+
+/// Barra lateral de largura ligada a `side` e 25 cards que dividem a largura, dentro de contêineres
+/// sem tamanho próprio; um título segue `label`. Cada nível pergunta a mesma coisa de várias formas,
+/// e parte das respostas vale para qualquer largura.
+fn cards(label: &Signal<String>, side: &Signal<f32>) -> Element<V> {
+    let card = |i: usize| {
+        let title = if i == 12 { live_text(label, |v: &String| v.clone()) } else { text(format!("título do card número {i}")) };
+        let tags = div().gap(4.0).child(text(format!("tag {i}"))).child(text("outra tag"));
+        let words = div().flex_col().gap(2.0).child(title).child(tags).child(text("descrição que quebra conforme a largura do card"));
+        div().flex_col().flex_1().min_w(120.0).p(8.0).gap(4.0).child(div().h(80.0).w_full()).child(words)
+    };
+    let row = |r: usize| div().gap(8.0).children((0..5).map(|c| card(r * 5 + c)).collect::<Vec<_>>());
+    let mut e = div().flex_col().gap(8.0).children((0..5).map(row).collect::<Vec<_>>());
+    for d in 0..6 {
+        e = if d % 2 == 0 { div().flex_1().child(e) } else { div().flex_col().flex_1().child(e) };
+    }
+    let bar = div().flex_col().bind(side, |mut st, v: &f32| {
+        st.width = px(*v);
+        st
+    });
+    div().size_full().child(bar.child(text("menu"))).child(scroll("s").flex_col().flex_1().child(e))
+}
+
+/// Respostas de larguras que já passaram não podem encarecer as mudanças seguintes.
+#[test]
+fn depois_de_varias_larguras_mudar_um_texto_continua_barato() {
+    let (label, side) = (Signal::new(String::from("a")), Signal::new(80.0));
+    let mut t = build::<V>(cards(&label, &side), 2.0 * W, H);
+    let full = t.engine.computed();
+    let mut n = 0;
+    let mut change = |t: &mut Tree<V>| {
+        n += 1;
+        label.set(format!("texto {n}"));
+        t.run_motion(Instant::now(), &mut FakeMeasurer);
+        t.engine.computed()
+    };
+    let first = change(&mut t);
+    for i in 0..30 {
+        t.relayout(size(2.0 * W - 7.0 * i as f32, H), &mut FakeMeasurer);
+    }
+    let after_resize = change(&mut t);
+    for i in 0..30 {
+        side.set(80.0 + 5.0 * i as f32);
+        t.run_motion(Instant::now(), &mut FakeMeasurer);
+    }
+    let after_side = change(&mut t);
+    let mut fresh = build::<V>(cards(&label, &side), 2.0 * W - 7.0 * 29.0, H);
+    fresh.run_motion(Instant::now(), &mut FakeMeasurer);
+    assert_same(&t, &fresh, "mesmo estado");
+    let (most, fresh) = (t.engine.most_answers(), fresh.engine.most_answers());
+    assert!(after_resize <= first * 2 && after_side <= first * 2, "antes {first}, depois da janela {after_resize}, da lateral {after_side}, do zero {full}");
+    assert!(most <= fresh + 2, "{most} respostas num nó, do zero {fresh}");
+}

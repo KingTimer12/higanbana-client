@@ -302,3 +302,19 @@ fn igual_a_reconstrucao_completa_em_sequencias_aleatorias() {
         assert!(reused > 0, "semente {seed} não reaproveitou nada");
     }
 }
+
+#[test]
+fn memo_perde_as_reticencias_quando_o_pai_solta_o_limite_de_linhas() {
+    let mut w = Win::new();
+    let frase = "palavra palavra palavra palavra palavra palavra";
+    for clamp in [true, false] {
+        w.render(|cx| {
+            let caixa = div().w(80.0).flex_col();
+            let caixa = if clamp { caixa.line_clamp(1) } else { caixa };
+            caixa.child(cx.memo("m", 0, |_| div().w(80.0).child(text(frase))))
+        });
+        let i = w.tree.len() - 1;
+        assert_eq!(w.tree.text_shown(i).ends_with('…'), clamp, "{:?}", w.tree.text_shown(i));
+    }
+    assert_eq!(w.tree.text_shown(w.tree.len() - 1), frase);
+}

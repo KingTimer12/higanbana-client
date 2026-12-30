@@ -218,6 +218,12 @@ impl LayoutEngine {
     pub(crate) fn computed(&self) -> u32 {
         self.tree.computed
     }
+
+    /// O maior número de medidas guardadas num nó.
+    #[cfg(test)]
+    pub(crate) fn most_answers(&self) -> usize {
+        self.tree.most_answers()
+    }
 }
 
 /// A raiz sem tamanho explícito ocupa a viewport inteira.

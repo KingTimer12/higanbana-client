@@ -33,6 +33,10 @@ pub(super) struct FlatTree {
     /// Nós cujas respostas podem ter mudado (os filhos saem antes dos pais) e se foi um filho
     /// que mudou de resposta.
     dirty: BinaryHeap<(u32, bool)>,
+    /// Nós que perderam respostas: as dos filhos podem ter ficado sem uso.
+    loose: Vec<u32>,
+    /// O nó já está em `loose`?
+    is_loose: Vec<bool>,
     /// Nó que `replay` está refazendo: o layout dele é refeito por último de qualquer jeito.
     replaying: Option<u32>,
     /// Quantos nós o último layout calculou de fato.
@@ -61,6 +65,9 @@ impl FlatTree {
                 self.slots[k.new as usize + j] = std::mem::take(&mut old[k.old as usize + j]);
             }
         }
+        self.loose.clear();
+        self.is_loose.clear();
+        self.is_loose.resize(nodes.len(), false);
         self.dirty.clear();
         self.kids.clear();
         self.spans.clear();
@@ -69,12 +76,20 @@ impl FlatTree {
             self.kids.extend(children(nodes, i).map(NodeId::from));
             self.spans.push((start, self.kids.len() as u32));
         }
+        for k in kept {
+            // Os bits anotados na raiz do trecho eram do pai antigo.
+            self.slots[k.new as usize].answers.release(!0);
+            let parent = nodes[k.new as usize].parent;
+            if parent != NO_PARENT {
+                self.loosen(parent as usize);
+            }
+        }
     }
 
     /// Troca o estilo. O pai lê o estilo do filho, então é ele quem tem de responder de novo.
     pub fn set_style(&mut self, i: usize, style: Style, parent: Option<usize>) {
         self.slots[i].style = style;
-        self.slots[i].answers.clear();
+        self.forget(i);
         self.dirty.extend(parent.map(|p| (p as u32, false)));
     }
 
@@ -84,6 +99,48 @@ impl FlatTree {
             self.slots[i].content = key;
             self.dirty.push((i as u32, false));
         }
+    }
+
+    /// Esquece as respostas de `i`. As dos filhos continuam à mão até `collect`.
+    fn forget(&mut self, i: usize) {
+        if !self.slots[i].answers.is_empty() {
+            self.slots[i].answers.clear();
+            self.release(i, !0);
+        }
+    }
+
+    /// As respostas `bits` de `i` saíram: avisa os filhos.
+    fn release(&mut self, i: usize, bits: u32) {
+        if bits == 0 || self.kids(i).is_empty() {
+            return;
+        }
+        for k in self.kids(i) {
+            self.slots[usize::from(self.kids[k])].answers.release(bits);
+        }
+        self.loosen(i);
+    }
+
+    fn loosen(&mut self, i: usize) {
+        if !std::mem::replace(&mut self.is_loose[i], true) {
+            self.loose.push(i as u32);
+        }
+    }
+
+    /// Solta as respostas que ninguém mais usa, descendo enquanto houver.
+    fn collect(&mut self) {
+        while let Some(i) = self.loose.pop() {
+            self.is_loose[i as usize] = false;
+            for k in self.kids(i as usize) {
+                let c = usize::from(self.kids[k]);
+                let bits = self.slots[c].answers.drop_unused();
+                self.release(c, bits);
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub fn most_answers(&self) -> usize {
+        self.slots.iter().map(|s| s.answers.len()).max().unwrap_or(0)
     }
 
     fn kids(&self, i: usize) -> std::ops::Range<usize> {
@@ -103,7 +160,11 @@ pub(super) struct Pass<'a, V> {
 impl<V> Pass<'_, V> {
     /// Calcula a partir da raiz `root` (o que não mudou sai pronto).
     pub fn run(&mut self, root: usize, space: Size<AvailableSpace>) {
+        self.tree.slots[root].answers.release(!0);
         compute_root_layout(self, NodeId::from(root), space);
+        let bits = self.tree.slots[root].answers.drop_unused();
+        self.tree.release(root, bits);
+        self.tree.collect();
     }
 
     /// Resolve os nós sujos de baixo para cima, parando onde a resposta continua a mesma.
@@ -139,38 +200,40 @@ impl<V> Pass<'_, V> {
         for (i, _) in dirty.drain() {
             let mut at = i;
             while at != NO_PARENT {
-                self.tree.slots[at as usize].answers.clear();
+                self.tree.forget(at as usize);
                 at = self.nodes[at as usize].parent;
             }
         }
         self.tree.dirty = dirty;
     }
 
+    /// Bit da resposta do pai que está perguntando a `id` (raízes: qualquer um serve).
+    fn asker(&self, id: NodeId) -> u32 {
+        match self.nodes[usize::from(id)].parent {
+            NO_PARENT => 1,
+            p => self.tree.slots[p as usize].answers.asking,
+        }
+    }
+
     /// Faz de novo as perguntas já respondidas por `i`. Alguma resposta mudou?
     fn replay(&mut self, i: usize) -> bool {
-        let kids = self.tree.kids(i);
-        for k in kids.clone() {
-            let c = usize::from(self.tree.kids[k]);
-            self.tree.slots[c].answers.begin_use();
-        }
+        self.tree.release(i, !0);
         let old = self.tree.slots[i].answers.take();
         self.tree.replaying = Some(i as u32);
         let mut changed = old.lost;
-        for (input, size) in &old.sizes {
+        for (input, size, users) in &old.sizes {
             changed |= self.compute_child_layout(NodeId::from(i), *input).size != *size;
+            self.tree.slots[i].answers.get(input, *users);
         }
         // Por último: é o layout que fica escrito nos filhos.
-        if let Some((input, output)) = &old.layout {
-            let new = self.compute_child_layout(NodeId::from(i), *input);
+        if let Some((input, output, users)) = old.layout {
+            let new = self.compute_child_layout(NodeId::from(i), input);
+            self.tree.slots[i].answers.get(&input, users);
             // Quem escreve o layout do nó é o pai, que pode nem ser refeito.
             self.tree.slots[i].layout.scrollable_overflow_rect = new.scrollable_overflow_rect;
-            changed |= seen_by_parent(new) != seen_by_parent(output.clone());
+            changed |= seen_by_parent(new) != seen_by_parent(output);
         }
         self.tree.replaying = None;
-        for k in kids {
-            let c = usize::from(self.tree.kids[k]);
-            self.tree.slots[c].answers.end_use();
-        }
         changed
     }
 }
@@ -224,6 +287,8 @@ impl<V> LayoutPartialTree for Pass<'_, V> {
         compute_cached_layout(self, id, input, |pass, id, input| {
             pass.tree.computed += 1;
             let i = usize::from(id);
+            let evicted = pass.tree.slots[i].answers.open(&input);
+            pass.tree.release(i, evicted);
             let mut output = if pass.tree.style(i).display == Display::None {
                 compute_hidden_layout(pass, id)
             } else if pass.child_count(id) > 0 {
@@ -245,23 +310,27 @@ impl<V> LayoutPartialTree for Pass<'_, V> {
 
 impl<V> CacheTree for Pass<'_, V> {
     fn cache_get(&mut self, id: NodeId, input: &LayoutInput) -> Option<LayoutOutput> {
-        self.tree.slots[usize::from(id)].answers.get(input)
+        let user = self.asker(id);
+        self.tree.slots[usize::from(id)].answers.get(input, user)
     }
 
     fn cache_store(&mut self, id: NodeId, input: &LayoutInput, output: LayoutOutput) {
+        let (i, user) = (usize::from(id), self.asker(id));
+        let (replaced, left) = self.tree.slots[i].answers.store(input, output, user);
+        self.tree.release(i, left);
         // O taffy faz layouts provisórios só para achar a linha de base (`items_baseline`), às vezes
         // no meio de uma medida. Os filhos ficam com o provisório: o layout guardado dos ancestrais
         // já não descreve o que está escrito e tem de ser refeito.
-        if self.tree.slots[usize::from(id)].answers.store(input, output) {
-            let mut at = self.nodes[usize::from(id)].parent;
-            while at != NO_PARENT && self.tree.replaying != Some(at) && self.tree.slots[at as usize].answers.drop_layout() {
-                at = self.nodes[at as usize].parent;
-            }
+        let mut at = if replaced { self.nodes[i].parent } else { NO_PARENT };
+        while at != NO_PARENT && self.tree.replaying != Some(at) {
+            let Some(bit) = self.tree.slots[at as usize].answers.drop_layout() else { break };
+            self.tree.release(at as usize, bit);
+            at = self.nodes[at as usize].parent;
         }
     }
 
     fn cache_clear(&mut self, id: NodeId) {
-        self.tree.slots[usize::from(id)].answers.clear();
+        self.tree.forget(id.into());
     }
 }
 
