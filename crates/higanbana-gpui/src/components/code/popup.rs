@@ -123,6 +123,8 @@ where
         .child(if st.completion_loading() { text(labels().loading) } else { text("") })
         .child(text(labels().completion_hint));
     let card = div()
+        // Clicar na lista não tira o foco do editor (ela fecha sem ele).
+        .keep_focus()
         .w(width)
         .flex_col()
         .p(4.0)

@@ -9,7 +9,7 @@ use crate::gfx::CursorStyle;
 use crate::rich::layout::FlowSettings;
 use crate::rich::{Doc, FlowView, RichTextState};
 use crate::style::{Overflow, Styled};
-use crate::text_input::SystemClipboard;
+use crate::cx::services::AppClipboard;
 use crate::theme::Theme;
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -165,7 +165,7 @@ pub(crate) fn attach_flow<V: 'static>(e: Element<V>, lens: impl Fn(&mut V) -> &m
             s.set_max_chars(h1.max_chars);
         }
         let before = s.version();
-        if s.handle_key(ev, &mut SystemClipboard, rich).handled() {
+        if s.handle_key(ev, &mut AppClipboard, rich).handled() {
             let after = s.version();
             cx.stop_propagation();
             cx.notify();

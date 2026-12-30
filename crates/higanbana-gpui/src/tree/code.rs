@@ -63,8 +63,8 @@ impl<V> Tree<V> {
 
     /// Limita a rolagem de cada editor e, quando o cursor mudou (texto, teclas, clique),
     /// rola o mínimo para ele ficar à vista. A rolagem persiste pelo id.
-    pub(crate) fn scroll_code(&mut self) {
-        for n in &mut self.nodes {
+    pub(crate) fn scroll_code(&mut self, range: std::ops::Range<usize>) {
+        for n in &mut self.nodes[range] {
             let NodeKind::Code(c) = &mut n.kind else { continue };
             let k = n.paint_scale.max(1e-6);
             let edge = if c.gutter_w > 0.0 { n.content.origin.x + k * c.gutter_w } else { f32::NEG_INFINITY };

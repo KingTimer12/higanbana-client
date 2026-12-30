@@ -209,6 +209,8 @@ pub struct CodeEditorState {
     pub(crate) popup: Option<Popup>,
     /// Pedido de `refresh_completion` esperando o próximo render.
     pub(crate) refresh: Cell<bool>,
+    /// O editor tinha o foco no último render (perdê-lo fecha a lista).
+    pub(crate) had_focus: Cell<bool>,
     pub(crate) hover: Option<HoverCard>,
     /// Posição (byte) sob o mouse esperando o atraso da dica.
     pub(crate) hover_probe: Option<usize>,
@@ -252,6 +254,7 @@ impl CodeEditorState {
             snippet: None,
             popup: None,
             refresh: Cell::new(false),
+            had_focus: Cell::new(false),
             hover: None,
             hover_probe: None,
             signature: None,

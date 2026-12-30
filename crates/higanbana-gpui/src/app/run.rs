@@ -54,6 +54,8 @@ pub(super) struct Runner<'c, V> {
     pub blink: Option<Instant>,
     /// Próximo quadro de shader animado (só repinta: o `time` sai na pintura).
     pub repaint: Option<Instant>,
+    /// Arraste de seleção parado fora do editor.
+    pub drag_repeat: crate::input::DragRepeat,
     /// Maximizada/fullscreen/foco (para a `TitleBar`).
     pub window_state: WindowState,
     /// Últimas regiões publicadas (só republica se mudarem).
@@ -125,6 +127,7 @@ pub(super) fn run<V: View>(mut app: App, options: WindowOptions, view: V) -> Res
         wake: None,
         blink: None,
         repaint: None,
+        drag_repeat: Default::default(),
         window_state: WindowState::default(),
         regions: Vec::new(),
         text_secret: false,

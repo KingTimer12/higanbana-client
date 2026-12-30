@@ -3,7 +3,7 @@
 //! par de parênteses, busca/substituição e atalhos. Tudo configurável.
 //!
 //! Além do teclado do `code_view`: Ctrl+Espaço (lista), Ctrl+F / Ctrl+H (busca),
-//! F3 / Shift+F3 (próxima/anterior), Ctrl+G (ir para linha), Ctrl+D (seleciona a
+//! F3 / Shift+F3 ou, no campo, Enter / Shift+Enter (próxima/anterior), Ctrl+G (ir para linha), Ctrl+D (seleciona a
 //! palavra, depois a próxima ocorrência), Shift+Alt+F (`formatter`), Ctrl+= / Ctrl+- /
 //! Ctrl+0 (zoom). Clique no gutter seleciona a linha; arrastar nele, várias.
 //!
@@ -23,6 +23,8 @@ mod popup;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_input;
 
 pub use popup::default_kind_style;
 
@@ -475,6 +477,13 @@ where
             .rulers(self.rulers)
             .line_height(self.line_height)
             .code_padding(self.padding);
+        let focused = cx.is_focused(self.id);
+        // Sem o foco a lista não recebe teclas: fecha junto com ele.
+        let lost_focus = st.had_focus.replace(focused) && !focused;
+        if lost_focus && st.completion_open() {
+            let lens = sh.lens.clone();
+            cx.defer(move |v: &mut V, _| lens(v).close_completion());
+        }
         let smooth = self.smooth && !cx.reduce_motion();
         let view = if smooth {
             let (line, col) = caret_cell(st);
@@ -485,7 +494,6 @@ where
             view
         };
         let view = attach(view, sh.clone());
-        let focused = cx.is_focused(self.id);
         let ring = t.ring;
         let mut root = div()
             .flex_col()
@@ -502,7 +510,8 @@ where
             root = root.child(goto_bar::goto_bar(cx, st, &sh));
         }
         root = root.child(view);
-        if let Some(list) = popup::completion_list(cx, st, &sh, &colors, &self.kind_style, self.popup_width) {
+        if !lost_focus
+            && let Some(list) = popup::completion_list(cx, st, &sh, &colors, &self.kind_style, self.popup_width) {
             root = root.child(list);
         }
         if let Some(card) = popup::hover_card(cx, st, self.id) {

@@ -6,7 +6,8 @@ use crate::code::{CodeEditorState, CompletionItem, CompletionRequest, Completion
 use crate::cx::EventCx;
 use crate::element::{Element, ElementId, PointerEvent, DEFAULT_PAGE};
 use crate::input::{Key, KeyEvent};
-use crate::text_input::{InputOutcome, SystemClipboard};
+use crate::cx::services::AppClipboard;
+use crate::text_input::InputOutcome;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -21,6 +22,15 @@ pub(crate) type ChangeFn<V> = Rc<dyn Fn(&mut V, &mut EventCx)>;
 pub(crate) type AcceptFn<V> = Rc<dyn Fn(&mut V, &CompletionItem, &mut EventCx)>;
 pub(crate) type KeyFn<V> = Rc<dyn Fn(&mut V, &KeyEvent, &mut EventCx) -> bool>;
 pub(crate) type FormatFn<V> = Rc<dyn Fn(&V, &str) -> Option<String>>;
+
+/// O que mudou o texto; decide se a lista abre, atualiza ou fecha.
+#[derive(Clone, Copy, PartialEq)]
+enum Edit {
+    Typed(char),
+    /// Backspace ou colar: vale como digitar a palavra que ficou antes do cursor.
+    Rewrote,
+    Other,
+}
 
 /// VK de `=`/`+` e `-` (OEM) e do `+`/`-` do teclado numérico.
 const VK_PLUS: [u32; 2] = [0xBB, 0x6B];
@@ -97,27 +107,25 @@ where
         (self.lens)(v).signature = sig;
     }
 
-    /// Depois de o texto mudar: avisa o app e decide a lista (`typed` = caractere digitado).
-    fn edited(&self, v: &mut V, typed: Option<char>, cx: &mut EventCx) {
+    /// Depois de o texto mudar: avisa o app e decide a lista.
+    fn edited(&self, v: &mut V, edit: Edit, cx: &mut EventCx) {
         let st = (self.lens)(v);
         st.hover = None;
+        st.hover_probe = None;
         st.check_snippet();
         let open = st.completion_open();
-        let word = |c: char| st.highlighter().word_char(c);
-        let trigger = match typed {
-            Some(c) if word(c) => Some(CompletionTrigger::Typed(c)),
-            Some(c) if self.triggers.contains(&c) => Some(CompletionTrigger::Typed(c)),
-            Some(_) => {
-                st.close_completion();
-                None
-            }
-            // Apagar: atualiza a lista aberta, fecha se o trecho dela sumiu.
-            None if open && st.completion_anchor().is_some_and(|a| a <= st.caret()) => Some(CompletionTrigger::Refresh),
-            None => {
-                st.close_completion();
-                None
-            }
+        let opens = |c: &char| st.highlighter().word_char(*c) || self.triggers.contains(c);
+        // Apagar: atualiza a lista aberta enquanto o trecho dela existe.
+        let refresh = open && st.completion_anchor().is_some_and(|a| a <= st.caret());
+        let trigger = match edit {
+            Edit::Typed(c) => Some(c).filter(opens).map(CompletionTrigger::Typed),
+            _ if refresh => Some(CompletionTrigger::Refresh),
+            Edit::Rewrote => st.text()[..st.caret()].chars().next_back().filter(opens).map(CompletionTrigger::Typed),
+            Edit::Other => None,
         };
+        if trigger.is_none() {
+            st.close_completion();
+        }
         if let Some(t) = trigger {
             let t = if open { CompletionTrigger::Refresh } else { t };
             self.request(v, t);
@@ -134,6 +142,7 @@ where
         st.close_completion();
         st.check_snippet();
         st.hover = None;
+        st.hover_probe = None;
         self.signature(v);
     }
 
@@ -168,6 +177,8 @@ where
             Key::PageDown => st.completion_move(8),
             Key::PageUp => st.completion_move(-8),
             Key::Escape => st.close_completion(),
+            // No snippet, Tab é a próxima parada (`key`); Enter aceita.
+            Key::Tab if st.in_snippet() => return false,
             Key::Enter | Key::Tab if !ev.mods.shift && st.completion_selected().is_some() => self.accept(v, cx),
             _ => return false,
         }
@@ -180,7 +191,7 @@ where
         let snap = (self.lens)(v).snapshot();
         let new = f(v, snap.text());
         if (self.lens)(v).format_with(|_| new) {
-            self.edited(v, None, cx);
+            self.edited(v, Edit::Other, cx);
         }
         true
     }
@@ -200,6 +211,8 @@ where
         match ev.key {
             Key::Tab if !ctrl && !alt && !shift && st.in_snippet() => {
                 st.next_snippet_stop();
+                st.close_completion();
+                self.signature(v);
                 return true;
             }
             Key::Escape if !ctrl && !alt => {
@@ -269,9 +282,9 @@ where
                 return true;
             }
         }
-        let out = (self.lens)(v).handle_key(ev, &mut SystemClipboard, self.page);
+        let out = (self.lens)(v).handle_key(ev, &mut AppClipboard, self.page);
         match out {
-            InputOutcome::Edited => self.edited(v, None, cx),
+            InputOutcome::Edited => self.edited(v, if ev.key == Key::Backspace || ev.command('v') { Edit::Rewrote } else { Edit::Other }, cx),
             InputOutcome::Moved => self.moved(v),
             InputOutcome::Ignored => return false,
         }
@@ -283,7 +296,7 @@ where
             return true;
         }
         match (self.lens)(v).handle_char(c) {
-            InputOutcome::Edited => self.edited(v, Some(c), cx),
+            InputOutcome::Edited => self.edited(v, Edit::Typed(c), cx),
             InputOutcome::Moved => self.moved(v),
             InputOutcome::Ignored => return false,
         }
@@ -314,7 +327,7 @@ where
             st.hover_probe = None;
             let text = st.snapshot();
             // No fim da linha (mouse depois do texto) não há palavra.
-            if text.text()[i..].starts_with('\n') || i >= text.text().len() {
+            if text.text().get(i..).is_none_or(|s| s.is_empty() || s.starts_with('\n')) {
                 return;
             }
             let info = me.hooks.hover.as_ref().and_then(|f| f(v, text.text(), i));

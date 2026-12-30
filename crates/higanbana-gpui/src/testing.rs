@@ -96,6 +96,7 @@ pub struct Headless<V> {
     timers: Timers,
     tasks: Tasks,
     scrolls: Vec<ScrollRequest>,
+    drag_repeat: crate::input::DragRepeat,
     now: Instant,
     /// Quando o app pediu para ser reconstruído sem evento.
     wake: Option<Instant>,
@@ -127,6 +128,7 @@ impl<V: 'static> Headless<V> {
             timers: Timers::default(),
             tasks: Tasks::default(),
             scrolls: Vec::new(),
+            drag_repeat: Default::default(),
             now: Instant::now(),
             wake: None,
             dirty: true,
@@ -254,11 +256,15 @@ impl<V: 'static> Headless<V> {
     pub fn advance(&mut self, view: &mut V, by: Duration) {
         let end = self.now + by;
         self.settle(view);
-        while let Some(at) = [self.timers.next_deadline(), self.wake].into_iter().flatten().min().filter(|t| *t <= end) {
+        self.drag_repeat.poll(&self.tree, self.now);
+        while let Some(at) = [self.timers.next_deadline(), self.wake, self.drag_repeat.deadline()].into_iter().flatten().min().filter(|t| *t <= end) {
             self.now = self.now.max(at);
             let _s = install(self.services.clone());
             if let Some(cx) = self.timers.fire_due(self.now, view) {
                 self.apply(cx);
+            }
+            if let Some(p) = self.drag_repeat.poll(&self.tree, self.now) {
+                self.dispatch(view, |t, v, cx| t.pointer_move(p, Modifiers::default(), v, cx));
             }
             self.settle(view);
         }

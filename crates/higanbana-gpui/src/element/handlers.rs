@@ -59,6 +59,8 @@ pub type HoverStyle = StyleFn;
 /// Foco, teclado, ponteiro e estados. Só existe em elementos que usam algum.
 pub(crate) struct Interactivity<V> {
     pub focusable: bool,
+    /// Clique aqui não mexe no foco.
+    pub keep_focus: bool,
     pub focus_style: Option<StyleFn>,
     pub disabled: bool,
     pub disabled_style: Option<StyleFn>,
@@ -89,6 +91,7 @@ impl<V> Default for Interactivity<V> {
     fn default() -> Self {
         Self {
             focusable: false,
+            keep_focus: false,
             focus_style: None,
             disabled: false,
             disabled_style: None,

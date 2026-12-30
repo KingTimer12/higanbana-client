@@ -106,7 +106,7 @@ impl<V: View> Runner<'_, V> {
 
     /// Próximo instante em que o laço precisa acordar sem evento (`None` = dormir).
     pub(super) fn deadline(&self) -> Option<Instant> {
-        [self.timers.next_deadline(), self.wake, self.blink, self.repaint].into_iter().flatten().min()
+        [self.timers.next_deadline(), self.wake, self.blink, self.repaint, self.drag_repeat.deadline()].into_iter().flatten().min()
     }
 
     /// Próximo quadro dos movimentos resolvidos na pintura (só repinta).
@@ -143,6 +143,15 @@ impl<V: View> Runner<'_, V> {
             && !self.apply(cx) {
                 return false;
             }
+        if let Some(p) = self.drag_repeat.poll(&self.tree, now) {
+            let mut cx = EventCx::default();
+            if self.tree.pointer_move(p, Default::default(), &mut self.view, &mut cx) {
+                self.mark(Dirty::Repaint);
+            }
+            if !self.apply(cx) {
+                return false;
+            }
+        }
         if self.wake.is_some_and(|w| w <= now) {
             self.wake = None;
             self.mark(Dirty::Rebuild);

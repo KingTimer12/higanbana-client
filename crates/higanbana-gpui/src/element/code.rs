@@ -6,7 +6,7 @@ use crate::code::{CodeEditorState, Snapshot, SyntaxTheme};
 use crate::color::Color;
 use crate::gfx::CursorStyle;
 use crate::style::{Overflow, Styled};
-use crate::text_input::SystemClipboard;
+use crate::cx::services::AppClipboard;
 use crate::theme::Theme;
 use std::borrow::Cow;
 use std::cell::Cell;
@@ -165,7 +165,7 @@ pub fn code_view<V: 'static>(
     e.track_focus(id)
         .cursor(CursorStyle::Text)
         .on_key_down(move |v, ev, cx| {
-            if l1(v).handle_key(ev, &mut SystemClipboard, DEFAULT_PAGE).handled() {
+            if l1(v).handle_key(ev, &mut AppClipboard, DEFAULT_PAGE).handled() {
                 cx.stop_propagation();
                 cx.notify();
             }

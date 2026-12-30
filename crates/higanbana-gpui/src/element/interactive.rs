@@ -22,6 +22,13 @@ impl<V> Element<V> {
         self.id(id).focusable()
     }
 
+    /// Clique aqui dentro não mexe no foco: quem o tinha (o editor dono de uma lista flutuante,
+    /// uma barra de formatação) continua com ele. Um filho focável ainda recebe o foco.
+    pub fn keep_focus(mut self) -> Self {
+        self.interact().keep_focus = true;
+        self
+    }
+
     /// Estilo aplicado enquanto o elemento tem foco (sem relayout).
     pub fn focus(mut self, f: impl Fn(Style) -> Style + 'static) -> Self {
         self.interact().focus_style = Some(Box::new(f));

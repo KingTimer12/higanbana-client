@@ -5,10 +5,11 @@ use crate::code::CodeEditorState;
 use crate::components::basic::{Button, Component};
 use crate::components::form::Input;
 use crate::components::shared::{ComponentSize, Variant};
-use crate::cx::RenderCx;
+use crate::cx::{EventCx, RenderCx};
 use crate::element::{div, text, Element, ElementId};
-use crate::input::Key;
+use crate::input::{Key, KeyEvent};
 use crate::style::Styled;
+use std::cell::Cell;
 use std::rc::Rc;
 
 /// Botão que fica destacado quando ligado.
@@ -31,6 +32,9 @@ where
         (n, None) => (labels().found)(n),
     };
     let lens = sh.lens.clone();
+    // Shift+Enter busca para trás: o gancho vê a tecla logo antes do `on_submit`.
+    let back = Rc::new(Cell::new(false));
+    let shift = back.clone();
     let (l1, l2, l3, l4, l5, l6, l7, l8, l9) =
         (lens.clone(), lens.clone(), lens.clone(), lens.clone(), lens.clone(), lens.clone(), lens.clone(), lens.clone(), lens.clone());
     let query = Input::new(sh.find_id, &f.query, move |v: &mut V| &mut l1(v).find_mut().query)
@@ -38,8 +42,9 @@ where
         .width(220.0)
         .height(28.0)
         .on_change(move |v, _, _| l2(v).find_changed())
+        .on_key_hook(Rc::new(move |_: &mut V, ev: &KeyEvent, _: &mut EventCx| shift.set(ev.mods.shift)))
         .on_submit(move |v, _, cx| {
-            l3(v).find_step(1);
+            l3(v).find_step(if back.get() { -1 } else { 1 });
             cx.notify();
         })
         .render(cx);
@@ -111,7 +116,7 @@ where
         });
         bar = bar.child(div().flex_row().items_center().gap(4.0).child(input).child(one.render(cx)).child(all.render(cx)));
     }
-    // Esc fecha e devolve o foco ao editor; F3/Shift+F3 navegam.
+    // Esc fecha e devolve o foco ao editor; F3/Shift+F3 navegam, como Enter/Shift+Enter no campo.
     let (k1, k2) = (lens.clone(), lens);
     bar.on_key_down(move |v, ev, cx| {
         if ev.key == Key::Escape {

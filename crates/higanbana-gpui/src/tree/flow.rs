@@ -74,8 +74,8 @@ impl<V> Tree<V> {
 
     /// Limita a rolagem e, quando o cursor mudou, rola o mínimo para ele aparecer.
     /// Publica o layout para as teclas (↑/↓ pelas linhas visuais) e o mouse.
-    pub(crate) fn scroll_flows(&mut self) {
-        for n in &mut self.nodes {
+    pub(crate) fn scroll_flows(&mut self, range: std::ops::Range<usize>) {
+        for n in &mut self.nodes[range] {
             let NodeKind::Flow(f) = &mut n.kind else { continue };
             let Some(l) = f.layout.clone() else { continue };
             let k = n.paint_scale.max(1e-6);
