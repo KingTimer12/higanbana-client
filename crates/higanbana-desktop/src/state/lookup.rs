@@ -24,7 +24,7 @@ const LOOKUP_RETRY_MAX: u32 = 5;
 const LOOKUP_COOLDOWN: Duration = Duration::from_secs(30);
 
 /// `None` = ainda buscando; `Some(None)` = sem correspondência.
-type Answer = Option<Option<Arc<MediaSummary>>>;
+pub type Answer = Option<Option<Arc<MediaSummary>>>;
 type Key = (MediaType, String);
 
 /// Respostas por tipo de mídia (consulta por `&str` sem montar chave a cada card).

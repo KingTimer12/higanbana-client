@@ -19,7 +19,7 @@ struct ShadeInput {
     px: vec2<f32>,     // posição em pixels dentro do retângulo
     size: vec2<f32>,   // tamanho do retângulo em pixels
     screen: vec2<f32>, // posição em pixels na janela
-    time: f32,         // segundos desde a criação do Shader
+    time: f32,         // segundos desde a criação do Shader (0 sem `animated(true)`)
     scale: f32,        // DPI
     radius: vec4<f32>, // cantos tl, tr, br, bl em pixels
 }

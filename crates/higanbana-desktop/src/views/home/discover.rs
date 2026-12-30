@@ -6,7 +6,7 @@ use higanbana_gpui::prelude::*;
 use higanbana_gpui::ElementId;
 
 use super::eyebrow;
-use crate::motion::{ease_out_cubic, rise, RISE_DISTANCE};
+use crate::motion::{rise, transition, QUICK};
 use crate::root::Higanbana;
 use crate::ui::cover::{poster, PosterProps};
 use crate::ui::empty_state;
@@ -59,15 +59,14 @@ pub fn block(v: &mut Higanbana, cx: &mut RenderCx<'_, Higanbana>) -> Element<Hig
         let mut cards = Vec::with_capacity(items.len());
         for (i, (m, path)) in items.iter().enumerate() {
             let id = ElementId::from(("descobrir", m.summary.id as usize ^ (active << 40)));
-            let lift = ease_out_cubic(crate::ui::hover::amount(cx, id));
-            let enter = rise(cx, ("descobrir-entra", m.summary.id as usize ^ (active << 40)), i);
             let props = PosterProps { id, name: m.summary.title(), media: Some(std::sync::Arc::new(m.summary.clone())), loading: false, width: POSTER, badge: false, dimmed: false, meta: None };
             let target = path.clone();
             let card = poster(v, cx, props).on_click(move |v: &mut Higanbana, _, cx| {
                 v.state.go(target.clone());
                 cx.notify();
             });
-            cards.push(div().pt(8.0).opacity(enter).translate_y(RISE_DISTANCE * (1.0 - enter) - 6.0 * lift).child(card));
+            let lifted = div().id(("descobrir-entra", m.summary.id as usize ^ (active << 40))).pt(8.0).child(card);
+            cards.push(rise(lifted.hover(|s| s.translate_y(-6.0)).hover_transition(transition(QUICK)), i));
         }
         let ui = v.pages.home();
         if ui.disc.len() != cards.len() {

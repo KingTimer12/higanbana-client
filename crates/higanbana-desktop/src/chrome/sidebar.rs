@@ -57,9 +57,21 @@ fn footer(v: &mut Higanbana, cx: &mut RenderCx<'_, Higanbana>, collapsed: bool) 
     div().w_full().p(8.0).items_center().gap(8.0).child(face).child(info).child(settings).child(logout)
 }
 
+/// A barra só é montada de novo quando muda algo que ela mostra.
 pub fn sidebar(v: &mut Higanbana, cx: &mut RenderCx<'_, Higanbana>) -> Element<Higanbana> {
-    let collapsed = v.state.sidebar_collapsed();
-    v.side.collapsed = collapsed;
+    v.side.collapsed = v.state.sidebar_collapsed();
+    let user = v.state.user.as_ref().map(|u| (u.name.clone(), u.avatar.clone()));
+    let photo = user.as_ref().and_then(|u| u.1.as_deref()).and_then(|url| match v.state.image(url) {
+        Img::Ready(src) => Some(src.id()),
+        _ => None,
+    });
+    let tips = (v.tips.seen(&["dica-settings", "dica-logout"]), v.side.tips_key());
+    let key = memo_key(&(v.side.collapsed, v.state.path(), &v.state.sections, user, photo, tips));
+    cx.memo("barra-lateral", key, |cx| build(v, cx))
+}
+
+fn build(v: &mut Higanbana, cx: &mut RenderCx<'_, Higanbana>) -> Element<Higanbana> {
+    let collapsed = v.side.collapsed;
     // `raw:Animes/...` continua dentro da seção Animes.
     let raw = raw_path("");
     let full = v.state.path().to_owned();

@@ -8,7 +8,7 @@
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use higanbana_gpui::{Easing, Transition};
+use higanbana_gpui::{Easing, Element, Enter, Transition};
 
 /// Entrada de superfícies pequenas (painéis, cartões, imagens).
 pub const QUICK: Duration = Duration::from_millis(160);
@@ -56,11 +56,16 @@ pub fn rise_progress(elapsed: Duration, delay: Duration) -> f32 {
     ease_out_cubic(elapsed.saturating_sub(delay).as_secs_f32() / RISE.as_secs_f32())
 }
 
-/// Entrada em cascata do item `index` (0→1 em `RISE`, esperando `stagger_delay`).
-/// Use como opacidade e `top(RISE_DISTANCE * (1 - t))`.
-pub fn rise<V: 'static>(cx: &mut higanbana_gpui::RenderCx<'_, V>, key: impl Into<higanbana_gpui::ElementId>, index: usize) -> f32 {
+/// Entrada em cascata do item `index`: sobe `RISE_DISTANCE` e aparece em `RISE`, esperando
+/// `stagger_delay`. Só na pintura. O elemento precisa de `.id(..)`.
+pub fn rise<V>(e: Element<V>, index: usize) -> Element<V> {
     let t = transition(RISE).delay(if animations_enabled() { stagger_delay(index).as_millis() as u64 } else { 0 });
-    cx.animate_from(key, 0.0, 1.0, t)
+    e.enter(Enter::from(0.0, RISE_DISTANCE), t)
+}
+
+/// Aparece em `duration`, uma vez. O elemento precisa de `.id(..)`.
+pub fn fade_in<V>(e: Element<V>, duration: Duration) -> Element<V> {
+    e.enter(Enter::fade(), transition(duration))
 }
 
 /// "Mostrar animações no Windows" (Acessibilidade › Efeitos visuais) ou o inverso de

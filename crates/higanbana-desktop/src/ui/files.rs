@@ -93,7 +93,7 @@ impl FileRows {
         let r = t.radius_lg;
         let radius = Corners { top_left: if i == 0 { r } else { 0.0 }, top_right: if i == 0 { r } else { 0.0 }, bottom_left: if i + 1 == n { r } else { 0.0 }, bottom_right: if i + 1 == n { r } else { 0.0 } };
         let id = ElementId::from(("linha", f.name.as_str()));
-        let bg = hover::layer(hover::amount(cx, id), radius, Some(t.list_hover), None);
+        let bg = hover::layer(id, radius, Some(t.list_hover), None);
         let mut row = div().relative().items_center().gap(12.0).px(12.0).py(10.0).child(bg);
         if fixed {
             row = row.h(if f.is_directory { DIR_ROW } else { FILE_ROW });
@@ -112,7 +112,7 @@ impl FileRows {
                     v.state.go(target.clone());
                     cx.notify();
                 });
-            return hover::track(row, id);
+            return row.id(id);
         }
         let ep = parse_episode(&f.name);
         let label = match (&ep.number, &self.shared) {
@@ -165,7 +165,7 @@ impl FileRows {
         }
         let dl = download_button(v, cx, ("baixar", f.name.as_str()), &path);
         row = row.child(div().w(80.0).flex_shrink_0().justify_end().child(dl));
-        hover::track(row, id)
+        row.id(id)
     }
 }
 

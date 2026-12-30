@@ -47,7 +47,7 @@ pub fn version_card(cx: &mut RenderCx<'_, Higanbana>, id: impl Into<ElementId>, 
         .child(row);
     card = if selected { card.border(1.0, t.primary).bg(t.primary.fade(0.1)) } else { card.border(1.0, t.border).bg(t.muted) };
     if !selected {
-        card = card.child(hover::layer(hover::amount(cx, id), Corners::all(t.radius_lg), None, Some(t.ring)));
+        card = card.child(hover::layer(id, Corners::all(t.radius_lg), None, Some(t.ring)));
     }
-    hover::track(card, id)
+    card.id(id)
 }

@@ -14,7 +14,7 @@ use super::shapes::{bubble, cut_triangle, lerp, petal_corners, strip_fractions, 
 use super::still::{bleed, still};
 use super::Item;
 use crate::chrome::tip;
-use crate::motion::{ease_out_back, ease_out_cubic, rise, transition, RISE_DISTANCE};
+use crate::motion::{ease_out_back, ease_out_cubic, rise, transition};
 use crate::root::Higanbana;
 use crate::theme::{media_track, primary_ink};
 use crate::ui::download::download_button;
@@ -147,9 +147,7 @@ pub fn grid_card(v: &mut Higanbana, cx: &mut RenderCx<'_, Higanbana>, it: &Item,
     if any {
         card = card.child(meta);
     }
-    let k = rise(cx, ("ep-entra-grade", it.path.as_str()), i);
-    let card = card.opacity(k).translate_y(RISE_DISTANCE * (1.0 - k));
-    let card = hover::track(card, id);
+    let card = rise(hover::watch(card, id), i);
     tip(v, cx, ("dica-ep", it.path.as_str()), card, it.file.name.clone())
 }
 
@@ -197,8 +195,6 @@ pub fn list_card(v: &mut Higanbana, cx: &mut RenderCx<'_, Higanbana>, it: &Item,
             card = card.child(b);
         }
     card = card.child(thumb).child(body).child(ring(Corners::all(r), t.border.fade(1. - e), t.primary.fade(0.47 * e)));
-    let k = rise(cx, ("ep-entra-lista", it.path.as_str()), i);
-    let card = card.opacity(k).translate_y(RISE_DISTANCE * (1.0 - k));
-    let card = hover::track(card, id);
+    let card = rise(hover::watch(card, id), i);
     tip(v, cx, ("dica-ep-l", it.path.as_str()), card, it.file.name.clone())
 }

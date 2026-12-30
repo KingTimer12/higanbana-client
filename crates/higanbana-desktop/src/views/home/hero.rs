@@ -12,7 +12,7 @@ use higanbana_gpui::ElementId;
 
 use super::eyebrow;
 use super::hero_slide::slide;
-use crate::motion::{ease_out_cubic, transition, BASE};
+use crate::motion::{fade_in, transition, BASE, QUICK};
 use crate::root::Higanbana;
 use crate::ui::image::{hex_color, remote_image};
 use crate::ui::{empty_state, hover, SHADOW_LG};
@@ -37,27 +37,28 @@ fn thumbs(v: &mut Higanbana, cx: &mut RenderCx<'_, Higanbana>, items: &[(RankedM
     for (i, (m, _)) in items.iter().enumerate() {
         let on = i == active;
         let id = ElementId::from(("hero-capa", m.summary.id as usize));
-        let h = hover::amount(cx, id);
-        let lift = if on { 1.0 } else { ease_out_cubic(h) };
         let url = m.summary.cover_small().map(str::to_owned);
         let mut thumb = div()
             .w(44.0)
             .h(62.4)
-            .translate_y(-4.0 * lift)
+            .translate_y(if on { -4.0 } else { 0.0 })
             .rounded(t.radius)
             .overflow_hidden()
-            .border(2.0, if on { t.foreground } else { t.foreground.fade(0.2 * h) })
-            .opacity(if on { 1.0 } else { 0.5 + 0.4 * h })
+            .border(2.0, if on { t.foreground } else { t.foreground.fade(0.0) })
+            .opacity(if on { 1.0 } else { 0.5 })
             .cursor_pointer()
-            .child(remote_image(v, cx, url.as_deref(), t.radius));
+            .child(remote_image(v, url.as_deref(), t.radius));
         if on {
             thumb = thumb.shadow(Color::BLACK.fade(0.25), SHADOW_LG);
+        } else {
+            let edge = t.foreground.fade(0.2);
+            thumb = thumb.hover(move |s| s.translate_y(-4.0).border_color(edge).opacity(0.9)).hover_transition(transition(QUICK));
         }
         let thumb = thumb.on_click(move |v: &mut Higanbana, _, cx| {
             v.pages.home().hero.go(i, std::time::Instant::now());
             cx.notify();
         });
-        row = row.child(hover::track(thumb, id));
+        row = row.child(thumb.id(id));
     }
     row
 }
@@ -91,13 +92,13 @@ pub fn hero(v: &mut Higanbana, cx: &mut RenderCx<'_, Higanbana>) -> Element<Higa
         Carousel::new("hero-carrossel", &state, |v: &mut Higanbana| &mut v.pages.home().hero).items(slides).render(cx)
     };
     // Luz ambiente na cor da capa, trocada com um fade a cada slide.
-    let g = cx.animate_from(("hero-luz", active), 0.0, 1.0, transition(BASE));
-    let light = div().absolute().top(0.0).left(0.0).size_full().opacity(g).bg_gradient(LinearGradient::new(GradientDir::Right, vec![(0.0, glow.fade(0.35)), (0.7, glow.fade(0.0))]));
+    let light = div().id(("hero-luz", active)).absolute().top(0.0).left(0.0).size_full().bg_gradient(LinearGradient::new(GradientDir::Right, vec![(0.0, glow.fade(0.35)), (0.7, glow.fade(0.0))]));
+    let light = fade_in(light, BASE);
     let mut card = div().relative().size_full().rounded(t.radius_lg - 1.0).overflow_hidden().bg(t.group_box).child(light).child(body);
     if items.len() > 1 {
         card = card.child(div().absolute().right(24.0).bottom(20.0).child(thumbs(v, cx, &items, active)));
     }
     // Moldura de 1 px por fora.
-    let frame = div().h(CARD).w_full().p(1.0).rounded(t.radius_lg).bg(t.border).child(hover::track(card, "hero-cartao"));
+    let frame = div().h(CARD).w_full().p(1.0).rounded(t.radius_lg).bg(t.border).child(hover::watch(card, "hero-cartao"));
     div().w_full().flex_col().gap(16.0).child(header).child(frame)
 }

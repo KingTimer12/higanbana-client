@@ -19,7 +19,7 @@ fn portrait(v: &mut Higanbana, cx: &mut RenderCx<'_, Higanbana>, url: Option<&st
         return Avatar::new(name.unwrap_or("?").to_owned()).render(cx);
     }
     let muted = cx.theme().muted;
-    div().w(48.0).h(48.0).flex_shrink_0().rounded_full().overflow_hidden().bg(muted).child(remote_image(v, cx, url, 9999.0))
+    div().w(48.0).h(48.0).flex_shrink_0().rounded_full().overflow_hidden().bg(muted).child(remote_image(v, url, 9999.0))
 }
 
 /// Grade de `cols` colunas com espaço 32 entre elas.

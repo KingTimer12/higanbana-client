@@ -75,6 +75,12 @@ impl<V> Tree<V> {
         self.motion.set_reduce_motion(on);
     }
 
+    /// Para quem desenha sem o `App` (benches): avança hover, entradas, laços e valores ligados até
+    /// `now`. Devolve quando pintar de novo.
+    pub fn advance_motion(&mut self, now: Instant, measurer: &mut dyn TextMeasurer) -> Option<Duration> {
+        self.run_motion(now, measurer).next
+    }
+
     /// Avança todos os movimentos até `now` e refaz o layout ou as posições se preciso.
     pub(crate) fn run_motion(&mut self, now: Instant, measurer: &mut dyn TextMeasurer) -> Step {
         let step = self.step_motion(now);

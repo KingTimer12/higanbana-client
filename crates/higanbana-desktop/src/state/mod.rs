@@ -31,6 +31,7 @@ pub use catalog::{CatalogChoice, CatalogPlace};
 pub use listings::Listing;
 pub use downloads::{DlStatus, Download, Downloads};
 pub use images::Img;
+pub use lookup::Answer;
 pub use nav::Nav;
 pub use search::{kind_heading, Search};
 pub use session::User;

@@ -39,18 +39,17 @@ pub fn count_word(chapters: &[Unit]) -> &'static str {
 /// Cartão do painel; cliques dentro não chegam à área da página.
 fn card(cx: &mut RenderCx<'_, Higanbana>, id: &'static str) -> Element<Higanbana> {
     let t = cx.theme().clone();
-    let fade = cx.animate_from(id, 0.0, 1.0, motion::transition(motion::QUICK));
-    div()
+    let e = div()
         .id(id)
         .absolute()
         .flex_col()
-        .opacity(fade)
         .bg(t.popover)
         .text_color(t.popover_foreground)
         .border(1.0, t.border)
         .rounded(t.radius_lg)
         .shadow(Color::BLACK.fade(0.25), 16.0)
-        .on_click(|_: &mut Higanbana, _, cx| cx.stop_propagation())
+        .on_click(|_: &mut Higanbana, _, cx| cx.stop_propagation());
+    motion::fade_in(e, motion::QUICK)
 }
 
 fn heading(cx: &mut RenderCx<'_, Higanbana>, s: &'static str) -> Element<Higanbana> {

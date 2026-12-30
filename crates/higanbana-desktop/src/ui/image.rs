@@ -4,7 +4,7 @@
 use higanbana_gpui::prelude::*;
 use higanbana_gpui::ObjectFit;
 
-use crate::motion::{transition, QUICK};
+use crate::motion::{fade_in, QUICK};
 use crate::root::Higanbana;
 use crate::state::Img;
 
@@ -39,15 +39,15 @@ pub fn hex_color(c: Option<&str>) -> Option<Color> {
 }
 
 /// Imagem (`cover`, cantos `radius`) ocupando o pai inteiro; vazia até chegar.
-pub fn remote_image(v: &Higanbana, cx: &mut RenderCx<'_, Higanbana>, url: Option<&str>, radius: f32) -> Element<Higanbana> {
+pub fn remote_image(v: &Higanbana, url: Option<&str>, radius: f32) -> Element<Higanbana> {
     let Some(url) = url else { return div().size_full() };
     match look(v.state.cached_image(url)) {
         Look::Show(src) => {
             // Fade só logo depois de chegar. Imagem que já estava no cache (rolou para fora
             // de uma lista virtual e voltou, trocou de tela) aparece direto, sem piscar.
             let fresh = v.state.image_arrived(url).is_some_and(|t| t.elapsed() < QUICK);
-            let t = if fresh { cx.animate_from(("img-in", url), 0.0, 1.0, transition(QUICK)) } else { 1.0 };
-            img(src).size_full().object_fit(ObjectFit::Cover).rounded(radius).opacity(t)
+            let e = img(src).size_full().object_fit(ObjectFit::Cover).rounded(radius);
+            if fresh { fade_in(e.id(("img-in", url)), QUICK) } else { e }
         }
         Look::Wait | Look::Neutral => div().size_full(),
         Look::Request => {

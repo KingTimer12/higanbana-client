@@ -26,6 +26,13 @@ pub struct SidebarState {
     tips: HashMap<ElementId, TooltipState>,
 }
 
+impl SidebarState {
+    /// Resume as dicas visíveis (dependência de `cx.memo` em volta da barra).
+    pub fn tips_key(&self) -> u64 {
+        self.tips.iter().filter(|(_, s)| s.visible).fold(0, |k, (id, _)| k ^ id.0)
+    }
+}
+
 /// Grupo com rótulo (some quando recolhida).
 pub struct SidebarGroup<V> {
     label: Cow<'static, str>,

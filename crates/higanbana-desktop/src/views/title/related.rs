@@ -24,8 +24,8 @@ pub fn related(v: &mut Higanbana, cx: &mut RenderCx<'_, Higanbana>, d: &MediaDet
         let url = format!("https://anilist.co/{kind}/{}", n.id);
         let bg = n.cover_image.as_ref().and_then(|c| hex_color(c.color.as_deref())).unwrap_or(t.muted);
         let id = ElementId::from(("relacionada", n.id as usize));
-        let ring = hover::layer(hover::amount(cx, id), Corners::all(t.radius_lg), None, Some(t.ring));
-        let art = div().relative().mb(4.0).w(card_w).h(card_w * 1.5).rounded(t.radius_lg).overflow_hidden().bg(bg).child(remote_image(v, cx, n.cover_image.as_ref().and_then(|c| c.large.as_deref()), t.radius_lg)).child(ring);
+        let ring = hover::layer(id, Corners::all(t.radius_lg), None, Some(t.ring));
+        let art = div().relative().mb(4.0).w(card_w).h(card_w * 1.5).rounded(t.radius_lg).overflow_hidden().bg(bg).child(remote_image(v, n.cover_image.as_ref().and_then(|c| c.large.as_deref()), t.radius_lg)).child(ring);
         let year = n.start_date.and_then(|d| d.year).map(|y| y.to_string()).unwrap_or_default();
         let card = div()
             .w(card_w)
@@ -37,7 +37,7 @@ pub fn related(v: &mut Higanbana, cx: &mut RenderCx<'_, Higanbana>, d: &MediaDet
             .child(div().flex_col().text_size(t.typography.sm).font_weight(500).line_clamp(2).child(text(n.title.user_preferred.clone().unwrap_or_default())))
             .child(div().text_size(t.typography.xs).text_color(t.muted_foreground).child(text(format!("{} {year}", anitext::format(n.format.as_deref())))))
             .on_click(move |_: &mut Higanbana, _, _| open_url(&url));
-        grid = grid.child(hover::track(card, id));
+        grid = grid.child(card.id(id));
     }
     div().flex_col().gap(20.0).child(div().text_size(t.typography.sm).text_color(t.muted_foreground).child(text("Abrem no AniList, no navegador."))).child(grid)
 }

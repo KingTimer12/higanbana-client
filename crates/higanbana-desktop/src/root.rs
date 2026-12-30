@@ -155,11 +155,10 @@ impl Higanbana {
         // A tela nova entra com fade e um deslize curto no sentido da navegação.
         let shift = if self.state.nav.went_back() { -motion::PAGE_SHIFT } else { motion::PAGE_SHIFT };
         let key = higanbana_gpui::ElementId::from(("pagina", path.as_str()));
-        let t = cx.animate_from(key, 0.0, 1.0, motion::transition(motion::BASE));
         let st = &self.state;
         self.pages.sync(&path, |m| st.catalog_choice(m).clone());
         let page = crate::pages::page(self, cx);
-        let body = div().id(key).w_full().opacity(t).ml(shift * (1.0 - t)).child(page);
+        let body = div().id(key).w_full().child(page).enter(Enter::from(shift, 0.0), motion::transition(motion::BASE));
         // Catálogo e pasta rolam sozinhos (lista virtual); o resto rola aqui (volta ao topo ao navegar).
         let main = if crate::pages::own_scroll(&path) {
             div().flex_1().min_w(0.0).min_h(0.0).child(body.size_full())
@@ -230,10 +229,7 @@ impl View for Higanbana {
         let work = self.workspace(cx);
         let palette = chrome::palette(self, cx);
         let settings = crate::views::settings::dialog(self, cx);
-        let music = self.state.music.has_album().then(|| {
-            let t = cx.animate_from("barra-musica", 0.0, 1.0, motion::transition(motion::BASE));
-            div().w_full().opacity(t).child(crate::music::bar::bar(self, cx))
-        });
+        let music = self.state.music.has_album().then(|| motion::fade_in(div().id("barra-musica").w_full().child(crate::music::bar::bar(self, cx)), motion::BASE));
         root.child(bar).child(div().flex_1().min_h(0.0).child(work)).children(music).child(palette).child(settings).child(notifier)
     }
 }
