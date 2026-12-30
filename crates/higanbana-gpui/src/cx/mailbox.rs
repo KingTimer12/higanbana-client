@@ -25,7 +25,7 @@ impl<V: 'static> Mailbox<V> {
         if self.tx.send(Box::new(f)).is_err() {
             return false;
         }
-        // Antes da janela abrir não há waker: a mensagem roda no primeiro tick.
+        // Antes da janela abrir não há waker: `attach` acorda o laço por esta mensagem.
         if let Some(w) = self.waker.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             w.wake_queue();
         }
@@ -46,9 +46,11 @@ pub(crate) fn inbox<V>() -> (Mailbox<V>, Inbox<V>) {
 }
 
 impl<V> Inbox<V> {
-    /// A janela abriu: envios passam a acordá-la.
+    /// A janela abriu: envios passam a acordá-la. O que chegou antes não acordou ninguém, então
+    /// acorda uma vez agora.
     pub(crate) fn attach(&mut self, w: Waker) {
-        *self.waker.lock().unwrap_or_else(|e| e.into_inner()) = Some(w);
+        *self.waker.lock().unwrap_or_else(|e| e.into_inner()) = Some(w.clone());
+        w.wake_queue();
     }
 
     /// Roda as mensagens pendentes. `None` se não havia nenhuma.
