@@ -785,6 +785,7 @@ hg_result hg__text_render_run(hg_text_system* ts, const hg_text_run* run, uint64
         ct_shaped* slot = st->shapes ? shape_slot(st->shapes, hash, frame) : NULL;
         ct_shaped tmp = { 0 };
         ct_shaped* dst = slot ? slot : &tmp;
+        ts->shaped++;
         hg_result r = shape(st, run, dst);
         if (r != HG_OK) return r;
         dst->hash = hash;

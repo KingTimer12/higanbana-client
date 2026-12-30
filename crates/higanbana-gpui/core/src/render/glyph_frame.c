@@ -52,6 +52,7 @@ hg_result hg__glyph_frame_collect(hg_glyph_frame* g, hg_context* ctx, const hg_d
     if (texts == 0) return HG_OK;
     if (!ctx->text) return hg__fail(HG_ERR_INVALID, "texto desenhado sem fonte carregada");
 
+    ctx->text->shaped = 0;
     hg_result r = reserve_batches(g, batches);
     sink_state state = { g, upload, user };
     hg_glyph_sink sink = { &state, sink_upload, sink_emit };

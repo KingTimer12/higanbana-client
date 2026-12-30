@@ -3,6 +3,7 @@
 #include "text.h"
 #include <string.h>
 #ifdef _WIN32
+#include "shape_cache.h"
 #include <windows.h>
 #else
 #include <time.h>
@@ -39,4 +40,8 @@ void hg_context_stats(const hg_context* ctx, hg_stats* out) {
     *out = ctx->stats;
     out->atlas_entries = ctx->text ? hg__atlas_entry_count(ctx->text->atlas) : 0;
     out->image_ram_bytes = ctx->image_ram;
+    out->shaped_texts = ctx->text ? ctx->text->shaped : 0;
+#ifdef _WIN32
+    out->shape_bytes = ctx->text ? hg__shape_cache_bytes(ctx->text->shapes) : 0;
+#endif
 }

@@ -23,6 +23,7 @@ const WINDOWS_ONLY: &[&str] = &[
     "detect",
     "video",
     "text/font_files.c",
+    "text/shape_cache.c",
     "text/text_hit.c",
     "text/text_layout.c",
     "text/text_renderer.c",

@@ -398,6 +398,8 @@ typedef struct hg_stats {
     uint32_t draw_calls;    /* do último frame */
     uint32_t atlas_entries; /* glyphs residentes no atlas */
     uint64_t image_ram_bytes; /* cópias de pixels de imagem ainda na RAM (dinâmicas ou não enviadas) */
+    uint32_t shaped_texts;  /* textos moldados (sem cache) no último frame com texto */
+    uint64_t shape_bytes;   /* memória do cache de texto moldado (0 no macOS) */
 } hg_stats;
 
 void hg_context_stats(const hg_context* ctx, hg_stats* out);

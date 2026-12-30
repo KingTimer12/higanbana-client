@@ -26,6 +26,10 @@ void      hg__atlas_set_user(hg_atlas* atlas, uint64_t key, uint64_t user);
 /* Esquece todas as entradas (ex.: textura de GPU recriada na troca de backend). */
 void      hg__atlas_clear(hg_atlas* atlas);
 
+/* ---- Texto (testes e medição; só Windows) ------------------------------ */
+/* on = 0: todo texto é moldado de novo a cada frame (comparar com o cache). */
+void      hg__text_shape_cache(hg_context* ctx, int on);
+
 /* ---- Backends externos ------------------------------------------------ */
 /* Registra um backend implementado fora do core (ex.: WGPU em Rust). Ponteiro
  * para `hg_backend_vtbl` (backend.h). Chamar antes do primeiro

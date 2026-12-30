@@ -59,6 +59,8 @@ typedef struct hg_text_system {
     IUnknown**      faces;   /* font faces vistas, com AddRef: id estável p/ chave do atlas */
     uint32_t        face_count, face_capacity;
     uint64_t        skipped_glyphs; /* glyphs pulados por atlas cheio no frame */
+    uint32_t        shaped;         /* textos moldados no frame (stats) */
+    struct hg_shape_cache* shapes;  /* textos já moldados (shape_cache.c) */
     IUnknown*       file_builder;    /* IDWriteFontSetBuilder1 das fontes de arquivo (font_files.c) */
     IUnknown*       file_collection; /* IDWriteFontCollection1 montada do builder; NULL = só sistema */
 } hg_text_system;
@@ -69,6 +71,7 @@ typedef struct hg_text_system {
     hg_atlas* atlas;
     void*     impl; /* estado CoreText (fontes, faces, raster) */
     uint64_t  skipped_glyphs;
+    uint32_t  shaped; /* textos moldados no frame (stats) */
 } hg_text_system;
 #endif
 
