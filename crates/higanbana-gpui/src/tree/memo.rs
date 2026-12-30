@@ -16,7 +16,7 @@ pub(crate) struct MemoEntry {
     pub start: u32,
     pub end: u32,
     /// Memos dentro deste (voltam para a tabela quando ele é reaproveitado).
-    nested: Rc<[ElementId]>,
+    pub nested: Rc<[ElementId]>,
 }
 
 pub(crate) type MemoTable = HashMap<ElementId, MemoEntry>;

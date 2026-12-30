@@ -73,7 +73,7 @@ impl<V: 'static> Component<V> for Spotlight<V> {
         if let Some(s) = shader {
             light = light.bind(&at, move |st, p| st.shader(&s, spot_params(color, size, *p)));
         }
-        let light = light.id(ElementId(self.id.0.rotate_left(11) ^ 0x73_706f_74)).opacity(0.0).hover(|s| s.opacity(1.0)).hover_group(self.id).hover_transition(FADE);
+        let light = light.id(ElementId(self.id.0.rotate_left(11) ^ 0x7370_6f74)).opacity(0.0).hover(|s| s.opacity(1.0)).hover_group(self.id).hover_transition(FADE);
         div()
             .id(self.id)
             .relative()

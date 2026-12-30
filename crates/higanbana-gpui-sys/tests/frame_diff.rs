@@ -207,3 +207,47 @@ fn quadro_parcial_e_identico_ao_inteiro() {
     }
     assert!(partial > 60, "só {partial} quadros parciais");
 }
+
+/// Mudança só fora da janela: a tela fica como estava (já saiu tudo na cor de fundo).
+#[test]
+fn mudanca_fora_da_janela_nao_apaga_a_tela() {
+    let f = Fixture::new();
+    for i in 0..8 {
+        unsafe {
+            hg_draw_list_reset(f.dl);
+            hg_draw_quad(f.dl, &quad(10.0, 10.0, 40.0, 40.0, [1.0, 0.0, 0.0, 1.0], 0.0));
+            hg_draw_quad(f.dl, &quad(-500.0 - i as f32, 10.0, 20.0, 20.0, [0.0, 1.0, 0.0, 1.0], 0.0));
+        }
+        let (drawn, pixels) = shoot(&f);
+        if i == 0 {
+            assert_eq!(drawn, 1.0);
+        } else {
+            assert_eq!((drawn, pixels.len()), (0.0, 0), "quadro {i}: nada visível mudou, nem apresenta");
+        }
+    }
+    // A lista nova foi adotada: uma mudança visível depois continua certa.
+    unsafe {
+        hg_draw_list_reset(f.dl);
+        hg_draw_quad(f.dl, &quad(10.0, 10.0, 40.0, 40.0, [0.0, 0.0, 1.0, 1.0], 0.0));
+    }
+    let (_, pixels) = shoot(&f);
+    assert_eq!(pixels[30 * 320 + 30] & 0x00ff_ffff, 0x0000_00ff);
+}
+
+#[test]
+fn fonte_somada_depois_redesenha_o_texto() {
+    let f = Fixture::new();
+    let family = CString::new("Noto Sans Georgian").unwrap();
+    let mut id = 0;
+    let white = hg_color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
+    unsafe {
+        assert_eq!(hg_font_load(f.ctx, family.as_ptr(), 400.0, 0, &mut id), OK);
+        assert_eq!(hg_draw_text(f.dl, id, 24.0, 5.0, 5.0, 0.0, white, c"Ola mundo".as_ptr(), 9), OK);
+    }
+    let (_, before) = shoot(&f);
+    let path = CString::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../higanbana-desktop/fonts/NotoSansGeorgian-Regular.ttf")).unwrap();
+    assert_eq!(unsafe { hg_font_add_file(f.ctx, path.as_ptr()) }, OK);
+    let (drawn, after) = shoot(&f);
+    assert_eq!(drawn, 1.0);
+    assert!(before != after, "o texto sai com a fonte nova, não com a de reserva");
+}

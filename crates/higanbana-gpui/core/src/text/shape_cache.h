@@ -41,6 +41,8 @@ typedef struct hg_shape_cache hg_shape_cache;
 hg_shape_cache* hg__shape_cache_create(void);
 void            hg__shape_cache_destroy(hg_shape_cache* c);
 uint64_t        hg__shape_cache_bytes(const hg_shape_cache* c);
+/* Esquece tudo (uma fonte nova pode mudar como os textos são moldados). */
+void            hg__shape_cache_clear(hg_shape_cache* c);
 /* Desligado, nada é achado nem guardado (medição). */
 void            hg__shape_cache_enable(hg_shape_cache* c, int on);
 

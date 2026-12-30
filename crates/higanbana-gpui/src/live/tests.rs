@@ -213,3 +213,22 @@ fn mistura_sem_fundo_nao_passa_pelo_preto() {
     assert_eq!(m.radius, Corners::all(4.0));
     assert_eq!(m.translate, Point::default());
 }
+
+#[test]
+fn animacao_que_parte_do_tamanho_zero_chega_ao_fim() {
+    let view = |w: f32| {
+        let pop = div().id("p").size(50.0).bg(RED).enter(Enter::pop(0.0), LINEAR);
+        div::<V>().child(pop).child(div().id("t").h(5.0).w(w).bg(RED).transition(LINEAR))
+    };
+    let t0 = Instant::now();
+    let mut t = build(view(0.0), 200.0, 100.0);
+    step(&mut t, t0);
+    t.rebuild(view(100.0), &Default::default(), crate::size(200.0, 100.0), &mut FakeMeasurer);
+    // Como o laço do app: só anda enquanto alguém pede o próximo quadro.
+    let mut at = 0;
+    while step(&mut t, t0 + ms(at)).next.is_some() {
+        at += 16;
+    }
+    assert!(at >= 100, "parou em {at} ms");
+    assert_eq!((t.rect(1).size.width, t.rect(2).size.width), (50.0, 100.0));
+}

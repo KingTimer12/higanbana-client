@@ -213,6 +213,25 @@ fn nos_antigos_sao_soltos_uma_vez() {
     assert_eq!(Rc::strong_count(&token), 1);
 }
 
+#[test]
+fn id_de_memo_aninhado_usado_tambem_fora() {
+    for inner_first in [false, true] {
+        let mut w = Win::new();
+        for _ in 0..3 {
+            w.render(|cx| {
+                let mut inner = |cx: &mut RenderCx<'_, V>, s: &'static str| cx.memo("x", (), |_| div().child(text(s)));
+                let before = inner_first.then(|| inner(cx, "solto"));
+                let outer = cx.memo("fora", (), |cx| div().child(cx.memo("x", (), |_| div().child(text("dentro")))));
+                let after = (!inner_first).then(|| inner(cx, "solto"));
+                div().children(before).child(outer).children(after)
+            });
+            let mut seen: Vec<_> = (0..w.tree.len()).map(|i| w.tree.text_shown(i)).filter(|s| !s.is_empty()).collect();
+            seen.sort_unstable();
+            assert_eq!(seen, ["dentro", "solto"], "inner_first {inner_first}");
+        }
+    }
+}
+
 /// Gerador simples e determinístico.
 struct Rng(u64);
 impl Rng {

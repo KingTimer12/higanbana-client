@@ -74,6 +74,7 @@ static int scissor_for(const hg_batch* b, D3D11_RECT area, D3D11_RECT* out) {
 }
 
 hg_result d3d11_clear_damage(d3d11_device* d, d3d11_surface* s, const hg_damage* dmg, const float color[4]) {
+    if (dmg->count == 0) return HG_OK; /* ClearView sem retângulos limparia tudo */
     D3D11_RECT rects[HG_DAMAGE_MAX];
     for (uint32_t i = 0; i < dmg->count; i++) rects[i] = rect_px(&dmg->rects[i]);
     ID3D11DeviceContext1_ClearView(d->imm1, (ID3D11View*)s->rtv, color, rects, dmg->count);

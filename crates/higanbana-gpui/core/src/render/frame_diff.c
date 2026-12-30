@@ -191,6 +191,14 @@ hg_diff_kind hg__frame_diff_run(hg_frame_diff* d, hg_context* ctx, const hg_draw
     if (!partial) return HG_DIFF_FULL;
 
     compare(&d->shown, n, changed);
+    if (changed->count == 0) {
+        /* Só mudou o que está fora da janela: adota a lista nova sem desenhar. `last` fica como
+         * está, porque sem present os buffers não trocam. */
+        prims t = d->shown;
+        d->shown = d->next;
+        d->next = t;
+        return HG_DIFF_SAME;
+    }
     d->pending = *changed;
     d->pending_full = 0;
     *redraw = *changed;

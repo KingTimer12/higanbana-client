@@ -20,7 +20,8 @@ fn shade(p: ShadeInput) -> vec4<f32> {
         let q = (p.px / p.size - 0.5) * 2.0;
         let turn = atan2(q.y, q.x) / 6.2831853;
         let phase = fract(turn - p.time / cfg.w);
-        along = smoothstep(1.0 - cfg.z, 1.0, phase);
+        // Cauda longa e ponta curta, sem corte seco.
+        along = smoothstep(1.0 - cfg.z, 0.96, phase) * (1.0 - smoothstep(0.96, 1.0, phase));
     }
     let c = mix(param(1u), param(0u), along);
     return vec4<f32>(c.rgb, c.a * along * max(line, halo));

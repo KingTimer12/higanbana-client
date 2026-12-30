@@ -3,7 +3,7 @@ use super::{FocusInfo, RenderCx};
 use crate::element::{memo_element, Element, ElementId};
 use crate::geometry::{Point, Rect, Size};
 use crate::gfx::WindowState;
-use crate::tree::memo::{MemoSpec, Plan};
+use crate::tree::memo::{MemoEntry, MemoSpec, Plan};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// Uma leitura do contexto feita dentro de um memo, com o valor visto. Se o valor de agora é
@@ -112,12 +112,15 @@ impl<V> RenderCx<'_, V> {
             self.memo_used.push(id);
         }
         let table = self.memos.clone();
-        if let Some(e) = table.get(&id).filter(|e| first && e.key == key)
+        // Um id de dentro já usado fora daqui levou os nós dele: não dá para trazer o trecho todo.
+        let whole = |e: &&MemoEntry| !e.nested.iter().any(|n| self.memo_used.contains(n));
+        if let Some(e) = table.get(&id).filter(|e| first && e.key == key).filter(whole)
             && e.reads.iter().all(|r| self.holds(r))
         {
             for r in e.reads.iter() {
                 self.read(|| r.clone());
             }
+            self.memo_used.extend(e.nested.iter());
             return memo_element(MemoSpec { id, key, plan: Plan::Reuse }, None);
         }
         self.recordings.borrow_mut().push(Recording::default());

@@ -18,7 +18,7 @@ typedef struct hg_damage {
 typedef enum hg_diff_kind {
     HG_DIFF_FULL = 0, /* desenhar tudo */
     HG_DIFF_PART,     /* só `redraw` */
-    HG_DIFF_SAME      /* nada mudou */
+    HG_DIFF_SAME      /* nada visível mudou */
 } hg_diff_kind;
 
 typedef struct hg_frame_diff hg_frame_diff;

@@ -2,6 +2,7 @@
 use super::{NodeKey, Tree};
 use crate::anim::{Animator, Transition};
 use crate::element::ElementId;
+use crate::geometry::Rect;
 use crate::layout::{same_layout, TextMeasurer};
 use crate::live::{blend, BindTarget, Motion};
 use crate::style::{Length, Position, Style};
@@ -124,7 +125,7 @@ impl<V> Tree<V> {
         let n = &self.nodes[i];
         let rest = n.rect.translate(-n.style.translate.x, -n.style.translate.y);
         let parent = (n.style.position == Position::Absolute && n.parent != NO_PARENT).then(|| self.nodes[n.parent as usize].rect);
-        [Some(n.rect), Some(rest), parent].into_iter().flatten().any(|r| n.clip.intersects(&r))
+        [Some(n.rect), Some(rest), parent].into_iter().flatten().any(|r| shows(&n.clip, &r))
     }
 
     fn step_node(&mut self, i: usize, m: &mut Motion, id: ElementId, over: bool, now: Instant) -> (Moved, Option<Duration>) {
@@ -207,6 +208,17 @@ impl<V> Tree<V> {
         self.nodes[i].shown_w = f32::NAN;
         changed
     }
+}
+
+/// `r` aparece dentro de `clip`? Tamanho zero conta como um ponto: quem cresce do nada ainda não
+/// tem área, mas vai ter.
+fn shows(clip: &Rect, r: &Rect) -> bool {
+    let empty = |r: &Rect| r.size.width <= 0.0 || r.size.height <= 0.0;
+    if !empty(r) || empty(clip) {
+        return clip.intersects(r);
+    }
+    let (c, o) = (clip.origin, r.origin);
+    o.x <= c.x + clip.size.width && o.x + r.size.width >= c.x && o.y <= c.y + clip.size.height && o.y + r.size.height >= c.y
 }
 
 fn merge_next(next: &mut Option<Duration>, d: Option<Duration>) {

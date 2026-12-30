@@ -35,6 +35,14 @@ void hg__shape_cache_destroy(hg_shape_cache* c) {
 }
 
 uint64_t hg__shape_cache_bytes(const hg_shape_cache* c) { return c ? c->bytes : 0; }
+
+void hg__shape_cache_clear(hg_shape_cache* c) {
+    for (uint32_t i = 0; i < SLOTS; i++) free(c->slots[i]);
+    memset(c->slots, 0, sizeof c->slots);
+    c->count = 0;
+    c->bytes = 0;
+}
+
 void     hg__shape_cache_enable(hg_shape_cache* c, int on) { c->off = !on; }
 
 /* ---- rascunho ------------------------------------------------------------- */
