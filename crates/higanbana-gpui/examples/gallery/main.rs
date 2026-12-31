@@ -76,6 +76,8 @@ pub struct Gallery {
     pub grid_loading: DataGridState,
     pub grid_edits: std::collections::HashMap<(usize, usize), String>,
     pub grid_note: String,
+    /// Linha com a extra aberta.
+    pub grid_open: Option<usize>,
     pub tree_demo: sections::data::TreeDemo,
     pub fields: sections::fields::FieldsDemo,
     pub screens: sections::screens::ScreensDemo,
@@ -233,6 +235,7 @@ fn main() {
         grid_loading: DataGridState::default(),
         grid_edits: Default::default(),
         grid_note: String::new(),
+        grid_open: None,
         tree_demo: sections::data::TreeDemo::new(),
         fields: sections::fields::FieldsDemo::new(),
         screens: Default::default(),
