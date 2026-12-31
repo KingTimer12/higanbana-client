@@ -33,7 +33,8 @@ pub(crate) type CaptureFn = Box<dyn FnOnce(&mut dyn Any, crate::error::Result<cr
 pub struct EventCx {
     pub(crate) notified: bool,
     pub(crate) switch_to: Option<BackendKind>,
-    pub(crate) theme: Option<Theme>,
+    /// Tema pedido por `set_theme` e se a troca tem cross-fade.
+    pub(crate) theme: Option<(Theme, bool)>,
     pub(crate) system_theme: Option<(Theme, Theme)>,
     pub(crate) quit: bool,
     pub(crate) stopped: bool,
@@ -111,9 +112,17 @@ impl EventCx {
         self.notified = true;
     }
 
-    /// Substitui o tema do app por um fixo (deixa de seguir o tema do sistema).
+    /// Substitui o tema do app por um fixo (deixa de seguir o tema do sistema), com o mesmo
+    /// cross-fade da troca do sistema (250 ms; na hora com movimento reduzido).
     pub fn set_theme(&mut self, theme: Theme) {
-        self.theme = Some(theme);
+        self.theme = Some((theme, true));
+        self.notified = true;
+    }
+
+    /// `set_theme` sem cross-fade (ex.: prévia ao vivo num editor de temas, tema lido do disco
+    /// ao abrir).
+    pub fn set_theme_now(&mut self, theme: Theme) {
+        self.theme = Some((theme, false));
         self.notified = true;
     }
 
