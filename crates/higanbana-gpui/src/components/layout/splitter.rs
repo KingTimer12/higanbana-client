@@ -1,10 +1,11 @@
 //! Splitter: painéis lado a lado (ou empilhados) separados por alças arrastáveis.
 //!
-//! A alça tem 8 px de área de clique e uma linha de 1 px que acende com a cor de
-//! `ring` no hover e no arraste. Duplo clique recolhe/restaura o painel recolhível
+//! A alça tem 8 px de área de clique e uma linha de 1 px (`border`) que acende com a cor de
+//! `ring` no hover e no arraste (`line_color` e `active_line_color` trocam as duas). Duplo clique recolhe/restaura o painel recolhível
 //! vizinho com mola. Em repouso nada anima; no arraste só a view é reconstruída.
 use super::splitter_state::{layout, PanelSize, PanelSpec, SplitterState};
 use crate::anim::Transition;
+use crate::color::Color;
 use crate::components::basic::Component;
 use crate::cx::{EventCx, RenderCx};
 use crate::element::{div, Element, ElementId, PointerEvent};
@@ -75,6 +76,8 @@ pub struct Splitter<V> {
     state: SplitterState,
     lens: Lens<V>,
     panels: Vec<Panel<V>>,
+    line: Option<Color>,
+    active_line: Option<Color>,
     on_resize: Option<OnResize<V>>,
     on_resize_end: Option<OnResize<V>>,
 }
@@ -82,7 +85,7 @@ pub struct Splitter<V> {
 impl<V: 'static> Splitter<V> {
     /// Painéis lado a lado, alças verticais.
     pub fn horizontal(id: impl Into<ElementId>, state: &SplitterState, lens: impl Fn(&mut V) -> &mut SplitterState + 'static) -> Self {
-        Self { id: id.into(), vertical: false, state: state.clone(), lens: Rc::new(lens), panels: Vec::new(), on_resize: None, on_resize_end: None }
+        Self { id: id.into(), vertical: false, state: state.clone(), lens: Rc::new(lens), panels: Vec::new(), line: None, active_line: None, on_resize: None, on_resize_end: None }
     }
 
     /// Painéis empilhados, alças horizontais.
@@ -92,6 +95,18 @@ impl<V: 'static> Splitter<V> {
 
     pub fn panel(mut self, panel: Panel<V>) -> Self {
         self.panels.push(panel);
+        self
+    }
+
+    /// Cor da linha em repouso (padrão: `border` do tema).
+    pub fn line_color(mut self, c: Color) -> Self {
+        self.line = Some(c);
+        self
+    }
+
+    /// Cor da linha no hover e no arraste (padrão: `ring` do tema).
+    pub fn active_line_color(mut self, c: Color) -> Self {
+        self.active_line = Some(c);
         self
     }
 
@@ -144,6 +159,7 @@ impl<V: 'static> Component<V> for Splitter<V> {
             let cell = if vertical { cell.w_full() } else { cell.h_full() };
             root = root.child(cell.when(w <= 0.0, |e| e.hidden()).child(p.el));
         }
+        let (rest, lit) = (self.line.unwrap_or(t.border), self.active_line.unwrap_or(t.ring));
         let lens = self.lens;
         let (on_resize, on_end) = (self.on_resize, self.on_resize_end);
         let mut cum = 0.0;
@@ -152,7 +168,7 @@ impl<V: 'static> Component<V> for Splitter<V> {
             let at = if sum > 0.0 { cum / sum * 100.0 } else { 0.0 };
             let hid = sub_i(id, "handle", i);
             let active = cx.is_hovered(hid) || state.dragging() == Some(i);
-            let color = cx.animate_value(sub_i(id, "line", i), if active { t.ring } else { t.border }, HIGHLIGHT);
+            let color = cx.animate_value(sub_i(id, "line", i), if active { lit } else { rest }, HIGHLIGHT);
             let axis = move |ev: &PointerEvent| if vertical { ev.position.y } else { ev.position.x };
             let line = div().absolute().bg(color);
             let off = (HANDLE_HIT - HANDLE_LINE) / 2.0;

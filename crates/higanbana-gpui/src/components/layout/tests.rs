@@ -258,6 +258,34 @@ mod render {
     }
 
     #[test]
+    fn cor_da_linha_em_repouso_e_acesa() {
+        use crate::components::form::test_util::paint;
+        let (theme, now) = (Theme::dark(), Instant::now());
+        let (rest, lit) = (rgb(0x112233), rgb(0x445566));
+        let mut s = SplitterState::default();
+        for (dragging, custom, want) in [(false, false, theme.border), (true, false, theme.ring), (false, true, rest), (true, true, lit)] {
+            if dragging {
+                s.begin_drag(0, 200.0, 800.0, &[Default::default(), Default::default()]);
+            } else {
+                s.end_drag();
+            }
+            let mut anim = Animator::default();
+            anim.begin();
+            let mut cx = RenderCx::new(&theme, BackendKind::Auto, &[], Stats::default(), &mut anim);
+            cx.now = now;
+            let mut sp = Splitter::horizontal("sp", &s, |v: &mut V| &mut v.s).panel(Panel::new(div())).panel(Panel::new(div()).flex());
+            if custom {
+                sp = sp.line_color(rest).active_line_color(lit);
+            }
+            let el = sp.render(&mut cx);
+            let mut t = Tree::<V>::default();
+            t.rebuild(div().size_full().child(el), &TextStyle::default(), size(800.0, 600.0), &mut FakeMeasurer);
+            let quads = paint(&t).quads;
+            assert!(quads.iter().any(|q| q.0.size.width == 1.0 && q.1 == want), "{dragging} {custom}: {quads:?}");
+        }
+    }
+
+    #[test]
     fn duplo_clique_recolhe_com_mola_e_restaura() {
         let (mut t, mut v, mut anim, now) = (Tree::<V>::default(), V::default(), Animator::default(), Instant::now());
         frame(&mut t, &v, &mut anim, now);
