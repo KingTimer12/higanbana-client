@@ -1,6 +1,7 @@
 //! Handlers de ponteiro da `DataGrid` e o menu de contexto com o alvo do clique.
 use super::data_grid::{select, DataGrid, OnMenu, OnTargetMenu};
 use super::edit::{EditHooks, Lens};
+use super::rows::Rows;
 use super::selection::{CellPos, Mode};
 use crate::components::list::Axis1D;
 use crate::cx::EventCx;
@@ -51,15 +52,15 @@ impl<V: 'static> DataGrid<'_, V> {
     /// Handlers de ponteiro no espaçador: clique, arraste, botão direito, duplo clique
     /// (editar), `command()`+clique em link e a célula sob o mouse.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn pointer(&self, content: Element<V>, cols: &Axis1D, rh: f32, n_rows: usize, n_cols: usize, links: Vec<CellPos>, hooks: EditHooks<V>) -> Element<V> {
+    pub(super) fn pointer(&self, content: Element<V>, cols: &Axis1D, rows: Rows, n_rows: usize, n_cols: usize, links: Vec<CellPos>, hooks: EditHooks<V>) -> Element<V> {
         let id = self.id;
         let at = {
             let cols = cols.clone();
             Rc::new(move |p: Point| -> Option<CellPos> {
-                if p.x < 0.0 || p.y < 0.0 {
+                if p.x < 0.0 {
                     return None;
                 }
-                let (r, c) = ((p.y / rh) as usize, cols.index_at(p.x));
+                let (r, c) = (rows.at(p.y)?, cols.index_at(p.x));
                 (r < n_rows && c < n_cols).then_some((r, c))
             })
         };

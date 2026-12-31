@@ -3,6 +3,7 @@
 //! - `selection`: seleção do Violet guardada como retângulos;
 //! - `grid_state`: `DataGridState`, navegação por teclado e ordenação;
 //! - `row_order`: `RowOrder`, permutação das linhas e as coordenadas de tela e de origem;
+//! - `rows`: posição das linhas, com a linha extra (`detail`);
 //! - `columns`: colunas, larguras e auto-ajuste;
 //! - `cells`: `CellContent` e tons de linha/célula;
 //! - `edit`: edição inline com `Input` em overlay;
@@ -23,12 +24,15 @@ mod header;
 mod node_ids;
 mod pointer;
 mod row_order;
+mod rows;
 mod selection;
 mod tree_state;
 mod tree_view;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_detail;
 #[cfg(test)]
 mod tests_menu;
 #[cfg(test)]
