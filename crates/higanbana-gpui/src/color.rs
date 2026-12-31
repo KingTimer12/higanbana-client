@@ -102,6 +102,16 @@ pub fn premultiply_rgba8(pixels: &mut [u8]) {
     }
 }
 
+impl Color {
+    /// Contraste WCAG (1 a 21) entre duas cores opacas; 3 é o mínimo para um ícone.
+    pub(crate) fn contrast(self, other: Color) -> f32 {
+        let channel = |c: f32| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
+        let luminance = |c: Color| 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b);
+        let (a, b) = (luminance(self), luminance(other));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,6 +124,13 @@ mod tests {
         assert_eq!(Color::from_hex("000000"), Some(Color::BLACK));
         assert_eq!(Color::from_hex("#12345"), None);
         assert_eq!(rgb(0x123456).alpha(0.5).a, 0.5);
+    }
+
+    #[test]
+    fn contrast_is_wcag() {
+        assert!((Color::BLACK.contrast(Color::WHITE) - 21.0).abs() < 0.01);
+        assert_eq!(rgb(0x123456).contrast(rgb(0x123456)), 1.0);
+        assert!((rgb(0x777777).contrast(Color::WHITE) - 4.48).abs() < 0.01);
     }
 
     #[test]

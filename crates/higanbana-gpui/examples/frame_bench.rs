@@ -20,14 +20,19 @@
 //! de status) descendo 37 px por frame. O achatamento fica em cache: só o primeiro
 //! frame o calcula (o tempo dele sai à parte).
 //!
-//! Nos dois modos o bench confere que o offset mudou em todo frame medido (a rolagem
+//! `cargo run -r -p higanbana-gpui --example frame_bench -- shaders=3000 [frames] [backend] [lado]`
+//! mede o envio de N shaders (cada um é um desenho) de `lado` px (padrão 10); `backend` =
+//! d3d11, d3d12, opengl, vulkan ou wgpu. Com `lado` grande eles se sobrepõem e o que pesa é a
+//! área pintada na GPU, não o número de desenhos.
+//!
+//! Nos modos `grid` e `tree` o bench confere que o offset mudou em todo frame medido (a rolagem
 //! só vale depois do primeiro layout, que cai no aquecimento).
 use higanbana_gpui::anim::Animator;
 use higanbana_gpui::app::GpuMeasurer;
 use higanbana_gpui::components::{CellContent, Children, Component, DataGrid, DataGridState, GridColumn, NodeId, NodeStatus, RowStyle, TreeState, TreeView};
 use higanbana_gpui::paint::{GpuCanvas, ImageCache};
 use higanbana_gpui::prelude::*;
-use higanbana_gpui::{size, Context, Point, DrawList, FontSpec, TextStyle, Tree, Window};
+use higanbana_gpui::{size, Context, Point, DrawList, FontSpec, Rect, ShaderDraw, TextStyle, Tree, Window};
 use std::time::{Duration, Instant};
 
 struct V;
@@ -257,6 +262,37 @@ fn tree_bench(nodes: usize, frames: usize) {
     );
 }
 
+/// Modo `shaders=N`: só a draw list e o envio, sem árvore.
+fn shader_bench(count: usize, frames: usize, kind: BackendKind, side: f32) {
+    let ctx = Context::new(kind).expect("contexto");
+    let opts = WindowOptions { title: "frame_bench shaders".into(), size: size(1280.0, 800.0), ..Default::default() };
+    let win = Window::new(&ctx, &opts).expect("janela");
+    let shader = Shader::wgsl("fn shade(p: ShadeInput) -> vec4<f32> { return param(0u) * p.uv.x; }").expect("wgsl");
+    let gpu = ctx.shader(&shader).expect("shader");
+    let (mut submit, mut calls) = (Vec::new(), 0);
+    for f in 0..frames + 10 {
+        while win.poll_event().is_some() {}
+        let t0 = Instant::now();
+        let mut list = DrawList::new();
+        for i in 0..count {
+            let rect = Rect::new((i % 100) as f32 * 12.0, (i / 100) as f32 * 12.0, side, side);
+            let color = [(f % 60) as f32 / 60.0, i as f32 / count as f32, 0.5, 1.0];
+            list.shader(&gpu, &ShaderDraw { rect, params: higanbana_gpui::params![color], ..Default::default() }).expect("shader");
+        }
+        let t1 = Instant::now();
+        win.draw(Color::BLACK, &list, false).expect("draw");
+        let t2 = Instant::now();
+        while t0.elapsed() < Duration::from_micros(16_700) {
+            std::hint::spin_loop();
+        }
+        if f >= 10 {
+            submit.push(t2 - t1);
+            calls = ctx.stats().draw_calls;
+        }
+    }
+    println!("{count} shaders de {side} px, {frames} frames, {:?}: envio {:.3} ms mediana, {calls} desenhos", ctx.backend(), median(&mut submit));
+}
+
 fn median(v: &mut [Duration]) -> f64 {
     v.sort();
     v[v.len() / 2].as_secs_f64() * 1e3
@@ -267,6 +303,20 @@ fn main() {
     if let Some((r, c)) = first.strip_prefix("grid=").and_then(|g| g.split_once('x')) {
         let frames = std::env::args().nth(2).and_then(|a| a.parse().ok()).unwrap_or(300);
         grid_bench(r.parse().expect("linhas"), c.parse().expect("colunas"), frames);
+        return;
+    }
+    if let Some(n) = first.strip_prefix("shaders=") {
+        let frames = std::env::args().nth(2).and_then(|a| a.parse().ok()).unwrap_or(200);
+        let kind = match std::env::args().nth(3).as_deref() {
+            Some("d3d11") => BackendKind::D3D11,
+            Some("d3d12") => BackendKind::D3D12,
+            Some("opengl") => BackendKind::OpenGL,
+            Some("vulkan") => BackendKind::Vulkan,
+            Some("wgpu") => BackendKind::Wgpu,
+            _ => BackendKind::Auto,
+        };
+        let side = std::env::args().nth(4).and_then(|a| a.parse().ok()).unwrap_or(10.0);
+        shader_bench(n.parse().expect("shaders"), frames, kind, side);
         return;
     }
     if let Some(n) = first.strip_prefix("tree=") {

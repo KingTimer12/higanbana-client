@@ -82,6 +82,9 @@ pub trait Component<V> {
     fn render(self, cx: &mut RenderCx<'_, V>) -> Element<V>;
 }
 
+/// Troca de cor dos botões no hover (`transition-colors`, 150 ms): só pintura.
+pub(crate) const HOVER_FADE: crate::anim::Transition = crate::anim::Transition::ms(150);
+
 /// Anel de foco do shadcn (`ring-[3px] ring-ring/50 border-ring`) como sombra + borda.
 pub fn focus_ring(s: Style, ring: Color) -> Style {
     s.shadow(ring.alpha(0.5), 3.0).border_color(ring)

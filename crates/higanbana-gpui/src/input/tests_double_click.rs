@@ -61,3 +61,53 @@ fn caractere_sem_foco_chega_a_raiz() {
     t.char_input('[', &mut v, &mut EventCx::default());
     assert_eq!(v.0, vec!['['], "como as teclas: sem foco, a raiz recebe");
 }
+
+/// Duas caixas sobrepostas; `front` é desenhada por último (fica por cima). O `mouse_down` a
+/// traz para a frente, como a tabela escolhida de um diagrama. `named` = `.id` na própria
+/// caixa clicável; senão só no pai dela.
+fn cards(front: usize, named: bool) -> Element<Count> {
+    let card = |i: usize| {
+        let hit = div().size_full().on_click(|v: &mut Count, _, _| v.clicks += 1).on_double_click(|v: &mut Count, _, _| v.doubles += 1);
+        let hit = if named { hit.id(("alvo", i)) } else { hit };
+        div().id(("mesa", i)).absolute().left(20.0 * i as f32).top(0.0).w(100.0).h(100.0).child(hit)
+    };
+    div().size_full().child(card(1 - front)).child(card(front))
+}
+
+fn stacked(front: usize, named: bool) -> Tree<Count> {
+    let mut t = Tree::new();
+    rebuild(&mut t, cards(front, named));
+    t
+}
+
+fn rebuild(t: &mut Tree<Count>, root: Element<Count>) {
+    t.rebuild(root, &TextStyle::default(), size(200.0, 200.0), &mut FakeMeasurer);
+}
+
+#[test]
+fn clique_vale_mesmo_se_o_mouse_down_muda_a_ordem_dos_irmaos() {
+    for named in [true, false] {
+        let (mut v, t0) = (Count::default(), Instant::now());
+        let mut t = stacked(1, named);
+        let (p, m) = (point(5.0, 10.0), Modifiers::default());
+        let mut cx = EventCx::default();
+        t.mouse_down(p, MouseButton::Left, m, &mut v, &mut cx);
+        // O handler trouxe a caixa 0 para a frente: agora ela é a última.
+        rebuild(&mut t, cards(0, named));
+        t.mouse_up_at(p, MouseButton::Left, m, &mut v, &mut cx, t0);
+        assert_eq!(v.clicks, 1, "named={named}");
+        t.mouse_down(p, MouseButton::Left, m, &mut v, &mut cx);
+        t.mouse_up_at(p, MouseButton::Left, m, &mut v, &mut cx, t0 + Duration::from_millis(100));
+        assert_eq!((v.clicks, v.doubles), (2, 1), "named={named}");
+    }
+}
+
+#[test]
+fn soltar_em_outro_elemento_nao_clica() {
+    let mut v = Count::default();
+    let mut t = stacked(1, true);
+    let (m, mut cx) = (Modifiers::default(), EventCx::default());
+    t.mouse_down(point(5.0, 10.0), MouseButton::Left, m, &mut v, &mut cx);
+    t.mouse_up(point(110.0, 10.0), MouseButton::Left, m, &mut v, &mut cx);
+    assert_eq!(v.clicks, 0);
+}

@@ -67,7 +67,8 @@ fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
 
     if (i.shadow.a > 0.0 && i.bw_blur.y > 0.0) {
         let s = 1.0 - smoothstep(-i.bw_blur.y, i.bw_blur.y, d);
-        color = color + premul(i.shadow) * s * (1.0 - color.a);
+        // Só por fora da caixa (ver quad.hlsl).
+        color = color + premul(i.shadow) * s * (1.0 - coverage);
     }
     return color;
 }

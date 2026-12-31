@@ -36,7 +36,8 @@ fn push_error_usa_tom_de_erro() {
 fn icone_e_cor_por_tom() {
     let th = Theme::dark();
     assert_eq!(ToastTone::Success.look(&th), ("circle-check", th.success));
-    assert_eq!(ToastTone::Error.look(&th), ("circle-x", th.destructive));
+    assert_eq!(ToastTone::Error.look(&th), ("circle-x", th.base.red), "`destructive` escuro some no cartão");
+    assert_eq!(ToastTone::Error.look(&Theme::light()), ("circle-x", Theme::light().destructive));
     assert_eq!(ToastTone::Info.look(&th), ("info", th.info));
     assert_eq!(ToastTone::Warning.look(&th), ("triangle-alert", th.warning));
 }

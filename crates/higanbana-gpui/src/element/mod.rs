@@ -16,7 +16,7 @@ pub(crate) use flow::{attach_flow, FlowData, FlowHooks};
 pub(crate) use selectable::{selectable_text, Shared as SelectableState};
 pub use handlers::{
     CharHandler, ClickHandler, DismissHandler, HoverHandler, HoverStyle, KeyHandler, MouseEvent, PointerEvent,
-    PointerHandler, StyleFn, VisibleHandler,
+    PointerHandler, StyleFn, VisibleHandler, WheelEvent,
 };
 pub use id::ElementId;
 pub use image_data::{ImageData, ImageSource};

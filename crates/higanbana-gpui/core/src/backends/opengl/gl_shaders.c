@@ -62,7 +62,7 @@ const char* const hg__gl_quad_fs = GLSL(
         color *= coverage;
         if (v_shadow.a > 0.0 && v_blur > 0.0) {
             float s = 1.0 - smoothstep(-v_blur, v_blur, d);
-            color += premul(v_shadow) * s * (1.0 - color.a);
+            color += premul(v_shadow) * s * (1.0 - coverage);
         }
         o_color = color;
     }

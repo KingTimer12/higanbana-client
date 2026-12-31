@@ -36,7 +36,7 @@ pub use anim::{Easing, Transition};
 pub use cx::{memo_key, EventCx, FocusInfo, RenderCx, Responder, TimerId};
 pub use element::{
     code_view, div, flow_view, img, on_visible, overlay, polygon, scroll, scroll_x, scroll_xy, text, text_field, Anchor, AnchorAlign, CodeColors, Decoration, DecorationKind, Element, ElementId, FlowColors, ImageData, ImageSource,
-    MouseEvent, Overlay, PointerEvent, Side,
+    MouseEvent, Overlay, PointerEvent, Side, WheelEvent,
 };
 pub use icon::{icon, IconSet};
 pub use live::{live_text, Enter, Signal};
@@ -56,7 +56,7 @@ pub use tree::Tree;
 pub mod prelude {
     pub use crate::{
         auto, code_view, div, flow_view, icon, img, on_visible, overlay, polygon, pct, px, rgb, rgba, scroll, scroll_x, scroll_xy, text, text_field, Anchor, AnchorAlign, App, BackendKind,
-        Color, CursorStyle, Easing, Element, EventCx, ImageData, ImageSource, Key, KeyEvent, MouseEvent, PointerEvent,
+        Color, CursorStyle, Easing, Element, EventCx, ImageData, ImageSource, Key, KeyEvent, MouseEvent, PointerEvent, WheelEvent,
         RenderCx, Shader, Side, Styled, TextInputState, CodeEditorState, RichTextState, TextAreaState, Theme, Transition, View, WindowOptions, Decorations, HitKind,
         WindowCommand, WindowState, IconSet, NavDirection, DragInfo, DropEvent, live_text, memo_key, Enter, Signal,
     };

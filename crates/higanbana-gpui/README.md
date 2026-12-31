@@ -211,7 +211,7 @@ Each frame does only as much work as needed: **rebuild** (call `View::render`), 
 | Scrolling | `scroll_to(id, offset)`, `scroll_to_xy(id, point)`, `scroll_into_view(container, child)` |
 | Timers | `spawn_timer(delay, f) -> TimerId`, `cancel_timer(id)` |
 | Tasks | `spawn(work, done) -> TaskId`, `cancel_task(id)`, `responder(done) -> Responder<T>` (`Send`; for results another API delivers later: `reply.send(value)` from any thread runs `done` on the UI, dropping it cancels; holds no pool thread) |
-| App | `switch_backend(kind)`, `set_theme(theme)` (fixed; stops following the OS), `set_system_theme(light, dark)` (follows the OS again), `system_dark()`, `set_reduce_motion(bool)`, `set_title(s)`, `window_placement()`, `window_command(WindowCommand)`, `close()` (goes through `View::on_close`, can be vetoed), `quit()` (does not) |
+| App | `switch_backend(kind)`, `set_theme(theme)` (fixed; stops following the OS; 250 ms cross-fade), `set_theme_now(theme)` (no fade), `set_system_theme(light, dark)` (follows the OS again), `system_dark()`, `set_reduce_motion(bool)`, `set_title(s)`, `window_placement()`, `window_command(WindowCommand)`, `close()` (goes through `View::on_close`, can be vetoed), `quit()` (does not) |
 | Shell | `open_url(&str)` (default app; needs a scheme such as `https:`/`mailto:`, `file:` and bare paths are refused), `reveal_path(path)` (Explorer/Finder with the file selected; Windows uses `SHOpenFolderAndSelectItems`, so commas in names work). Errors go to stderr; the free functions `higanbana_gpui::open_url`/`reveal_path` return `Result` |
 | Frames | `request_animation_frame()`, `capture_frame(\|v, Result<FrameImage>, cx\|)` (pixels of the next frame, with what the handler just changed; any backend; `FrameImage::save_png(path)`, `.rgba()`, `.pixel(x, y)`; encode in `cx.spawn` for big windows) |
 | Text | `measure_text(text, size, family) -> Size` (zero outside a running app) |
@@ -287,6 +287,7 @@ Methods every `Element` has:
   `.on_mouse_move`, `.on_mouse_move_passive`, `.on_hover`, `.on_double_click` and
   `.on_navigate` (mouse back/forward buttons), `.on_wheel(|v, delta, mods, cx| ...)` (runs before
   the nearest scroll container; `cx.stop_propagation()` consumes the wheel, `Tree::wheel` dispatches it)
+  and `.on_wheel_event(|v, &WheelEvent, cx| ...)` (same slot, with the mouse position)
 - `text_field` only: `.caret_color(c)`, `.selection_color(c)`, `.placeholder_color(c)`
 - `code_view` only: `.code_colors`, `.syntax(theme)`, `.decorations(vec)`, `.gutter(bool)`,
   `.line_height(k)`, `.code_padding(p)`, `.indent_guides(bool)`, `.show_whitespace(bool)`,
@@ -469,7 +470,10 @@ repaint.
 
 - **Mouse:** `MouseEvent { position, button, mods }` for clicks. `PointerEvent { position, local,
   bounds, button, mods, pressed, text_index }` for down, up and move. `fraction_x()` gives a 0..1
-  position inside `bounds`, which is useful for sliders. A mouse-down on an element captures the
+  position inside `bounds`, which is useful for sliders. `WheelEvent { delta, position, local,
+  bounds, mods }` says where the wheel turned (zoom around the pointer). A click is matched by
+  element identity (its `.id`, or the nearest ancestor's), so `on_mouse_down` may reorder siblings
+  that have ids. A mouse-down on an element captures the
   pointer until mouse-up, so drags keep working outside it.
 - **Drag and drop:** `.draggable(|v| payload)` turns an element into a drag source; the drag starts
   once the mouse moves `DRAG_THRESHOLD` (4 px) with the left button held, so a smaller move still
@@ -672,7 +676,7 @@ and cyan, plus `_light` variants), `radius`, `radius_lg`, `spacing` (`spacing.s(
 
 ```rust
 App::new().theme(Theme::light());
-cx.set_theme(current.toggled());                      // in a handler: dark <-> light
+cx.set_theme(current.toggled());                      // in a handler: dark <-> light, cross-faded
 let t = Theme::from_json(include_str!("theme.json"))?; // gpui-kit theme JSON format
 ```
 
@@ -831,7 +835,7 @@ is left before the caret. It closes when the editor loses the focus.
 | `DropdownMenu<V>` | `new(id, &MenuState, lens, trigger)`: a trigger plus a `ContextMenu` anchored below it (opens on click, Down, Enter or Space). `.item(MenuItem)`, `.items(iter)`, `.align(AnchorAlign)`, `.min_width`, `.max_height`. `item_id(id, i)`. | `DropdownMenu::new("m", &self.menu, \|v: &mut F\| &mut v.menu, btn).item(MenuItem::radio("Name", true, by_name)).render(cx)` |
 | `Tooltip<V>`, `TooltipState` | `new(id, &state, lens, trigger, label)`, `.side(Side)`, `.delay(Duration)`, `.kit`, `.shortcut("ctrl-b")` (shortcut shown with `Kbd` after the text) | `Tooltip::new("tip", &self.tip, \|v: &mut F\| &mut v.tip, btn, "Save").render(cx)` |
 | `Command<'a, V>`, `CommandState`, `CommandGroup`, `CommandItem` | `new(id, &state, lens)`, `.placeholder`, `.max_h`, `.backdrop_blur(bool)` (fundo fosco: o que está atrás aparece desfocado sob a tinta `popover`, via `overlay::frost`; sem `shaders` fica sólido), `.group(CommandGroup::new(label).item(CommandItem::new(id).child(el)))`, `.empty(el)`, `.on_query(\|v, &str, cx\|)`, `.on_confirm(\|v, (group, item), cx\|)`. The app does the filtering. | `Command::new("cmd", &self.cmd, \|v: &mut F\| &mut v.cmd).on_query(search).render(cx)` |
-| `Toasts`, `Toast`, `Toaster<'a, V>` | `Toasts::new().max_visible(n)`, `.push(Toast::new(t).description(d).variant(v).duration(d))`, `.push_success(msg)`, `.push_error(msg)`, `.dismiss(id)`. Render `Toaster::new(id, &toasts, lens)` once at the root (bottom right). Pilha física: mola no `y` ao entrar/sair/reordenar, arrastar na horizontal dispensa (distância ou velocidade) ou volta elástico, e o prazo de auto-dismiss congela no hover e durante o arraste; com `reduce_motion` vai direto ao alvo. | `self.toasts.push_success("Saved")` |
+| `Toasts`, `Toast`, `Toaster<'a, V>` | `Toasts::new().max_visible(n)`, `.push(Toast::new(t).description(d).tone(ToastTone::Error).duration(d))` (the tone gives a colored icon and border; `Variant::Destructive` is the same as `Error`), `.push_success(msg)`, `.push_error(msg)`, `.dismiss(id)`. Render `Toaster::new(id, &toasts, lens)` once at the root (bottom right). Pilha física: mola no `y` ao entrar/sair/reordenar, arrastar na horizontal dispensa (distância ou velocidade) ou volta elástico, e o prazo de auto-dismiss congela no hover e durante o arraste; com `reduce_motion` vai direto ao alvo. | `self.toasts.push_success("Saved")` |
 | `Notifier<'a, V>` | `new(id, &toasts, lens)`: the same `Toasts` queue in the kit's top-right notification style. `Toast::tone(ToastTone::Info \| Success \| Warning \| Error)` picks the icon and color (`NOTIFICATION_DURATION` = 5 s). | `Notifier::new("n", &self.toasts, \|v: &mut F\| &mut v.toasts).render(cx)` |
 
 ### `nav`
@@ -861,7 +865,7 @@ is left before the caret. It closes when the editor loses the focus.
 
 | Component | Constructor and main methods | Example |
 | --- | --- | --- |
-| `Splitter<V>`, `Panel<V>`, `SplitterState` | `Splitter::horizontal(id, &state, lens)` / `vertical`, `.panel(Panel::new(el).size(PanelSize::Px(n) \| Fraction(f)).min.max.flex.collapsible)`, `.on_resize(\|v, &[f32], cx\|)` (every move), `.on_resize_end(\|v, &[f32], cx\|)` (once, on release if it changed or on double click: save here; `split_fractions(px)` gives fractions); `SplitterState::with_sizes(saved)` restores, `toggle(i, &specs)`, `fractions(total, &specs)`. Handle: 8 px hit, 1 px line lit with `ring`, double click collapses/restores with a spring. Pure logic: `layout(total, specs, sizes, open)`, `drag(sizes, specs, collapsed, handle, delta)` | `Splitter::horizontal("main", &self.split, \|v: &mut F\| &mut v.split).panel(Panel::new(side).size(PanelSize::Px(240.0)).min(160.0).collapsible()).panel(Panel::new(body).flex()).render(cx)` |
+| `Splitter<V>`, `Panel<V>`, `SplitterState` | `Splitter::horizontal(id, &state, lens)` / `vertical`, `.panel(Panel::new(el).size(PanelSize::Px(n) \| Fraction(f)).min.max.flex.collapsible)`, `.on_resize(\|v, &[f32], cx\|)` (every move), `.on_resize_end(\|v, &[f32], cx\|)` (once, on release if it changed or on double click: save here; `split_fractions(px)` gives fractions); `SplitterState::with_sizes(saved)` restores, `toggle(i, &specs)`, `fractions(total, &specs)`. Handle: 8 px hit, 1 px line in `border`, lit with `ring` (`.line_color(c)`, `.active_line_color(c)`), double click collapses/restores with a spring. Pure logic: `layout(total, specs, sizes, open)`, `drag(sizes, specs, collapsed, handle, delta)` | `Splitter::horizontal("main", &self.split, \|v: &mut F\| &mut v.split).panel(Panel::new(side).size(PanelSize::Px(240.0)).min(160.0).collapsible()).panel(Panel::new(body).flex()).render(cx)` |
 | `DocumentTabs<V>`, `DocTab`, `DocTabsState` | `DocumentTabs::new(id, &state, lens).tab(DocTab::new(id, title).icon(n).unsaved(b).loading(b).color(c)).empty(t)`, `.on_select(\|v, id, cx\|)`, `.on_close(\|v, id, cx\| -> bool)` (return `false` to veto), `.on_close_many(\|v, &[id], cx\| -> bool)` (one question for "close others" / "to the right"), `.menu_items(\|id\| Vec<MenuItem>)` (after the default ones), `.on_reorder(\|v, id, to, cx\|)`, `.on_rename(\|v, id, name, cx\|)`, `.on_pin(\|v, id, pinned, cx\|)`; `DocumentTabs::bind_keys(cx, lens, select, close)` for Ctrl+Tab, Cmd+1..9, Cmd+W. Close button on active/hover, middle click closes, unsaved dot, spinner, double click renames (Enter/Tab/click outside commit, Esc cancels), context menu (close, others, to the right, pin, rename), drag to reorder within the pinned/unpinned group with neighbors sliding on a spring, `scroll_x` overflow with arrows and an "all tabs" `Combobox`, width grows/collapses, active indicator slides as an animated `Rect`. New tabs open after the active one, or last with `DocTabsState::with_placement(TabPlacement::End)`; `sort_items(&mut docs, \|d\| d.id)` puts the app's `Vec` in tab order. Pure state: `next`, `prev`, `close`, `close_others`, `close_right`, `select_index`, `move_tab`, `set_pinned`, `start_rename`/`commit_rename` | `DocumentTabs::new("docs", &self.tabs, \|v: &mut F\| &mut v.tabs).tabs(docs).on_close(\|v, id, _\| v.can_close(id)).render(cx)` |
 
 ### `carousel`

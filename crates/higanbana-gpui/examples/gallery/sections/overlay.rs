@@ -279,7 +279,7 @@ pub fn toast(_: &Gallery, cx: &mut RenderCx<'_, Gallery>) -> Vec<Element<Gallery
         .render(cx);
     let dica = text("Pilha física: os avisos acomodam-se com mola, o prazo congela no hover e no arraste, e arrastar além de ~100 px (ou rápido) dispensa; senão volta elástico.").text_color(cx.theme().muted_foreground);
     vec![
-        preview(cx, "Padrão e destrutivo", row().child(ok).child(err)),
+        preview(cx, "Padrão e erro", row().child(ok).child(err)),
         preview(cx, "Pilha física (hover pausa, arrastar dispensa)", row().gap(12.0).child(pilha).child(dica)),
         preview(cx, "Notificação (topo, com ícone)", row().child(kit_ok).child(kit_err)),
     ]

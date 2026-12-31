@@ -164,3 +164,26 @@ fn callout_renders_title_description_and_action() {
     let ok = t.rect(t.find("ok").expect("ação"));
     assert!(ok.origin.x > 300.0, "ação à direita");
 }
+
+/// O hover do Button e do IconButton troca de cor aos poucos, só na pintura, e depois dorme.
+#[test]
+fn hover_dos_botoes_tem_transicao() {
+    use crate::layout::FakeMeasurer;
+    use std::time::{Duration, Instant};
+    let t0 = Instant::now();
+    let th = Theme::dark();
+    for (e, from, to) in [
+        (render(Button::new("ok", "OK").variant(Variant::Outline)), th.background, th.accent),
+        (render(IconButton::new("ok", "x").variant(Variant::Outline)), th.background, th.accent),
+    ] {
+        let mut t = build(div().child(e), 200.0, 100.0);
+        let i = t.find("ok").unwrap();
+        assert_eq!(t.run_motion(t0, &mut FakeMeasurer).next, None, "parado não pede quadro");
+        assert!(t.mouse_move(point(5.0, 5.0)));
+        t.run_motion(t0, &mut FakeMeasurer);
+        t.run_motion(t0 + Duration::from_millis(40), &mut FakeMeasurer);
+        let mid = crate::components::form::test_util::paint(&t).quads.into_iter().find(|q| q.0 == t.rect(i)).unwrap().1;
+        assert!(mid.r > from.r && mid.r < to.r, "no meio do caminho: {mid:?}");
+        assert_eq!(t.run_motion(t0 + Duration::from_secs(1), &mut FakeMeasurer).next, None, "chegou: dorme");
+    }
+}

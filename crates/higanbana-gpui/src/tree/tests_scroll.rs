@@ -215,6 +215,19 @@ fn on_wheel_runs_before_scroll_and_can_consume_it() {
     }
 }
 
+#[test]
+fn on_wheel_event_diz_onde_esta_o_mouse() {
+    let el = div().id("tela").ml(30.0).mt(20.0).w(100.0).h(80.0).on_wheel_event(|v: &mut Vec<crate::WheelEvent>, ev, _| v.push(*ev));
+    let mut t = build::<Vec<crate::WheelEvent>>(div().child(el), 300.0, 300.0);
+    let (mut v, mut cx) = (Vec::new(), crate::cx::EventCx::default());
+    let mods = crate::Modifiers { ctrl: true, ..Default::default() };
+    t.mouse_move(point(50.0, 60.0));
+    t.wheel(0.0, 2.0, mods, &mut v, &mut cx);
+    let [ev] = v[..] else { panic!("{v:?}") };
+    assert_eq!((ev.delta, ev.position, ev.local, ev.mods), (point(0.0, 2.0), point(50.0, 60.0), point(20.0, 40.0), mods));
+    assert_eq!(ev.bounds, crate::Rect::new(30.0, 20.0, 100.0, 80.0));
+}
+
 /// Sem `on_wheel` em lugar nenhum, `wheel` rola como antes (`scroll_by`): o contêiner
 /// rolável mais interno sob o mouse, e o externo quando o mouse está fora do interno.
 #[test]

@@ -123,3 +123,30 @@ fn short_drag_springs_back_and_keeps_toast() {
     assert_eq!(t.overlay_count(), 1);
     assert_eq!(v.toasts.visible_ids(h.now), vec![id]);
 }
+
+/// Aviso de erro: cartão no fundo do tema com ícone e borda na cor do tom, não um bloco cheio.
+#[test]
+fn destrutivo_e_tom_de_erro_tem_a_mesma_cara() {
+    use crate::components::{ToastTone, Variant};
+    let th = Theme::dark();
+    let look = |toast: Toast| {
+        let (mut h, mut t, mut v) = (Harness::new(), Tree::new(), V::default());
+        let id = v.toasts.push_at(toast, h.t0);
+        frame(&mut h, &mut t, &v);
+        let style = &t.nodes[t.find(card_key(id)).unwrap()].style;
+        let icon = t.nodes.iter().find_map(|n| match &n.kind {
+            crate::tree::node::NodeKind::Icon(name, _) => Some((*name, n.text.color)),
+            _ => None,
+        });
+        (style.background, style.border_color, icon)
+    };
+    let error = look(Toast::new("x").tone(ToastTone::Error));
+    let (name, red) = ToastTone::Error.look(&th);
+    assert_eq!(error.0, Some(th.background));
+    assert_eq!(error.2, Some((name, red)));
+    assert_ne!(error.1, th.border);
+    assert_eq!(look(Toast::new("x").variant(Variant::Destructive)), error);
+    let (name, color) = ToastTone::Success.look(&th);
+    assert_eq!(look(Toast::new("x").tone(ToastTone::Success)).2, Some((name, color)));
+    assert_eq!(look(Toast::new("x")).2, None, "sem tom, sem ícone");
+}

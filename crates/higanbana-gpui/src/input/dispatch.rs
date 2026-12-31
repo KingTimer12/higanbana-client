@@ -1,6 +1,6 @@
 //! Roteamento de mouse: hover, clique, desce/sobe/move com captura e rolagem.
 use crate::cx::EventCx;
-use crate::element::{MouseEvent, PointerEvent};
+use crate::element::{MouseEvent, PointerEvent, WheelEvent};
 use crate::geometry::{point, Point};
 use crate::gfx::{Modifiers, MouseButton};
 use crate::style::Overflow;
@@ -84,7 +84,7 @@ impl<V> Tree<V> {
             self.focus_from_click(hit);
             self.drag_arm(hit, p);
         }
-        self.pressed = if button == MouseButton::Left { self.clickable_at(p).map(|i| i as u32) } else { None };
+        self.pressed = if button == MouseButton::Left { self.clickable_at(p).map(|i| self.press_key(i)) } else { None };
         let pointer = |n: &crate::tree::node::Node<V>| !n.disabled && n.interact.as_ref().is_some_and(|x| x.has_pointer());
         let Some(t) = hit.and_then(|i| self.nearest(i, pointer)) else { return false };
         let ev = self.pointer_event(t, p, button, mods);
@@ -146,12 +146,11 @@ impl<V> Tree<V> {
             return false;
         }
         match (pressed, self.clickable_at(p)) {
-            (Some(a), Some(b)) if a as usize == b => {
+            (Some(key), Some(b)) if key == self.press_key(b) => {
                 let ev = MouseEvent { position: p, button, mods };
                 if let Some(h) = &self.nodes[b].on_click {
                     h(view, &ev, cx);
                 }
-                let key = self.key_of(b);
                 let double = self.last_click.as_ref().is_some_and(|(k, at, t)| {
                     *k == key && now.duration_since(*t) <= DOUBLE_TIME && (at.x - p.x).abs() <= DOUBLE_SLOP && (at.y - p.y).abs() <= DOUBLE_SLOP
                 });
@@ -175,10 +174,12 @@ impl<V> Tree<V> {
     pub fn wheel(&mut self, dx: f32, dy: f32, mods: Modifiers, view: &mut V, cx: &mut EventCx) -> bool {
         let hit = self.mouse.and_then(|p| self.hit_test(p));
         let target = hit.and_then(|i| self.nearest(i, |n| !n.disabled && n.interact.as_ref().is_some_and(|x| x.on_wheel.is_some())));
-        if let Some(t) = target
+        if let (Some(t), Some(position)) = (target, self.mouse)
             && let Some(h) = self.nodes[t].interact.as_ref().and_then(|x| x.on_wheel.as_ref())
         {
-            h(view, point(dx, dy), mods, cx);
+            let bounds = self.nodes[t].rect;
+            let local = point(position.x - bounds.origin.x, position.y - bounds.origin.y);
+            h(view, &WheelEvent { delta: point(dx, dy), position, local, bounds, mods }, cx);
             if cx.propagation_stopped() {
                 return true;
             }

@@ -57,7 +57,7 @@ impl<'a, V: 'static> Notifier<'a, V> {
             .text_size(t.typography.sm)
             .ml(SLIDE * (1.0 - enter))
             .opacity(enter.min(exit));
-        if let Some(tone) = e.toast.tone {
+        if let Some(tone) = e.toast.effective_tone() {
             let (name, color) = tone.look(t);
             card = card.pl(16.0 + 24.0).child(div().absolute().top(18.0).left(16.0).child(icon(name).size(16.0).text_color(color)));
         }

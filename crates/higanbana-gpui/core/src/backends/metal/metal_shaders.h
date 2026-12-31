@@ -64,7 +64,7 @@ static const char k_hg_metal_shaders[] =
     "    color = color * coverage;\n"
     "    if (i.shadow.a > 0.0 && i.bw_blur.y > 0.0) {\n"
     "        float s = 1.0 - smoothstep(-i.bw_blur.y, i.bw_blur.y, d);\n"
-    "        color = color + premul(i.shadow) * s * (1.0 - color.a);\n"
+    "        color = color + premul(i.shadow) * s * (1.0 - coverage);\n"
     "    }\n"
     "    return color;\n"
     "}\n"

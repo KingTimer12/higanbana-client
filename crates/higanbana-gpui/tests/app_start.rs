@@ -102,3 +102,38 @@ fn captura_o_quadro_com_a_mudanca_do_handler() {
     assert!(img.width() >= 320 && img.height() >= 200, "{img:?}");
     assert!(img.rgba().chunks(4).all(|p| p == [255, 0, 0, 255]));
 }
+
+static TONES: std::sync::Mutex<Vec<Color>> = std::sync::Mutex::new(Vec::new());
+
+#[derive(Default)]
+struct Themed {
+    started: bool,
+}
+
+impl View for Themed {
+    fn render(&mut self, cx: &mut RenderCx<'_, Self>) -> Element<Self> {
+        let bg = cx.theme().background;
+        let mut seen = TONES.lock().unwrap();
+        if seen.last() != Some(&bg) {
+            seen.push(bg);
+        }
+        if !std::mem::replace(&mut self.started, true) {
+            cx.defer(|_, cx| {
+                cx.set_reduce_motion(false);
+                cx.spawn_timer(Duration::from_millis(100), |_: &mut Self, cx| cx.set_theme(Theme::light()));
+                cx.spawn_timer(Duration::from_millis(900), |_: &mut Self, cx| cx.quit());
+            });
+        }
+        div().size_full().bg(bg)
+    }
+}
+
+/// `cx.set_theme` passa pelas cores intermediárias, como a troca de tema do sistema.
+#[test]
+fn set_theme_mistura_ate_o_tema_novo() {
+    App::new().theme(Theme::dark()).run(WindowOptions { title: "app_theme".into(), ..Default::default() }, Themed::default()).expect("app");
+    let seen = TONES.lock().unwrap();
+    assert_eq!(seen.first(), Some(&Theme::dark().background));
+    assert_eq!(seen.last(), Some(&Theme::light().background), "termina exato no tema pedido");
+    assert!(seen.len() > 3, "trocou na hora: {seen:?}");
+}

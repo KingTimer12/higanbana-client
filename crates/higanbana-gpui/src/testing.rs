@@ -354,7 +354,8 @@ impl<V: 'static> Headless<V> {
     /// O que `Runner::apply` faz, menos o que precisa da janela.
     fn apply(&mut self, mut cx: EventCx) {
         self.quit |= cx.quit;
-        if let Some(t) = cx.theme.take() {
+        if let Some((t, _)) = cx.theme.take() {
+            // Sem o cross-fade: o teste vê o tema final no próximo render.
             self.set_theme(t);
         }
         if let Some((light, dark)) = cx.system_theme.take() {

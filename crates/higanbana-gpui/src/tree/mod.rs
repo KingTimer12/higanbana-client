@@ -39,6 +39,15 @@ pub(crate) enum NodeKey {
     Index(u32),
 }
 
+/// Quem recebeu o `mouse_down`, para comparar com quem recebe o `mouse_up` depois de uma
+/// reconstrução que pode ter mudado a ordem dos irmãos: o ancestral mais próximo com `id` (ou o
+/// próprio nó) e a posição dentro da subárvore dele. Só se compara; nunca se procura por ela.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PressKey {
+    scope: Option<ElementId>,
+    offset: u32,
+}
+
 /// Estado de UI que a `App` mantém; usável sem GPU (testes).
 pub struct Tree<V> {
     pub(crate) nodes: Vec<Node<V>>,
@@ -60,8 +69,8 @@ pub struct Tree<V> {
     pub(crate) mouse: Option<Point>,
     /// Nó mais profundo sob o mouse.
     pub(crate) hovered: Option<u32>,
-    /// Nó clicável que recebeu o botão pressionado.
-    pub(crate) pressed: Option<u32>,
+    /// Elemento clicável que recebeu o botão pressionado.
+    pub(crate) pressed: Option<PressKey>,
     /// Nó que capturou o ponteiro (arraste) até o botão subir.
     pub(crate) captured: Option<NodeKey>,
     /// Arraste de elemento armado ou em curso (`draggable`/`drop_target`).
@@ -72,8 +81,8 @@ pub struct Tree<V> {
     pub keymap: crate::input::Keymap<V>,
     /// Botão esquerdo está segurado.
     pub(crate) button_down: bool,
-    /// Último clique (nó, posição, hora) para reconhecer o duplo clique.
-    pub(crate) last_click: Option<(NodeKey, Point, std::time::Instant)>,
+    /// Último clique (elemento, posição, hora) para reconhecer o duplo clique.
+    pub(crate) last_click: Option<(PressKey, Point, std::time::Instant)>,
     /// Rolagem num contêiner `rerender_on_scroll` pede reconstrução.
     pub(crate) scroll_rerender: bool,
     /// Elementos com `on_hover` atualmente sob o mouse.
@@ -160,7 +169,6 @@ impl<V> Tree<V> {
         self.kept = kept;
         self.restore_selections(selections);
         self.index_motion();
-        self.pressed = self.pressed.filter(|&p| (p as usize) < self.nodes.len());
         self.barrier = self.overlays.iter().rev().find(|o| o.spec.modal).map_or(0, |o| o.root as usize);
         self.sync_overlay_focus();
         self.relayout(viewport, measurer);
@@ -219,6 +227,19 @@ impl<V> Tree<V> {
 
     pub(crate) fn key_of(&self, i: usize) -> NodeKey {
         self.nodes[i].id.map_or(NodeKey::Index(i as u32), NodeKey::Id)
+    }
+
+    pub(crate) fn press_key(&self, i: usize) -> PressKey {
+        let mut at = i;
+        loop {
+            let n = &self.nodes[at];
+            if n.id.is_some() || n.parent == node::NO_PARENT {
+                // Sem `id` até a raiz: o índice na árvore inteira.
+                let start = if n.id.is_some() { at } else { 0 };
+                return PressKey { scope: n.id, offset: (i - start) as u32 };
+            }
+            at = n.parent as usize;
+        }
     }
 
     pub(crate) fn resolve(&self, key: NodeKey) -> Option<usize> {

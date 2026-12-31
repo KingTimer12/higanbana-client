@@ -109,9 +109,16 @@ impl<V> Element<V> {
         self
     }
 
-    /// Roda do mouse sobre o elemento (ou um filho), antes de rolar o contêiner.
-    /// Chame `cx.stop_propagation()` para consumir a roda (nada rola).
-    pub fn on_wheel(mut self, f: impl Fn(&mut V, crate::geometry::Point, crate::gfx::Modifiers, &mut EventCx) + 'static) -> Self {
+    /// Roda do mouse sobre o elemento (ou um filho), antes de rolar o contêiner: delta em
+    /// entalhes (y positivo = para cima) e modificadores. Chame `cx.stop_propagation()` para
+    /// consumir a roda (nada rola). Com a posição do mouse: [`on_wheel_event`](Self::on_wheel_event).
+    pub fn on_wheel(self, f: impl Fn(&mut V, crate::geometry::Point, crate::gfx::Modifiers, &mut EventCx) + 'static) -> Self {
+        self.on_wheel_event(move |v, ev, cx| f(v, ev.delta, ev.mods, cx))
+    }
+
+    /// Como `on_wheel`, com o evento inteiro: onde está o mouse e a caixa do elemento (zoom em
+    /// volta do ponteiro). Os dois ocupam o mesmo lugar: vale o último chamado.
+    pub fn on_wheel_event(mut self, f: impl Fn(&mut V, &super::handlers::WheelEvent, &mut EventCx) + 'static) -> Self {
         self.interact().on_wheel = Some(Box::new(f));
         self
     }

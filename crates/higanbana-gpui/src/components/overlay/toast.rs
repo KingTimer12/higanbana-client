@@ -16,14 +16,14 @@ pub struct ToastId(pub(crate) u64);
 pub struct Toast {
     pub title: Cow<'static, str>,
     pub description: Option<Cow<'static, str>>,
-    /// `Default` ou `Destructive` (as demais são tratadas como `Default`).
+    /// `Destructive` vale como `tone(ToastTone::Error)`; as demais são tratadas como `Default`.
     pub variant: Variant,
     pub duration: Duration,
-    /// Tom da notificação do kit (ícone colorido); só o `Notifier` usa.
+    /// Tom do aviso: ícone e borda coloridos.
     pub tone: Option<ToastTone>,
 }
 
-/// Tom das notificações do kit: define ícone e cor.
+/// Tom de um aviso: define ícone e cor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToastTone {
     Info,
@@ -33,12 +33,14 @@ pub enum ToastTone {
 }
 
 impl ToastTone {
-    /// Ícone e cor (kit: info, circle-check, triangle-alert, circle-x).
+    /// Ícone e cor (kit: info, circle-check, triangle-alert, circle-x). `destructive` é cor de
+    /// fundo e pode sumir sobre o cartão (no tema escuro é um vinho): aí vale o vermelho-base.
     pub fn look(self, t: &crate::theme::Theme) -> (&'static str, crate::color::Color) {
         match self {
             ToastTone::Info => ("info", t.info),
             ToastTone::Success => ("circle-check", t.success),
             ToastTone::Warning => ("triangle-alert", t.warning),
+            ToastTone::Error if t.destructive.contrast(t.background) < 3.0 => ("circle-x", t.base.red),
             ToastTone::Error => ("circle-x", t.destructive),
         }
     }
@@ -65,6 +67,11 @@ impl Toast {
     pub fn variant(mut self, v: Variant) -> Self {
         self.variant = v;
         self
+    }
+
+    /// O tom que vale: o pedido, ou erro para `Variant::Destructive`.
+    pub(super) fn effective_tone(&self) -> Option<ToastTone> {
+        self.tone.or((self.variant == Variant::Destructive).then_some(ToastTone::Error))
     }
 
     pub fn duration(mut self, d: Duration) -> Self {
