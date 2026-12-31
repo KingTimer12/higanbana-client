@@ -1,7 +1,7 @@
 //! IconButton: botão quadrado só com ícone, `ghost` por padrão, com dica opcional que mostra o
 //! atalho com `Kbd` e variante toggle (pressionado = fundo `accent`).
 use super::variant_style::{variant_colors, VariantColors};
-use super::{focus_ring, Component};
+use super::{focus_ring, Component, HOVER_FADE};
 use crate::components::overlay::{Tooltip, TooltipState};
 use crate::components::{ComponentSize, Variant};
 use crate::cx::{EventCx, RenderCx};
@@ -155,7 +155,7 @@ impl<V: 'static> Component<V> for IconButton<V> {
             e = e.opacity(0.5).cursor(CursorStyle::NotAllowed).disabled(true);
         } else {
             let (hb, hf) = (c.hover_bg, c.hover_fg);
-            e = e.cursor_pointer().hover(move |s| s.bg(hb).text_color(hf));
+            e = e.cursor_pointer().hover(move |s| s.bg(hb).text_color(hf)).hover_transition(HOVER_FADE);
             if cx.focus().visible {
                 e = e.focus(move |s| focus_ring(s, ring));
             }
