@@ -104,6 +104,7 @@ pub trait Styled: Sized {
     fn rounded(self, r: f32) -> Self { self.with(|s| s.radius = Corners::all(r)) }
     fn rounded_corners(self, r: Corners<f32>) -> Self { self.with(|s| s.radius = r) }
     fn rounded_full(self) -> Self { self.rounded(9999.0) }
+    /// Sombra só por fora da caixa (como no CSS): não aparece através de um fundo translúcido.
     fn shadow(self, color: Color, blur: f32) -> Self { self.with(|s| s.shadow = Some(Shadow { color, blur })) }
     fn opacity(self, v: f32) -> Self { self.with(|s| s.opacity = v.clamp(0.0, 1.0)) }
     /// Desloca a subárvore só na pintura e no hit test (o layout não muda).

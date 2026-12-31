@@ -372,7 +372,31 @@ pub const ALL_CASES: &[(&str, CaseFn)] = &[
     ("sobreposicao", case_overlap),
     ("backdrop_conta_gpu_bytes", case_backdrop_gpu_bytes),
     ("captura", case_capture),
+    ("sombra_so_por_fora", case_shadow_outside),
 ];
+
+/// Como no CSS, a sombra não aparece através de um fundo translúcido (o anel de foco pintava o
+/// campo inteiro). Por fora, e sob um fundo opaco, tudo igual.
+pub fn case_shadow_outside(kind: Backend) {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(ctx) = Context::new(kind).ok().filter(|c| c.backend() == kind) else { return skip(kind) };
+    let win = test_window(&ctx);
+    let mut list = DrawList::new();
+    let mut put = |x: f32, fill: Color| {
+        let q = Quad { rect: Rect::new(x, 40.0, 60.0, 60.0), fill, radius: Corners::all(6.0), shadow: rgb(0xff0000), shadow_blur: 10.0, ..Default::default() };
+        list.quad(&q).expect("quad")
+    };
+    put(20.0, Color::TRANSPARENT);
+    put(120.0, rgb(0x0000ff).alpha(0.5));
+    put(220.0, rgb(0x0000ff));
+    let points = [(50, 70), (150, 70), (250, 70), (50, 38), (150, 38), (250, 38)];
+    let px = win.present_and_read(Color::BLACK, &list, &points).expect("quadro");
+    assert_eq!(px[0], BLACK, "{kind:?}: sem fundo, vazio por dentro");
+    assert_near(px[1], 0x000080, 2, "fundo translúcido só mistura com o que está atrás");
+    assert_eq!(px[2], BLUE, "{kind:?}: fundo opaco");
+    assert!(px[3] >> 16 > 0x30, "{kind:?}: a sombra continua por fora: {:06x}", px[3]);
+    assert_eq!((px[3], px[3]), (px[4], px[5]), "{kind:?}: por fora não depende do fundo");
+}
 
 /// Quadro inteiro lido de uma vez: cada pixel no lugar certo (linhas na ordem, sem a sobra do
 /// alinhamento de 256 bytes por linha), com largura ímpar, e o quadro seguinte sai normal.
@@ -430,6 +454,7 @@ macro_rules! backend_tests {
             #[test] fn sobreposicao() { case_overlap($kind) }
             #[test] fn backdrop_conta_gpu_bytes() { case_backdrop_gpu_bytes($kind) }
             #[test] fn captura() { case_capture($kind) }
+            #[test] fn sombra_so_por_fora() { case_shadow_outside($kind) }
         }
     )*};
 }

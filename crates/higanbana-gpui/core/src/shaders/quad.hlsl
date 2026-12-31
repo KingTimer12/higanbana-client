@@ -65,8 +65,8 @@ float4 ps_main(VSOut i) : SV_Target {
 
     if (i.shadow.a > 0 && i.blur > 0) {
         float s = 1.0 - smoothstep(-i.blur, i.blur, d);
-        float4 sh = premul(i.shadow) * s;
-        color += sh * (1.0 - color.a);
+        // Só por fora da caixa, como no CSS: não aparece através de um fundo translúcido.
+        color += premul(i.shadow) * s * (1.0 - coverage);
     }
     return color;
 }
