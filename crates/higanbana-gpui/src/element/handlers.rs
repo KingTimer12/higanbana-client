@@ -31,6 +31,20 @@ pub struct PointerEvent {
     pub text_index: Option<usize>,
 }
 
+/// Roda do mouse (ou trackpad) sobre o elemento dono do handler.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WheelEvent {
+    /// Entalhes em x e y; y positivo = para cima.
+    pub delta: Point,
+    /// Mouse, em pixels lógicos da janela.
+    pub position: Point,
+    /// Mouse relativo ao canto superior esquerdo de `bounds` (ex.: zoom em volta do ponteiro).
+    pub local: Point,
+    /// Caixa do elemento dono do handler.
+    pub bounds: Rect,
+    pub mods: Modifiers,
+}
+
 impl PointerEvent {
     /// Fração horizontal 0..1 dentro de `bounds` (útil para sliders).
     pub fn fraction_x(&self) -> f32 {
@@ -48,8 +62,7 @@ pub type PointerHandler<V> = Box<dyn Fn(&mut V, &PointerEvent, &mut EventCx)>;
 pub type VisibleHandler<V> = Box<dyn FnOnce(&mut V, &mut EventCx)>;
 pub type HoverHandler<V> = Box<dyn Fn(&mut V, bool, &mut EventCx)>;
 pub type NavHandler<V> = Box<dyn Fn(&mut V, crate::gfx::NavDirection, &mut EventCx)>;
-/// Roda do mouse: delta em entalhes (x, y; y positivo = para cima) e modificadores.
-pub type WheelHandler<V> = Box<dyn Fn(&mut V, Point, crate::gfx::Modifiers, &mut EventCx)>;
+pub type WheelHandler<V> = Box<dyn Fn(&mut V, &WheelEvent, &mut EventCx)>;
 pub type DismissHandler<V> = Box<dyn Fn(&mut V, &mut EventCx)>;
 /// Transforma o estilo base num estilo de estado (hover, foco, desabilitado).
 pub type StyleFn = Box<dyn Fn(Style) -> Style>;
